@@ -875,3 +875,42 @@ fn borrowed_rewrite_positions_keep_postorder_and_omit_true() {
         assert!(std::ptr::eq(term.get_term_at_path(&path).unwrap(), t));
     }
 }
+
+/// A borrowed part of a left-associated application. A function prefix
+/// can be inspected without constructing an intermediate typed term.
+#[derive(Clone, Copy)]
+pub(crate) struct ApplicationRef<'a> {
+    term: &'a Term,
+    args: &'a [Term],
+}
+impl Term {
+    pub(crate) fn application(&self) -> ApplicationRef<'_> {
+        ApplicationRef {
+            term: self,
+            args: self.args(),
+        }
+    }
+}
+impl<'a> ApplicationRef<'a> {
+    pub(crate) fn split(self) -> Option<(Self, &'a Term)> {
+        let (last, args) = self.args.split_last()?;
+        Some((Self { args, ..self }, last))
+    }
+    pub(crate) fn head(self) -> Atom {
+        self.term.head()
+    }
+    pub(crate) fn whole(self) -> Option<&'a Term> {
+        (self.args.len() == self.term.args().len()).then_some(self.term)
+    }
+}
+#[test]
+fn split_from_the_last_argument_without_copying() {
+    let t = Term::parse("c1(c2,c3)");
+    let (f, x) = t.application().split().unwrap();
+    assert!(std::ptr::eq(x, &t.args()[1]));
+    assert!(f.whole().is_none());
+    let (h, y) = f.split().unwrap();
+    assert!(std::ptr::eq(y, &t.args()[0]));
+    assert!(h.split().is_none());
+    assert_eq!(h.head(), t.head());
+}
