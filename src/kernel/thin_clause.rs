@@ -458,3 +458,46 @@ fn compact_reductions_use_the_parent_signature() {
         row.validate_in(&k).unwrap();
     }
 }
+
+impl ThinClause {
+    pub fn equality_resolutions(
+        &self,
+        k: &super::kernel_context::KernelContext,
+    ) -> Result<Vec<Self>, &'static str> {
+        self.materialize(k)?
+            .equality_resolutions()
+            .into_iter()
+            .map(|c| Self::encode_result(c, k))
+            .collect()
+    }
+    pub fn equality_factorings(
+        &self,
+        k: &super::kernel_context::KernelContext,
+    ) -> Result<Vec<Self>, &'static str> {
+        self.materialize(k)?
+            .equality_factorings()
+            .into_iter()
+            .map(|c| Self::encode_result(c, k))
+            .collect()
+    }
+    pub fn normalize_with_trace(
+        &self,
+        k: &super::kernel_context::KernelContext,
+    ) -> Result<(Self, super::trace::ClauseTrace), &'static str> {
+        let (c, trace) = crate::clause::Clause::normalize_with_trace(self.materialize(k)?.literals);
+        Ok((Self::encode_result(c, k)?, trace))
+    }
+}
+#[test]
+fn compact_resolution_and_duplicate_traces_agree_with_typed_rules() {
+    use super::thin_term::ThinTerm;
+    let kernel = super::kernel_context::KernelContext::new();
+    let local = LocalContext::new(vec![crate::term::BOOL]);
+    let lit = ThinLiteral::negative(ThinTerm::new_variable(0));
+    let raw = ThinClause::new(vec![lit.clone(), lit], local);
+    let (one, trace) = raw.normalize_with_trace(&kernel).unwrap();
+    assert_eq!(trace.as_slice().len(), 2);
+    assert_eq!(one.len(), 1);
+    let out = one.equality_resolutions(&kernel).unwrap();
+    assert_eq!(out, vec![ThinClause::impossible()]);
+}
