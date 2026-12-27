@@ -1111,7 +1111,7 @@ impl Normalizer {
         &self,
         atom_type: TypeId,
         atom: &Atom,
-        var_types: &mut Vec<AcornType>,
+        vars: &mut DisplayVariables,
     ) -> AcornValue {
         let acorn_type = self.map.get_type(atom_type).clone();
         match atom {
@@ -1128,15 +1128,8 @@ impl Normalizer {
                 AcornValue::Constant(self.map.get_monomorph(*i).clone())
             }
             Atom::Variable(i) => {
-                let index = *i as usize;
-                if index < var_types.len() {
-                    assert_eq!(var_types[index], acorn_type);
-                } else if index == var_types.len() {
-                    var_types.push(acorn_type.clone());
-                } else {
-                    panic!("variable index out of order");
-                }
-                AcornValue::Variable(*i, acorn_type)
+                let index = vars.bind(*i, &acorn_type);
+                AcornValue::Variable(index, acorn_type)
             }
             Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => {
                 let acorn_type = self
@@ -1148,7 +1141,7 @@ impl Normalizer {
         }
     }
 
-    fn denormalize_term(&self, term: &Term, var_types: &mut Vec<AcornType>) -> AcornValue {
+    fn denormalize_term(&self, term: &Term, var_types: &mut DisplayVariables) -> AcornValue {
         let head = self.denormalize_atom(term.get_head_type(), &term.head(), var_types);
         let args: Vec<_> = term
             .args()
@@ -1158,7 +1151,11 @@ impl Normalizer {
         AcornValue::apply(head, args)
     }
 
-    fn denormalize_literal(&self, literal: &Literal, var_types: &mut Vec<AcornType>) -> AcornValue {
+    fn denormalize_literal(
+        &self,
+        literal: &Literal,
+        var_types: &mut DisplayVariables,
+    ) -> AcornValue {
         let left = self.denormalize_term(&literal.left, var_types);
         if literal.right.is_true() {
             if literal.positive {
@@ -1182,36 +1179,14 @@ impl Normalizer {
         if clause.is_impossible() {
             return AcornValue::Bool(false);
         }
-        // A specialized premise may have lost an earlier binder. Preserve the
-        // order and direction of the trace while closing the surviving slots.
-        let mut seen = 0usize;
-        let sparse = clause
-            .literals
-            .iter()
-            .flat_map(|l| l.left.iter_vars().chain(l.right.iter_vars()))
-            .any(|(id, _)| {
-                let i = usize::from(id);
-                if i == seen {
-                    seen += 1;
-                }
-                i > seen
-            });
-        let mut dense;
-        let clause = if sparse {
-            dense = clause.clone();
-            dense.normalize_var_ids_no_flip();
-            &dense
-        } else {
-            clause
-        };
-        let mut var_types = vec![];
+        let mut var_types = DisplayVariables::default();
         let disjunction = clause
             .literals
             .iter()
             .map(|literal| self.denormalize_literal(literal, &mut var_types))
             .reduce(AcornValue::or)
             .expect("nonempty clause");
-        AcornValue::forall(var_types, disjunction)
+        AcornValue::forall(var_types.types, disjunction)
     }
 
     pub fn atom_str(&self, atom: &Atom) -> String {
@@ -1906,7 +1881,10 @@ mod skolemization_error_tests {
         assert!(n.term_from_value(&parameterized, false).is_err());
         let term = n.term_from_value(&valid, false).unwrap();
         assert_eq!(term.head(), Atom::Symbol(crate::atom::Symbol::Synthetic(0)));
-        assert_eq!(n.denormalize_term(&term, &mut vec![]), valid);
+        assert_eq!(
+            n.denormalize_term(&term, &mut DisplayVariables::default()),
+            valid
+        );
     }
 
     #[test]
@@ -2087,4 +2065,39 @@ fn display_sparse_binders_without_mutating_trace_positions() {
     value.validate().unwrap();
     assert_eq!(value, n.denormalize(&expected));
     assert_eq!(clause.literals[0].left, x(8));
+}
+
+/// Only bind slots actually used by a proof line. The map is populated lazily
+/// when specialization leaves a hole or visits a later variable first.
+#[derive(Default)]
+struct DisplayVariables {
+    types: Vec<AcornType>,
+    remap: Option<HashMap<AtomId, AtomId>>,
+}
+impl DisplayVariables {
+    fn bind(&mut self, id: AtomId, ty: &AcornType) -> AtomId {
+        let next = self.types.len();
+        if self.remap.is_none() && usize::from(id) > next {
+            self.remap = Some((0..next as AtomId).map(|i| (i, i)).collect());
+        }
+        let index = if let Some(map) = &mut self.remap {
+            *map.entry(id)
+                .or_insert_with(|| AtomId::try_from(next).expect("variable limit"))
+        } else {
+            id
+        };
+        if usize::from(index) == next {
+            self.types.push(ty.clone());
+        } else {
+            assert_eq!(&self.types[usize::from(index)], ty);
+        }
+        index
+    }
+}
+#[test]
+fn sparse_bindings_reuse_slots_across_the_dense_prefix() {
+    let mut vars = DisplayVariables::default();
+    let ids = [0, 1, u16::MAX, 2, 0, u16::MAX].map(|id| vars.bind(id, &AcornType::Bool));
+    assert_eq!(ids, [0, 1, 2, 3, 0, 2]);
+    assert_eq!(vars.types.len(), 4);
 }
