@@ -181,7 +181,7 @@ fn materialize_checks_argument_order_signatures_and_orientation() {
     let f = Leaf(Atom::Variable(0));
     let a = Leaf(Atom::True);
     let term = ThinTerm::new(vec![f, Composite { span: 3 }, f, a]).unwrap();
-    let lit = ThinLiteral::not_equals(ThinTerm::atom(Atom::True), term);
+    let lit = ThinLiteral::oriented(false, ThinTerm::atom(Atom::True), term);
     let valid = ThinClause::new(vec![lit.clone()], LocalContext::new(vec![function]));
     let clause = valid.materialize(&table).unwrap();
     let l = &clause.literals[0];
@@ -390,7 +390,7 @@ fn compact_trace_remapping_keeps_direction_and_multiplicity() {
     use super::thin_term::ThinTerm;
     use crate::term::BOOL;
     let k = super::kernel_context::KernelContext::new();
-    let lit = ThinLiteral::equals(ThinTerm::new_true(), ThinTerm::new_variable(2));
+    let lit = ThinLiteral::oriented(true, ThinTerm::new_true(), ThinTerm::new_variable(2));
     let mut c = ThinClause::from_literals_unnormalized(
         vec![lit.clone(), lit],
         LocalContext::new(vec![BOOL; 3]),
