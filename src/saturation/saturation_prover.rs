@@ -1612,3 +1612,10 @@ impl crate::prover::ProofEngine for Processor {
         Processor::make_cert(self, project, node)
     }
 }
+
+impl Processor {
+    /// Borrow declarations from the active normalizer, including goal-local symbols.
+    pub fn kernel_context(&self) -> &crate::kernel::kernel_context::KernelContext {
+        self.normalizer.kernel_context()
+    }
+}
