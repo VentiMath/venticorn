@@ -992,3 +992,51 @@ fn partial_application_retains_the_full_head_signature() {
         Ok(term.get_term_type())
     );
 }
+
+impl<'a> ThinTermRef<'a> {
+    /// Split off the last argument while borrowing both parts from the same buffer.
+    pub fn split_application(self) -> Option<(Self, Self)> {
+        let mut args = self.iter_args();
+        let mut offset = self.components.len() - args.0.len();
+        while let Some(arg) = args.next() {
+            if args.0.is_empty() {
+                return Some((
+                    Self {
+                        components: &self.components[..offset],
+                    },
+                    arg,
+                ));
+            }
+            offset = self.components.len() - args.0.len();
+        }
+        None
+    }
+
+    pub fn at_path(self, path: &[crate::term::PathStep]) -> Option<Self> {
+        use crate::term::PathStep;
+        path.iter().try_fold(self, |term, step| {
+            let (f, arg) = term.split_application()?;
+            Some(match step {
+                PathStep::Function => f,
+                PathStep::Argument => arg,
+            })
+        })
+    }
+}
+#[test]
+fn binary_paths_cross_nested_compact_arguments() {
+    use crate::term::PathStep::{Argument as A, Function as F};
+    let t = ThinTerm::parse("c0(c1(c2),c3(c4,c5))");
+    for (p, text) in [
+        (&[F, A][..], "c1(c2)"),
+        (&[A, F], "c3(c4)"),
+        (&[A, F, A], "c4"),
+        (&[F, F], "c0"),
+    ] {
+        assert_eq!(
+            t.as_ref().at_path(p).unwrap().to_owned(),
+            ThinTerm::parse(text)
+        );
+    }
+    assert!(t.as_ref().at_path(&[A, A, F]).is_none());
+}

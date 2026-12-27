@@ -100,7 +100,7 @@ impl Literal {
         };
         let (output, flipped) = Self::new_with_flip(
             self.positive,
-            side.replace_application(path, replacement)
+            side.replace_at_path(path, replacement)
                 .expect("valid rewrite position"),
             other.clone(),
         );

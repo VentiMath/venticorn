@@ -494,7 +494,8 @@ impl Term {
         Ordering::Equal
     }
 
-    pub fn get_term_at_path(&self, path: &[usize]) -> Option<&Term> {
+    /// Index arguments of complete terms only. Proofs use binary paths.
+    pub fn get_argument_at_path(&self, path: &[usize]) -> Option<&Term> {
         let mut current_term = self;
         for &i in path {
             if i >= current_term.args.len() {
@@ -505,7 +506,8 @@ impl Term {
         Some(current_term)
     }
 
-    pub fn replace_at_path(&self, path: &[usize], replacement: Term) -> Term {
+    /// Replace an indexed argument, preserving the function signature.
+    pub fn replace_argument_at_path(&self, path: &[usize], replacement: Term) -> Term {
         if path.is_empty() {
             return replacement;
         }
@@ -513,7 +515,7 @@ impl Term {
         let (prefix, suffix) = self.args.split_at(*index);
         let mut new_args = Vec::with_capacity(self.args.len());
         new_args.extend_from_slice(prefix);
-        new_args.push(suffix[0].replace_at_path(tail, replacement));
+        new_args.push(suffix[0].replace_argument_at_path(tail, replacement));
         new_args.extend_from_slice(&suffix[1..]);
         Term {
             term_type: self.term_type,
@@ -525,7 +527,7 @@ impl Term {
 
     /// Replace a function prefix or a complete argument, keeping the
     /// original trailing arguments in order. The caller checks the type.
-    pub fn replace_application(&self, path: &[PathStep], replacement: Term) -> Option<Self> {
+    pub fn replace_at_path(&self, path: &[PathStep], replacement: Term) -> Option<Self> {
         let skip = path
             .iter()
             .take_while(|&&step| step == PathStep::Function)
@@ -541,7 +543,7 @@ impl Term {
         let index = split.checked_sub(1)?;
         let mut args = Vec::with_capacity(self.args.len());
         args.extend_from_slice(&self.args[..index]);
-        args.push(self.args[index].replace_application(&path[skip + 1..], replacement)?);
+        args.push(self.args[index].replace_at_path(&path[skip + 1..], replacement)?);
         args.extend_from_slice(&self.args[split..]);
         Some(Self::new(self.term_type, self.head_type, self.head, args))
     }
@@ -650,10 +652,10 @@ mod tests {
     }
 
     #[test]
-    fn test_replace_at_path() {
+    fn test_replace_argument_at_path() {
         let old_term = Term::parse("c2(x0, x1)");
         let new_term = Term::parse("c0(x0)");
-        let replaced = old_term.replace_at_path(&[1], new_term);
+        let replaced = old_term.replace_argument_at_path(&[1], new_term);
         assert_eq!(replaced, Term::parse("c2(x0, c0(x0))"));
     }
 }
@@ -829,9 +831,9 @@ impl Term {
 #[test]
 fn a_deep_rewrite_preserves_both_sibling_ranges() {
     let t = Term::parse("c0(c1, c2(c3, c4, c5), c6)");
-    let updated = t.replace_at_path(&[1, 1], Term::parse("c7(c8)"));
+    let updated = t.replace_argument_at_path(&[1, 1], Term::parse("c7(c8)"));
     assert_eq!(updated, Term::parse("c0(c1, c2(c3, c7(c8), c5), c6)"));
-    assert_eq!(t.get_term_at_path(&[1, 1]), Some(&Term::parse("c4")));
+    assert_eq!(t.get_argument_at_path(&[1, 1]), Some(&Term::parse("c4")));
 }
 
 #[test]
@@ -991,7 +993,7 @@ fn binary_paths_recover_typed_prefixes_without_copying_arguments() {
 fn rewriting_a_function_keeps_the_trailing_arguments() {
     use PathStep::{Argument as A, Function as F};
     let t = Term::parse("c0(c1,c2(c3),c4)");
-    let replace = |p: &[PathStep]| t.replace_application(p, Term::parse("c5(c6)"));
+    let replace = |p: &[PathStep]| t.replace_at_path(p, Term::parse("c5(c6)"));
     assert_eq!(replace(&[F]), Some(Term::parse("c5(c6,c4)")));
     assert_eq!(
         replace(&[F, A, F]),
@@ -1028,7 +1030,7 @@ fn registered_arrows_enable_all_curried_rewrite_positions() {
                 .as_ref(),
             v
         );
-        assert_eq!(t.replace_application(p, v.clone()).unwrap(), t);
+        assert_eq!(t.replace_at_path(p, v.clone()).unwrap(), t);
         terms.push(v.to_string());
     });
     assert_eq!(terms, ["c1", "c2", "c1(c2)", "c3", "c1(c2, c3)"]);

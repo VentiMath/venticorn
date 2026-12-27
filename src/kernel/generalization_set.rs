@@ -152,7 +152,7 @@ mod order_tests {
         let pattern = Term::parse("g2(x0)");
         let mut middle = Term::parse("g2(g4(c1))");
         let t = middle.get_arg(0);
-        middle = middle.replace_at_path(
+        middle = middle.replace_argument_at_path(
             &[0],
             Term::new(
                 t.get_term_type(),
@@ -169,7 +169,7 @@ mod order_tests {
         ] {
             let mut instance = Term::parse(name);
             let t = instance.get_arg(0);
-            instance = instance.replace_at_path(
+            instance = instance.replace_argument_at_path(
                 &[0],
                 Term::new(
                     t.get_term_type(),
@@ -205,7 +205,7 @@ mod order_tests {
         .unwrap();
         let mut fixed = general.clone();
         let l = &mut fixed.literals[0];
-        l.left = l.left.replace_at_path(
+        l.left = l.left.replace_argument_at_path(
             &[1],
             Term::atom(
                 l.left.get_arg(1).get_term_type(),
