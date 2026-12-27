@@ -112,8 +112,9 @@ fn persistent_advice_child() {
         builder.create_dataset();
     }
     project.build(&mut builder);
+    // With a single test thread, the harness leaves the test name on the same line.
     println!(
-        "ADVICE_RESULT:{}",
+        "\nADVICE_RESULT:{}",
         serde_json::json!({"status":format!("{:?}",builder.status), "searches":builder.searches_total,"full":builder.full_searches(),"hinted":builder.hinted_searches,"accepted":builder.hinted_successes,"fallbacks":builder.hint_fallbacks,"fresh":builder.num_success,"cached":builder.num_cached,"goals":builder.goals_done})
     );
 }
