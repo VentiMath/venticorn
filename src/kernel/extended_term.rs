@@ -1,19 +1,20 @@
 // Modified for Venticorn.
-use super::{Literal, Term, TypeId};
 use crate::cnf::Cnf;
+use crate::literal::Literal;
+use crate::term::{Term, TypeId};
 
 /// A conditional can occur in either argument of another application.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Branching<T> {
+pub(crate) enum Branching<T> {
     Plain(T),
     If(Box<(Guard, Self, Self)>),
 }
 /// A term with its outstanding choices. The same tree holds partially
 /// assembled application spines while their arguments are converted.
-pub(super) type ExtendedTerm = Branching<Term>;
+pub(crate) type ExtendedTerm = Branching<Term>;
 
 impl<T> Branching<T> {
-    pub(super) fn try_map<U>(
+    pub(crate) fn try_map<U>(
         self,
         f: &impl Fn(T) -> Result<U, String>,
     ) -> Result<Branching<U>, String> {
@@ -27,7 +28,7 @@ impl<T> Branching<T> {
     }
 }
 impl<T: Clone> Branching<Vec<T>> {
-    pub(super) fn append(self, arg: Branching<T>) -> Self {
+    pub(crate) fn append(self, arg: Branching<T>) -> Self {
         match (self, arg) {
             (Self::Plain(mut row), Branching::Plain(x)) => {
                 row.push(x);
@@ -51,13 +52,13 @@ impl<T: Clone> Branching<Vec<T>> {
 /// A quantified guard must be converted in both polarities before
 /// distribution. Complementing a witness would change its meaning.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Guard {
+pub(crate) enum Guard {
     Literal(Literal),
     Formula { positive: Cnf, negative: Cnf },
 }
 
 impl Guard {
-    pub(super) fn select(self, yes: Cnf, no: Cnf) -> Cnf {
+    pub(crate) fn select(self, yes: Cnf, no: Cnf) -> Cnf {
         match self {
             Self::Literal(test) => Cnf::cnf_if(test, yes, no),
             Self::Formula { positive, negative } => negative.or(yes).and(positive.or(no)),
@@ -66,7 +67,7 @@ impl Guard {
 }
 
 impl ExtendedTerm {
-    pub(super) fn into_plain(self) -> Result<Term, String> {
+    pub(crate) fn into_plain(self) -> Result<Term, String> {
         match self {
             Self::Plain(t) => Ok(t),
             Self::If(_) => Err("expected a plain term, found a conditional".into()),
@@ -74,7 +75,7 @@ impl ExtendedTerm {
     }
 
     /// The caller has resolved a nonempty argument list against the signature.
-    pub(super) fn apply(self, args: &[Term], result: TypeId) -> Self {
+    pub(crate) fn apply(self, args: &[Term], result: TypeId) -> Self {
         debug_assert!(!args.is_empty());
         match self {
             Self::Plain(head) => Self::Plain(head.apply_args(args.iter().cloned(), result)),
@@ -91,7 +92,7 @@ impl ExtendedTerm {
 
     /// Distribute each argument as it becomes available. Keep the head
     /// first so that nested choices retain their evaluation order.
-    pub(super) fn apply_branches(
+    pub(crate) fn apply_branches(
         self,
         args: impl ExactSizeIterator<Item = Result<Self, String>>,
         ty: TypeId,
@@ -103,7 +104,7 @@ impl ExtendedTerm {
         parts.try_map(&|row| Term::from_spine(row, ty))
     }
 
-    pub(super) fn predicate(self, negate: bool) -> Cnf {
+    pub(crate) fn predicate(self, negate: bool) -> Cnf {
         match self {
             Self::Plain(t) => Cnf::from_literal(Literal::from_signed_term(t, !negate)),
             Self::If(branch) => {
@@ -126,7 +127,7 @@ impl ExtendedTerm {
         }
     }
 
-    pub(super) fn compare(self, other: Self, positive: bool) -> Cnf {
+    pub(crate) fn compare(self, other: Self, positive: bool) -> Cnf {
         match (self, other) {
             (tree, Self::Plain(term)) | (Self::Plain(term), tree) => {
                 tree.compare_term(term, positive)
