@@ -231,12 +231,6 @@ impl Term {
         false
     }
 
-    /// Does a variable occur as the head of a nonempty application?
-    pub fn has_any_applied_variable(&self) -> bool {
-        (self.head.is_variable() && !self.args.is_empty())
-            || self.args.iter().any(Self::has_any_applied_variable)
-    }
-
     /// Largest variable in this term, including applied heads and nested arguments.
     pub fn max_variable(&self) -> Option<AtomId> {
         let head = match self.head {

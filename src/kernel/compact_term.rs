@@ -709,13 +709,6 @@ impl ThinTerm {
         Self::atom(Atom::Variable(id))
     }
 
-    pub fn has_any_applied_variable(&self) -> bool {
-        (!self.is_atomic() && self.get_head_atom().is_variable())
-            || self
-                .components
-                .windows(2)
-                .any(|p| matches!(p, [Application { .. }, Leaf(Atom::Variable(_))]))
-    }
     pub fn collect_vars(
         &self,
         local: &LocalContext,
@@ -748,10 +741,8 @@ fn substitution_does_not_rewrite_inserted_variables() {
     m.set(0, ThinTerm::parse("c1(x1)"));
     m.set(1, ThinTerm::parse("c2(c3)"));
     let t = ThinTerm::parse("c0(x0(x1), x0, c4(x2))");
-    assert!(t.has_any_applied_variable());
     let r = t.replace_variables(&m).unwrap();
     assert_eq!(r, ThinTerm::parse("c0(c1(x1, c2(c3)), c1(x1), c4(x2))"));
-    assert!(!r.has_any_applied_variable());
 }
 
 impl ThinTerm {
