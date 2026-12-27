@@ -610,3 +610,9 @@ impl SymbolTable {
         &self.types
     }
 }
+
+impl SymbolTable {
+    pub(super) fn capture_scope(&mut self, scope: &crate::proof_scope::ProofScope) {
+        self.types.capture_scope(scope);
+    }
+}

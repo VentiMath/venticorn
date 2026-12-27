@@ -193,3 +193,20 @@ fn interning_a_class_does_not_authorize_an_instance() {
     assert!(!store.is_instance_of(BOOL, b));
     assert!(!store.typeclass_extends(a, b));
 }
+
+impl TypeStore {
+    pub(super) fn capture_scope(&mut self, scope: &ProofScope) {
+        self.scope = scope.clone();
+        for (class, bases) in scope.ancestors.iter() {
+            self.add_typeclass(class);
+            for base in bases {
+                self.add_typeclass(base);
+            }
+        }
+        for entry in scope.memberships.iter() {
+            if scope.has_class_membership(&entry.data, &entry.class) {
+                self.add_typeclass(&entry.class);
+            }
+        }
+    }
+}
