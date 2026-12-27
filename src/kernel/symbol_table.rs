@@ -103,7 +103,7 @@ impl SymbolTable {
     /// indices outside the current table have no usable signature.
     pub fn symbol_type(&self, symbol: Symbol) -> Option<ClosedType> {
         match symbol {
-            Symbol::True => Some(crate::term::BOOL),
+            Symbol::True | Symbol::False => Some(crate::term::BOOL),
             Symbol::GlobalConstant(i) => self.global_types.get(usize::from(i)).copied().flatten(),
             Symbol::ScopedConstant(i) => self.local_types.get(usize::from(i)).copied().flatten(),
             Symbol::Monomorph(i) => self

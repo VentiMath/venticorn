@@ -138,8 +138,8 @@ impl Term {
     /// Parse a structural term fixture without checking declarations.
     /// Use parse_with_context for type-checked input.
     pub fn parse(s: &str) -> Term {
-        if s == "true" {
-            return Term::atom(BOOL, Atom::True);
+        if matches!(s, "true" | "false") {
+            return Term::atom(BOOL, Atom::new(s));
         }
 
         let first_paren = match s.find('(') {

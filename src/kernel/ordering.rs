@@ -23,6 +23,7 @@ impl Weight {
             Atom::Symbol(s) => {
                 let (id, tag) = match s {
                     Symbol::True => return,
+                    Symbol::False => (0, 0),
                     Symbol::GlobalConstant(i) => (i, 0),
                     Symbol::ScopedConstant(i) => (i, 1),
                     Symbol::Monomorph(i) => (i, 2),

@@ -21,6 +21,7 @@ pub enum Atom {
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 enum OrderedAtom {
     True,
+    False,
     GlobalConstant(AtomId),
     LocalConstant(AtomId),
     Monomorph(AtomId),
@@ -32,6 +33,7 @@ impl From<Atom> for OrderedAtom {
     fn from(atom: Atom) -> Self {
         match atom {
             Atom::True => Self::True,
+            Atom::Symbol(Symbol::False) => Self::False,
             Atom::Symbol(Symbol::GlobalConstant(i)) => Self::GlobalConstant(i),
             Atom::Symbol(Symbol::ScopedConstant(i)) => Self::LocalConstant(i),
             Atom::Symbol(Symbol::Monomorph(i)) => Self::Monomorph(i),
@@ -44,6 +46,7 @@ impl From<OrderedAtom> for Atom {
     fn from(atom: OrderedAtom) -> Self {
         match atom {
             OrderedAtom::True => Atom::True,
+            OrderedAtom::False => Atom::Symbol(Symbol::False),
             OrderedAtom::GlobalConstant(i) => Atom::Symbol(Symbol::GlobalConstant(i)),
             OrderedAtom::LocalConstant(i) => Atom::Symbol(Symbol::ScopedConstant(i)),
             OrderedAtom::Monomorph(i) => Atom::Symbol(Symbol::Monomorph(i)),
@@ -84,6 +87,9 @@ impl Atom {
         let text = s.trim();
         if text == "true" {
             return Some(Atom::True);
+        }
+        if text == "false" {
+            return Some(Atom::Symbol(Symbol::False));
         }
         let mut chars = text.chars();
         let kind = chars.next()?;
@@ -171,8 +177,10 @@ impl VariablePrefix {
         let width = AtomId::try_from(symbols.len()).map_err(|_| "too many variable slots")?;
         let mut slots = std::collections::HashMap::with_capacity(symbols.len());
         for (slot, &symbol) in (0..width).zip(symbols) {
-            if matches!(symbol, Atom::Variable(_) | Atom::True)
-                || slots.insert(symbol, slot).is_some()
+            if matches!(
+                symbol,
+                Atom::Variable(_) | Atom::True | Atom::Symbol(Symbol::False)
+            ) || slots.insert(symbol, slot).is_some()
             {
                 return Err("expected distinct constant symbols");
             }
