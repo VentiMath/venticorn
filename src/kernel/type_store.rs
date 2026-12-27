@@ -245,6 +245,14 @@ impl TypeStore {
     pub fn get_ground_type_id(&self, id: TypeId) -> Option<GroundTypeId> {
         self.closed_type(id)?.as_ground()
     }
+    /// Return the bare constructor, independent of its arguments.
+    pub fn get_constructor_id(&self, id: TypeId) -> Option<GroundTypeId> {
+        match self.closed_type(id)? {
+            ClosedType::Application { constructor, .. } => Some(*constructor),
+            ClosedType::Ground(g) if matches!(self.get_type(id), AcornType::Data(..)) => Some(*g),
+            _ => None,
+        }
+    }
     pub fn get_function_info(&self, id: TypeId) -> Option<(TypeId, TypeId)> {
         self.closed_type(id)?.as_pi()
     }
@@ -309,4 +317,23 @@ fn check_each_residual_input_and_reject_overapplication() {
     assert!(store.apply_argument(partial, BOOL).is_err());
     assert_eq!(store.apply_argument(partial, EMPTY), Ok(BOOL));
     assert!(store.apply_argument(BOOL, BOOL).is_err());
+}
+
+#[test]
+fn constructors_are_shared_only_within_a_datatype() {
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut store = TypeStore::new();
+    let list = |m, args| AcornType::Data(Datatype::new(ModuleId(m), "List".into()), args);
+    let booleans = store.add_type(&list(3, vec![AcornType::Bool]));
+    let empty = store.add_type(&list(3, vec![AcornType::Empty]));
+    let other = store.add_type(&list(4, vec![AcornType::Bool]));
+    let bare = store.type_id(&list(3, vec![])).unwrap();
+    let head = store.get_ground_type_id(bare).unwrap();
+    assert_ne!(booleans, empty);
+    for t in [bare, booleans, empty] {
+        assert_eq!(store.get_constructor_id(t), Some(head));
+    }
+    assert_ne!(store.get_constructor_id(other), Some(head));
+    assert_eq!(store.get_ground_type_id(booleans), None);
+    assert_eq!(store.get_constructor_id(BOOL), None);
 }
