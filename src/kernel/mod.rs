@@ -58,3 +58,6 @@ pub mod pattern_tree;
 pub mod application_fingerprint;
 pub mod argument_fingerprint;
 pub mod fingerprint;
+
+#[cfg(test)]
+pub mod hybrid_fingerprint;
