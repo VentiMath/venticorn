@@ -1048,12 +1048,13 @@ impl ThinTermRef<'_> {
             if start + count + 1 > usize::from(u16::MAX) {
                 return Err("expression too large");
             }
-            out.resize(start + count, Component::Apply { span: 0 });
+            out.resize(start + count, Component::Apply { right_offset: 0 });
             out.push(Component::Atom(*term.get_head_atom()));
             for (index, arg) in (start..start + count).rev().zip(term.iter_args()) {
+                let right_offset =
+                    u16::try_from(out.len() - index).map_err(|_| "expression too large")?;
+                out[index] = Component::Apply { right_offset };
                 emit(arg, out, depth + 1)?;
-                let span = u16::try_from(out.len() - index).map_err(|_| "expression too large")?;
-                out[index] = Component::Apply { span };
             }
             Ok(())
         }
