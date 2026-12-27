@@ -1,5 +1,6 @@
 // Modified for Venticorn.
 pub mod type_expression;
+pub mod type_match;
 pub mod type_store;
 
 pub mod typed_term;
