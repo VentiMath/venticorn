@@ -169,3 +169,22 @@ impl ThinLiteral {
         self.left.extended_kbo_cmp(&self.right) != std::cmp::Ordering::Less
     }
 }
+
+use std::fmt;
+impl fmt::Display for ThinLiteral {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.positive {
+            if self.is_signed_term() {
+                write!(f, "{}", self.left)
+            } else {
+                write!(f, "{} = {}", self.left, self.right)
+            }
+        } else {
+            if self.is_signed_term() {
+                write!(f, "not {}", self.left)
+            } else {
+                write!(f, "{} != {}", self.left, self.right)
+            }
+        }
+    }
+}
