@@ -1,13 +1,8 @@
 // Modified for Venticorn.
-//! Compact stored definitions and their checked, typed conversion boundary.
-pub use crate::kernel::compact_clause::ThinClause as Clause;
-pub use crate::kernel::compact_literal::ThinLiteral as Literal;
-pub use crate::kernel::compact_term::ThinTerm as Term;
-
-/// Typed terms carry the annotations required by inference and proof replay.
-pub mod typed {
-    pub use crate::kernel::{typed_clause::Clause, typed_literal::Literal, typed_term::Term};
-}
+//! Checked conversion for definitions held until normalization completes.
+use super::compact_clause::ThinClause as Clause;
+#[cfg(test)]
+use super::{compact_literal::ThinLiteral as Literal, compact_term::ThinTerm as Term};
 #[test]
 fn common_literal_notation() {
     let lit = Literal::parse("not c0(x0)");
@@ -17,7 +12,7 @@ fn common_literal_notation() {
 /// Select the representation used to retain suspended definitions.
 /// These clauses are already normalized, so their slots are dense.
 pub(crate) fn store(
-    c: typed::Clause,
+    c: crate::clause::Clause,
     k: &super::kernel_context::KernelContext,
 ) -> Result<Clause, &'static str> {
     Clause::from_typed(&c, c.get_local_context()?, k)
@@ -25,14 +20,14 @@ pub(crate) fn store(
 pub(crate) fn recover(
     c: Clause,
     k: &super::kernel_context::KernelContext,
-) -> Result<typed::Clause, &'static str> {
+) -> Result<crate::clause::Clause, &'static str> {
     c.materialize(k)
 }
 #[test]
 fn recover_definitions_without_changing_premise_order() {
     let k = super::kernel_context::KernelContext::new();
-    let c = typed::Clause {
-        literals: vec![typed::Literal::positive(typed::Term::atom(
+    let c = crate::clause::Clause {
+        literals: vec![crate::literal::Literal::positive(crate::term::Term::atom(
             crate::term::BOOL,
             crate::atom::Atom::Variable(0),
         ))],

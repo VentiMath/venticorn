@@ -38,7 +38,7 @@ pub(super) struct Conversion<'a> {
     declared: crate::kernel::local_context::LocalContext,
     // Definitions are unconditional. They must not be distributed into the
     // surrounding formula, even when it is negated or occurs in a disjunct.
-    definitions: Vec<crate::kernel::aliases::Clause>,
+    definitions: Vec<crate::kernel::compact_clause::ThinClause>,
     // Only occurrences with the same lexical bindings can share a definition.
     lambdas: Vec<(AcornValue, Vec<Term>, Term)>,
 }
@@ -81,7 +81,7 @@ impl<'a> Conversion<'a> {
             let mut out = Vec::with_capacity(self.definitions.len() + clauses.len());
             let k = self.symbols.get().kernel_context();
             for c in self.definitions.drain(..) {
-                out.push(crate::kernel::aliases::recover(c, k)?);
+                out.push(crate::kernel::stored_definition::recover(c, k)?);
             }
             out.append(&mut clauses);
             Ok(out)
@@ -92,7 +92,7 @@ impl<'a> Conversion<'a> {
         let kernel = self.symbols.get().kernel_context();
         for c in cnf.into_clauses() {
             self.definitions
-                .push(crate::kernel::aliases::store(c, kernel)?);
+                .push(crate::kernel::stored_definition::store(c, kernel)?);
         }
         Ok(())
     }
