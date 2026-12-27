@@ -383,7 +383,10 @@ fn preserving_unmapped_slots_does_not_make_a_clause_ground() {
         .fill_unresolved(
             &[(
                 1,
-                Term::atom(crate::term::TypeId::new(9), Atom::Synthetic(0))
+                Term::atom(
+                    crate::term::TypeId::new(9),
+                    Atom::Symbol(crate::atom::Symbol::Synthetic(0))
+                )
             )]
             .into()
         )

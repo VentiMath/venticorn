@@ -121,7 +121,7 @@ impl NormalizationMap {
                 return Err("unknown skolem identifier or mismatched type".into());
             }
             let type_id = self.get_type_id(&c.instance_type)?;
-            let constant_atom = Atom::Synthetic(index);
+            let constant_atom = Atom::Symbol(crate::atom::Symbol::Synthetic(index));
             Ok(Term::new(type_id, type_id, constant_atom, vec![]))
         } else if c.params.is_empty() {
             self.known_constant(c)
@@ -347,7 +347,10 @@ impl NormalizationMap {
         }
         let id = AtomId::try_from(self.id_to_monomorph.len())
             .map_err(|_| "too many monomorphic instances")?;
-        let mapping = (Atom::Monomorph(id), self.add_type(&instance.instance_type));
+        let mapping = (
+            Atom::Symbol(crate::atom::Symbol::Monomorph(id)),
+            self.add_type(&instance.instance_type),
+        );
         self.id_to_monomorph.push(instance.clone());
         self.monomorph_to_id.insert(instance.clone(), mapping);
         Ok(mapping)
@@ -402,11 +405,11 @@ mod tests {
         );
         assert_eq!(
             map.add_constant(global.clone(), false),
-            Atom::GlobalConstant(0)
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(0))
         );
         assert_eq!(
             map.add_constant(local.clone(), true),
-            Atom::LocalConstant(0)
+            Atom::Symbol(crate::atom::Symbol::LocalConstant(0))
         );
         assert_eq!(map.name_for_global_id(0), &global);
         assert_eq!(map.name_for_local_id(0), &local);
@@ -424,8 +427,14 @@ mod tests {
         };
         let first_term = map.term_from_monomorph(&first);
         let second_term = map.term_from_monomorph(&second);
-        assert_eq!(first_term.head(), Atom::Monomorph(0));
-        assert_eq!(second_term.head(), Atom::Monomorph(1));
+        assert_eq!(
+            first_term.head(),
+            Atom::Symbol(crate::atom::Symbol::Monomorph(0))
+        );
+        assert_eq!(
+            second_term.head(),
+            Atom::Symbol(crate::atom::Symbol::Monomorph(1))
+        );
         assert_ne!(first_term.head(), second_term.head());
         map.check_term(&first_term);
         map.check_clause(&Clause::new(vec![Literal::positive(second_term.clone())]));
@@ -493,7 +502,7 @@ mod alias_tests {
         let unaliased = constant("other", vec![AcornType::Bool], AcornType::Bool);
         assert_eq!(
             map.term_from_monomorph(&unaliased).head(),
-            Atom::Monomorph(0)
+            Atom::Symbol(crate::atom::Symbol::Monomorph(0))
         );
         assert_eq!(map.get_monomorph(0), &unaliased);
     }

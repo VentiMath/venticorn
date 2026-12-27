@@ -1288,7 +1288,7 @@ mod tests {
         use crate::atom::Atom;
         use crate::literal::Literal;
         use crate::term::{Term, BOOL};
-        let t = |id| Term::atom(BOOL, Atom::GlobalConstant(id));
+        let t = |id| Term::atom(BOOL, Atom::Symbol(crate::atom::Symbol::GlobalConstant(id)));
         let clause = Clause::new(vec![
             Literal::equals(t(0), t(1)),
             Literal::equals(t(0), t(2)),

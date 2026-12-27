@@ -6,46 +6,89 @@ pub type AtomId = u16;
 
 pub const INVALID_ATOM_ID: AtomId = 0xffff;
 
-// An atomic value does not have any internal structure.
-// The Atom is a lower-level representation.
-// It is used in the prover, but not in the AcornValue / Environment.
+/// A named head. Each index belongs to exactly one namespace.
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
 )]
-pub enum Atom {
-    True,
-
-    // Constant values that are accessible anywhere in the code.
-    // This includes concepts like addition, zero, and the axioms.
+pub enum Symbol {
     GlobalConstant(AtomId),
-
-    // Constant values that are only accessible inside a particular block.
     LocalConstant(AtomId),
-
-    // Monomorphizations of polymorphic functions.
-    // A monomorphization is when every parametric type has been replaced with a concrete type.
     Monomorph(AtomId),
-
-    // A Variable can be a reference to a variable on the stack, or its meaning can be implicit,
-    // depending on the context.
-    // We drop the variable name. Instead we track an id.
-    // This does mean that you must be careful when moving values between different environments.
-    Variable(AtomId),
-
-    // A symbol introduced during normalization. Its identity is local
-    // to a proof and cannot be resolved as a user constant.
     Synthetic(AtomId),
 }
 
+impl fmt::Display for Symbol {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::GlobalConstant(i) => write!(f, "g{}", i),
+            Self::LocalConstant(i) => write!(f, "c{}", i),
+            Self::Monomorph(i) => write!(f, "m{}", i),
+            Self::Synthetic(i) => write!(f, "s{}", i),
+        }
+    }
+}
+
+/// The head of a kernel term, including variables and the truth constant.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(from = "OrderedAtom", into = "OrderedAtom")]
+pub enum Atom {
+    True,
+    Variable(AtomId),
+    Symbol(Symbol),
+}
+
+// Preserve the serialized form and the ordering used to orient equalities.
+// In particular, variable heads sort between monomorphs and synthetic symbols.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+enum OrderedAtom {
+    True,
+    GlobalConstant(AtomId),
+    LocalConstant(AtomId),
+    Monomorph(AtomId),
+    Variable(AtomId),
+    Synthetic(AtomId),
+}
+
+impl From<Atom> for OrderedAtom {
+    fn from(atom: Atom) -> Self {
+        match atom {
+            Atom::True => Self::True,
+            Atom::Symbol(Symbol::GlobalConstant(i)) => Self::GlobalConstant(i),
+            Atom::Symbol(Symbol::LocalConstant(i)) => Self::LocalConstant(i),
+            Atom::Symbol(Symbol::Monomorph(i)) => Self::Monomorph(i),
+            Atom::Variable(i) => Self::Variable(i),
+            Atom::Symbol(Symbol::Synthetic(i)) => Self::Synthetic(i),
+        }
+    }
+}
+impl From<OrderedAtom> for Atom {
+    fn from(atom: OrderedAtom) -> Self {
+        match atom {
+            OrderedAtom::True => Atom::True,
+            OrderedAtom::GlobalConstant(i) => Atom::Symbol(Symbol::GlobalConstant(i)),
+            OrderedAtom::LocalConstant(i) => Atom::Symbol(Symbol::LocalConstant(i)),
+            OrderedAtom::Monomorph(i) => Atom::Symbol(Symbol::Monomorph(i)),
+            OrderedAtom::Variable(i) => Atom::Variable(i),
+            OrderedAtom::Synthetic(i) => Atom::Symbol(Symbol::Synthetic(i)),
+        }
+    }
+}
+impl Ord for Atom {
+    fn cmp(&self, other: &Self) -> Ordering {
+        OrderedAtom::from(*self).cmp(&OrderedAtom::from(*other))
+    }
+}
+impl PartialOrd for Atom {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
 impl fmt::Display for Atom {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Atom::True => write!(f, "true"),
-            Atom::GlobalConstant(i) => write!(f, "g{}", i),
-            Atom::LocalConstant(i) => write!(f, "c{}", i),
-            Atom::Monomorph(i) => write!(f, "m{}", i),
+            Atom::True => f.write_str("true"),
             Atom::Variable(i) => write!(f, "x{}", i),
-            Atom::Synthetic(i) => write!(f, "s{}", i),
+            Atom::Symbol(s) => s.fmt(f),
         }
     }
 }
@@ -68,17 +111,17 @@ impl Atom {
         }
         let id = digits.parse().ok()?;
         match kind {
-            'g' => Some(Atom::GlobalConstant(id)),
-            'c' => Some(Atom::LocalConstant(id)),
+            'g' => Some(Atom::Symbol(Symbol::GlobalConstant(id))),
+            'c' => Some(Atom::Symbol(Symbol::LocalConstant(id))),
             'x' => Some(Atom::Variable(id)),
-            's' => Some(Atom::Synthetic(id)),
-            'm' => Some(Atom::Monomorph(id)),
+            's' => Some(Atom::Symbol(Symbol::Synthetic(id))),
+            'm' => Some(Atom::Symbol(Symbol::Monomorph(id))),
             _ => None,
         }
     }
 
     pub fn is_local_constant(&self) -> bool {
-        matches!(self, Atom::LocalConstant(_))
+        matches!(self, Atom::Symbol(Symbol::LocalConstant(_)))
     }
 
     pub fn is_variable(&self) -> bool {
@@ -116,14 +159,15 @@ mod tests {
 
     #[test]
     fn test_atom_ordering() {
-        assert!(Atom::True < Atom::GlobalConstant(0));
-        assert!(Atom::GlobalConstant(0) < Atom::GlobalConstant(1));
+        assert!(Atom::True < Atom::Symbol(Symbol::GlobalConstant(0)));
+        assert!(Atom::Symbol(Symbol::GlobalConstant(0)) < Atom::Symbol(Symbol::GlobalConstant(1)));
     }
 
     #[test]
     fn test_atom_stable_partial_ordering() {
         assert_eq!(
-            Atom::GlobalConstant(0).stable_partial_order(&Atom::GlobalConstant(1)),
+            Atom::Symbol(Symbol::GlobalConstant(0))
+                .stable_partial_order(&Atom::Symbol(Symbol::GlobalConstant(1))),
             Ordering::Less
         );
         assert_eq!(
@@ -172,13 +216,13 @@ impl VariablePrefix {
 
 #[test]
 fn variable_prefix_rejects_collisions_and_overflow() {
-    let selected = Atom::Synthetic(4);
-    let prefix = VariablePrefix::new(&[selected, Atom::Synthetic(2)]).unwrap();
+    let selected = Atom::Symbol(Symbol::Synthetic(4));
+    let prefix = VariablePrefix::new(&[selected, Atom::Symbol(Symbol::Synthetic(2))]).unwrap();
     assert_eq!(prefix.convert(selected), Ok(Atom::Variable(0)));
     assert_eq!(prefix.convert(Atom::Variable(0)), Ok(Atom::Variable(2)));
     assert_eq!(
-        prefix.convert(Atom::GlobalConstant(4)),
-        Ok(Atom::GlobalConstant(4))
+        prefix.convert(Atom::Symbol(Symbol::GlobalConstant(4))),
+        Ok(Atom::Symbol(Symbol::GlobalConstant(4)))
     );
     assert!(prefix.convert(Atom::Variable(AtomId::MAX)).is_err());
     for invalid in [selected, Atom::Variable(0), Atom::True] {
@@ -190,11 +234,11 @@ fn variable_prefix_rejects_collisions_and_overflow() {
 fn parse_displayed_atoms_without_panicking_on_bad_indices() {
     for atom in [
         Atom::True,
-        Atom::GlobalConstant(1),
-        Atom::LocalConstant(2),
+        Atom::Symbol(Symbol::GlobalConstant(1)),
+        Atom::Symbol(Symbol::LocalConstant(2)),
         Atom::Variable(3),
-        Atom::Monomorph(4),
-        Atom::Synthetic(AtomId::MAX),
+        Atom::Symbol(Symbol::Monomorph(4)),
+        Atom::Symbol(Symbol::Synthetic(AtomId::MAX)),
     ] {
         assert_eq!(Atom::parse(&atom.to_string()), Some(atom));
     }
@@ -206,4 +250,13 @@ fn parse_displayed_atoms_without_panicking_on_bad_indices() {
 #[test]
 fn atom_fits_in_four_bytes() {
     assert_eq!(std::mem::size_of::<Atom>(), 4);
+}
+
+#[test]
+fn symbols_preserve_atom_order_and_saved_forms() {
+    let values = ["true", "g1", "c2", "m3", "x4", "s5"].map(Atom::new);
+    assert!(values.windows(2).all(|p| p[0] < p[1]));
+    let bytes = r#"["True",{"GlobalConstant":1},{"LocalConstant":2},{"Monomorph":3},{"Variable":4},{"Synthetic":5}]"#;
+    assert_eq!(serde_json::to_string(&values).unwrap(), bytes);
+    assert_eq!(serde_json::from_str::<[Atom; 6]>(bytes).unwrap(), values);
 }

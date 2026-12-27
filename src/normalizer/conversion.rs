@@ -764,7 +764,7 @@ impl<'a> Conversion<'a> {
         Ok(Term::new(
             result,
             head,
-            Atom::Synthetic(atom),
+            Atom::Symbol(crate::atom::Symbol::Synthetic(atom)),
             args.to_vec(),
         ))
     }

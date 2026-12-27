@@ -317,7 +317,10 @@ impl Normalizer {
                 clauses: vec![],
             }),
         );
-        Ok(Term::atom(ty, Atom::Synthetic(id)))
+        Ok(Term::atom(
+            ty,
+            Atom::Symbol(crate::atom::Symbol::Synthetic(id)),
+        ))
     }
 
     /// Retrieve a term type without trusting an ID from a proof trace.
@@ -431,11 +434,13 @@ impl Normalizer {
         self.closed_lambdas
             .iter()
             .chain(&self.lifted_lambdas)
-            .find_map(|(value, term)| (term.head() == Atom::Synthetic(id)).then_some(value))
+            .find_map(|(value, term)| {
+                (term.head() == Atom::Symbol(crate::atom::Symbol::Synthetic(id))).then_some(value)
+            })
     }
 
     pub fn is_synthetic(&self, atom: &Atom) -> bool {
-        matches!(atom, Atom::Synthetic(_))
+        matches!(atom, Atom::Symbol(crate::atom::Symbol::Synthetic(_)))
     }
 
     /// The input should already have negations moved inwards.
@@ -765,7 +770,11 @@ impl Normalizer {
     /// Reserve the existential prefix in allocation order. The remaining
     /// variables are universal within their respective clauses.
     pub fn generalize_witnesses(clauses: &[Clause], ids: &[AtomId]) -> Result<Vec<Clause>, String> {
-        let symbols: Vec<_> = ids.iter().copied().map(Atom::Synthetic).collect();
+        let symbols: Vec<_> = ids
+            .iter()
+            .copied()
+            .map(|id| Atom::Symbol(crate::atom::Symbol::Synthetic(id)))
+            .collect();
         let prefix = crate::atom::VariablePrefix::new(&symbols)?;
         clauses
             .iter()
@@ -776,10 +785,10 @@ impl Normalizer {
     fn rollback_synthetics(&mut self, start: usize) {
         self.synthetic_types.truncate(start);
         self.lifted_lambdas.retain(
-            |(_, term)| matches!(term.head(), Atom::Synthetic(id) if usize::from(id) < start),
+            |(_, term)| matches!(term.head(), Atom::Symbol(crate::atom::Symbol::Synthetic(id)) if usize::from(id) < start),
         );
         self.closed_lambdas.retain(
-            |(_, term)| matches!(term.head(), Atom::Synthetic(id) if usize::from(id) < start),
+            |(_, term)| matches!(term.head(), Atom::Symbol(crate::atom::Symbol::Synthetic(id)) if usize::from(id) < start),
         );
     }
 
@@ -1098,15 +1107,17 @@ impl Normalizer {
         let acorn_type = self.map.get_type(atom_type).clone();
         match atom {
             Atom::True => AcornValue::Bool(true),
-            Atom::GlobalConstant(i) => {
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(i)) => {
                 let name = self.map.name_for_global_id(*i).clone();
                 AcornValue::constant_named(name, vec![], acorn_type)
             }
-            Atom::LocalConstant(i) => {
+            Atom::Symbol(crate::atom::Symbol::LocalConstant(i)) => {
                 let name = self.map.name_for_local_id(*i).clone();
                 AcornValue::constant_named(name, vec![], acorn_type)
             }
-            Atom::Monomorph(i) => AcornValue::Constant(self.map.get_monomorph(*i).clone()),
+            Atom::Symbol(crate::atom::Symbol::Monomorph(i)) => {
+                AcornValue::Constant(self.map.get_monomorph(*i).clone())
+            }
             Atom::Variable(i) => {
                 let index = *i as usize;
                 if index < var_types.len() {
@@ -1118,7 +1129,7 @@ impl Normalizer {
                 }
                 AcornValue::Variable(*i, acorn_type)
             }
-            Atom::Synthetic(i) => {
+            Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => {
                 let acorn_type = self.synthetic_types[*i as usize].clone();
                 Self::synthetic_value(*i, acorn_type)
             }
@@ -1172,11 +1183,17 @@ impl Normalizer {
     pub fn atom_str(&self, atom: &Atom) -> String {
         match atom {
             Atom::True => "true".to_string(),
-            Atom::GlobalConstant(i) => self.map.name_for_global_id(*i).to_string(),
-            Atom::LocalConstant(i) => self.map.name_for_local_id(*i).to_string(),
-            Atom::Monomorph(i) => self.map.get_monomorph(*i).to_string(),
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(i)) => {
+                self.map.name_for_global_id(*i).to_string()
+            }
+            Atom::Symbol(crate::atom::Symbol::LocalConstant(i)) => {
+                self.map.name_for_local_id(*i).to_string()
+            }
+            Atom::Symbol(crate::atom::Symbol::Monomorph(i)) => {
+                self.map.get_monomorph(*i).to_string()
+            }
             Atom::Variable(i) => format!("x{}", i),
-            Atom::Synthetic(i) => format!("s{}", i),
+            Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => format!("s{}", i),
         }
     }
 
@@ -1356,12 +1373,16 @@ mod fact_step_tests {
             };
             assert_eq!(info.source, source);
             assert!(
-                matches!(info.defined_atom, Some(Atom::GlobalConstant(_)))
-                    == (truthiness == Truthiness::Factual)
+                matches!(
+                    info.defined_atom,
+                    Some(Atom::Symbol(crate::atom::Symbol::GlobalConstant(_)))
+                ) == (truthiness == Truthiness::Factual)
             );
             assert!(
-                matches!(info.defined_atom, Some(Atom::LocalConstant(_)))
-                    == (truthiness != Truthiness::Factual)
+                matches!(
+                    info.defined_atom,
+                    Some(Atom::Symbol(crate::atom::Symbol::LocalConstant(_)))
+                ) == (truthiness != Truthiness::Factual)
             );
             assert_eq!(normalizer.denormalize(&step.clause), value);
         }
@@ -1850,7 +1871,7 @@ mod skolemization_error_tests {
         );
         assert!(n.term_from_value(&parameterized, false).is_err());
         let term = n.term_from_value(&valid, false).unwrap();
-        assert_eq!(term.head(), Atom::Synthetic(0));
+        assert_eq!(term.head(), Atom::Symbol(crate::atom::Symbol::Synthetic(0)));
         assert_eq!(n.denormalize_term(&term, &mut vec![]), valid);
     }
 

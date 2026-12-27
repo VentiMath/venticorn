@@ -575,7 +575,7 @@ impl Clause {
     /// Witnesses in first-use order, including function heads and arguments.
     pub fn find_synthetics(&self) -> Vec<AtomId> {
         fn visit(term: &crate::term::Term, ids: &mut Vec<AtomId>) {
-            if let Atom::Synthetic(id) = term.get_head() {
+            if let Atom::Symbol(crate::atom::Symbol::Synthetic(id)) = term.get_head() {
                 if !ids.contains(id) {
                     ids.push(*id);
                 }
@@ -1026,8 +1026,12 @@ impl Clause {
 #[test]
 fn variable_prefix_preserves_function_types_and_nested_sharing() {
     use crate::term::Term;
-    let symbol = Atom::Synthetic(8);
-    let prefix = crate::atom::VariablePrefix::new(&[Atom::Synthetic(9), symbol]).unwrap();
+    let symbol = Atom::Symbol(crate::atom::Symbol::Synthetic(8));
+    let prefix = crate::atom::VariablePrefix::new(&[
+        Atom::Symbol(crate::atom::Symbol::Synthetic(9)),
+        symbol,
+    ])
+    .unwrap();
     let function = Term::new(
         crate::term::TypeId::new(3),
         crate::term::TypeId::new(7),

@@ -321,7 +321,7 @@ impl Term {
     }
 
     pub fn has_synthetic(&self) -> bool {
-        if matches!(self.head, Atom::Synthetic(_)) {
+        if matches!(self.head, Atom::Symbol(crate::atom::Symbol::Synthetic(_))) {
             return true;
         }
         for arg in &self.args {
@@ -486,19 +486,19 @@ impl Term {
                 }
                 refcounts[i as usize] += 1;
             }
-            Atom::GlobalConstant(i) => {
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(i)) => {
                 weight1 += 1;
                 weight2 += 4 * i as u32;
             }
-            Atom::LocalConstant(i) => {
+            Atom::Symbol(crate::atom::Symbol::LocalConstant(i)) => {
                 weight1 += 1;
                 weight2 += 1 + 4 * i as u32;
             }
-            Atom::Monomorph(i) => {
+            Atom::Symbol(crate::atom::Symbol::Monomorph(i)) => {
                 weight1 += 1;
                 weight2 += 2 + 4 * i as u32;
             }
-            Atom::Synthetic(i) => {
+            Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => {
                 weight1 += 1;
                 weight2 += 3 + 4 * i as u32;
             }
