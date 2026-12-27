@@ -2,7 +2,7 @@
 use super::closed_type::{ClosedTypeKind, GroundTypeId};
 use std::collections::HashMap;
 
-use crate::acorn_type::{AcornType, Datatype, Typeclass};
+use crate::acorn_type::{AcornType, Datatype, TypeParam, Typeclass};
 use crate::proof_scope::ProofScope;
 
 /// An index into this store's canonical class names.
@@ -20,6 +20,7 @@ type TypeId = ClosedType;
 #[derive(Clone)]
 pub struct TypeStore {
     // type_to_type_id[acorn_type] is the ClosedType
+    arbitrary: HashMap<TypeParam, GroundTypeId>,
     datatypes: HashMap<Datatype, GroundTypeId>,
     type_to_type_id: HashMap<AcornType, TypeId>,
 
@@ -40,6 +41,7 @@ impl Default for TypeStore {
 impl TypeStore {
     pub fn new() -> TypeStore {
         let mut map = TypeStore {
+            arbitrary: HashMap::new(),
             datatypes: HashMap::new(),
             type_to_type_id: HashMap::new(),
             type_id_to_type: vec![],
@@ -96,6 +98,9 @@ impl TypeStore {
             .push(arrow.unwrap_or(ClosedTypeKind::Ground(GroundTypeId(id))));
         self.type_id_to_type.push(acorn_type.clone());
         match acorn_type {
+            AcornType::Arbitrary(param) => {
+                self.arbitrary.insert(param.clone(), GroundTypeId(id));
+            }
             AcornType::Data(data, args) if args.is_empty() => {
                 self.datatypes.insert(data.clone(), GroundTypeId(id));
             }
@@ -112,12 +117,18 @@ impl TypeStore {
             .ok_or_else(|| format!("unregistered type: {ty}"))
     }
 
+    pub fn arbitrary_to_ground_id(&self, param: &TypeParam) -> Option<GroundTypeId> {
+        self.arbitrary.get(param).copied()
+    }
     pub fn datatype_to_ground_id(&self, data: &Datatype) -> Option<GroundTypeId> {
         self.datatypes.get(data).copied()
     }
 
     fn type_id(&self, ty: &AcornType) -> Option<ClosedType> {
         match ty {
+            AcornType::Arbitrary(param) => self
+                .arbitrary_to_ground_id(param)
+                .map(GroundTypeId::to_closed_type),
             AcornType::Data(data, args) if args.is_empty() => self
                 .datatype_to_ground_id(data)
                 .map(GroundTypeId::to_closed_type),
@@ -440,4 +451,31 @@ fn invalid_wire_annotations_never_validate() {
     assert_eq!(store.validate_term(&app(EMPTY, BOOL)), Ok(EMPTY));
     assert!(store.validate_term(&app(BOOL, BOOL)).is_err());
     assert!(store.validate_term(&app(EMPTY, EMPTY)).is_err());
+}
+
+#[test]
+fn arbitrary_identity_includes_its_class_bound() {
+    let mut store = TypeStore::new();
+    let free = TypeParam {
+        name: "T".into(),
+        typeclass: None,
+    };
+    let bound = TypeParam {
+        name: "T".into(),
+        typeclass: Some(Typeclass {
+            module_id: crate::module::ModuleId(4),
+            name: "C".into(),
+        }),
+    };
+    let a = store.add_type(&AcornType::Arbitrary(free.clone()));
+    assert!(store.arbitrary_to_ground_id(&bound).is_none());
+    let b = store.add_type(&AcornType::Arbitrary(bound.clone()));
+    assert_ne!(a, b);
+    for (ty, p) in [(a, free), (b, bound)] {
+        assert_eq!(
+            store.arbitrary_to_ground_id(&p),
+            store.get_ground_type_id(ty)
+        );
+        assert_eq!(store.add_type(&AcornType::Arbitrary(p)), ty);
+    }
 }
