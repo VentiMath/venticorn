@@ -647,17 +647,25 @@ fn variable_prefix_preserves_function_types_and_nested_sharing() {
         symbol,
     ])
     .unwrap();
+    use crate::{
+        acorn_type::AcornType,
+        term::{BOOL, EMPTY},
+    };
+    let signature = crate::kernel::type_store::TypeStore::new().add_type(&AcornType::functional(
+        vec![AcornType::Empty],
+        AcornType::Bool,
+    ));
     let function = Term::new(
-        crate::term::TypeId::new(3),
-        crate::term::TypeId::new(7),
+        BOOL,
+        signature,
         symbol,
-        vec![Term::atom(crate::term::TypeId::new(2), Atom::Variable(0))],
+        vec![Term::atom(EMPTY, Atom::Variable(0))],
     );
     let result = Term::new(
-        crate::term::TypeId::new(3),
-        crate::term::TypeId::new(7),
+        BOOL,
+        signature,
         Atom::Variable(1),
-        vec![Term::atom(crate::term::TypeId::new(2), Atom::Variable(2))],
+        vec![Term::atom(EMPTY, Atom::Variable(2))],
     );
     let literal = Literal::new(false, function.clone(), function);
     let clause = Clause {
@@ -679,7 +687,12 @@ fn typed_clauses_round_trip_through_json() {
     let t = &clause.literals[0].left;
     clause.literals[0].left = crate::term::Term::new(
         t.get_term_type(),
-        crate::term::TypeId::new(7),
+        crate::kernel::type_store::TypeStore::new().add_type(
+            &crate::acorn_type::AcornType::functional(
+                vec![crate::acorn_type::AcornType::Bool; t.args().len().max(1)],
+                crate::acorn_type::AcornType::Bool,
+            ),
+        ),
         t.head(),
         t.args().to_vec(),
     );

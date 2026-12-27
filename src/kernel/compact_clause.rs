@@ -117,7 +117,7 @@ fn complements_are_order_independent_and_variables_have_local_types() {
     use super::compact_term::ThinTerm;
     use crate::term::{BOOL, EMPTY};
     let p = ThinLiteral::positive(ThinTerm::atom(Atom::Variable(0)));
-    let yes = LocalContext::new(vec![BOOL]);
+    let yes = LocalContext::booleans(1);
     let no = LocalContext::new(vec![EMPTY]);
     let clause = ThinClause::new(vec![p.clone(), p.negate()], yes.clone());
     assert!(clause.is_tautology());
@@ -180,7 +180,7 @@ fn materialize_checks_argument_order_signatures_and_orientation() {
     assert_eq!(l.right.get_head_type(), function);
     assert!(l.right.get_arg(0).get_arg(0).is_true());
     table.check_clause(&clause);
-    assert!(ThinClause::new(vec![lit], LocalContext::new(vec![BOOL]))
+    assert!(ThinClause::new(vec![lit], LocalContext::booleans(1))
         .materialize(&table)
         .is_err());
     let bad = ThinLiteral::positive(ThinTerm::atom(Atom::Variable(0)));
@@ -240,7 +240,7 @@ fn normalization_preserves_slots_and_rejects_missing_variables() {
     use crate::term::{BOOL, EMPTY};
     let y = ThinTerm::atom(Atom::Variable(1));
     let lit = ThinLiteral::positive(y);
-    let mut c = ThinClause::new(vec![lit.clone(), lit], LocalContext::new(vec![BOOL]));
+    let mut c = ThinClause::new(vec![lit.clone(), lit], LocalContext::booleans(1));
     let original = c.clone();
     assert_eq!(c.normalize(), Err("unbound variable"));
     assert_eq!(c, original);
@@ -294,7 +294,7 @@ impl ThinClause {
 fn compact_storage_keeps_raw_trace_positions() {
     use crate::term::{Term, BOOL};
     let kernel = super::kernel_context::KernelContext::new();
-    let context = LocalContext::new(vec![BOOL, BOOL]);
+    let context = LocalContext::booleans(2);
     let l = crate::literal::Literal {
         positive: false,
         left: Term::new_true(),
@@ -354,7 +354,7 @@ fn compact_trace_remapping_keeps_direction_and_multiplicity() {
     let lit = ThinLiteral::oriented(true, ThinTerm::new_true(), ThinTerm::new_variable(2));
     let mut c = ThinClause::from_literals_unnormalized(
         vec![lit.clone(), lit],
-        LocalContext::new(vec![BOOL; 3]),
+        LocalContext::booleans(3),
         &k,
     )
     .unwrap();
@@ -411,7 +411,7 @@ fn compact_reductions_use_the_parent_signature() {
             ThinTerm::new_variable(0),
             ThinTerm::new_variable(1),
         )],
-        LocalContext::new(vec![BOOL; 2]),
+        LocalContext::booleans(2),
     );
     let out = c.boolean_reductions(&k).unwrap();
     assert_eq!(out.len(), 2);
@@ -453,7 +453,7 @@ impl ThinClause {
 fn compact_resolution_and_duplicate_traces_agree_with_typed_rules() {
     use super::compact_term::ThinTerm;
     let kernel = super::kernel_context::KernelContext::new();
-    let local = LocalContext::new(vec![crate::term::BOOL]);
+    let local = LocalContext::booleans(1);
     let lit = ThinLiteral::negative(ThinTerm::new_variable(0));
     let raw = ThinClause::new(vec![lit.clone(), lit], local);
     let (one, trace) = raw.normalize_with_trace(&kernel).unwrap();
@@ -487,7 +487,7 @@ fn extensionality_requires_distinct_functions_and_a_shared_argument() {
     use crate::acorn_type::AcornType;
     let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
     let (k, _) = super::kernel_context::KernelContext::test_constants(&[f.clone(), f], true);
-    let local = LocalContext::new(vec![crate::term::BOOL; 2]);
+    let local = LocalContext::booleans(2);
     let reduce = |s| {
         ThinClause::parse_with_context(s, &local, &k)
             .unwrap()
@@ -531,7 +531,7 @@ fn factoring_projects_the_unifier_output_instead_of_the_input_prefix() {
 #[test]
 fn checked_clause_parsers_share_the_same_normalized_scope() {
     let k = super::kernel_context::KernelContext::new();
-    let local = LocalContext::new(vec![crate::term::BOOL; 3]);
+    let local = LocalContext::booleans(3);
     for text in ["x2 or x2", "not x2 or x1", "x1 = x0", "<empty>", "x3"] {
         let flat = ThinClause::parse_with_context(text, &local, &k).and_then(|c| c.materialize(&k));
         assert_eq!(
