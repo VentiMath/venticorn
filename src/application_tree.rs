@@ -9,7 +9,9 @@ use fxhash::FxHashMap;
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 enum Edge {
     Term(TypeId),
-    Pair(TypeId),
+    Pair(TypeId, TypeId),
+    Clause(usize),
+    Literal(bool, TypeId, TypeId),
     Application(TypeId, TypeId, usize),
     Symbol(Atom),
     Slot(AtomId),
@@ -50,7 +52,7 @@ impl<T> ApplicationTree<T> {
         self.nodes[id].children.insert(e, next);
         next
     }
-    fn store<'a>(&mut self, category: Edge, terms: impl Iterator<Item = &'a Term>, value: T) {
+    fn store<'a>(&mut self, mut id: usize, terms: impl Iterator<Item = &'a Term>, value: T) {
         fn encode<T>(
             tree: &mut ApplicationTree<T>,
             mut id: usize,
@@ -80,7 +82,6 @@ impl<T> ApplicationTree<T> {
             }
             id
         }
-        let mut id = self.edge(0, category);
         let mut slots = FxHashMap::default();
         for t in terms {
             id = encode(self, id, t, &mut slots);
@@ -93,17 +94,19 @@ impl<T> ApplicationTree<T> {
         }
     }
     pub fn insert_term(&mut self, t: &Term, value: T) {
-        self.store(Edge::Term(t.get_term_type()), std::iter::once(t), value);
+        let root = self.edge(0, Edge::Term(t.get_term_type()));
+        self.store(root, std::iter::once(t), value);
     }
     pub fn insert_pair(&mut self, a: &Term, b: &Term, value: T) {
-        self.store(Edge::Pair(a.get_term_type()), [a, b].into_iter(), value);
+        let root = self.edge(0, Edge::Pair(a.get_term_type(), b.get_term_type()));
+        self.store(root, [a, b].into_iter(), value);
     }
     pub fn find_term(&self, t: &Term) -> Option<&T> {
         self.find(Edge::Term(t.get_term_type()), vec![Task::Term(t)])
     }
     pub fn find_pair(&self, a: &Term, b: &Term) -> Option<&T> {
         self.find(
-            Edge::Pair(a.get_term_type()),
+            Edge::Pair(a.get_term_type(), b.get_term_type()),
             vec![Task::Term(b), Task::Term(a)],
         )
     }
@@ -207,4 +210,45 @@ fn a_failed_variable_branch_restores_the_nested_query() {
     assert_eq!(tree.find_pair(&query, &other), Some(&42));
     assert_eq!(tree.find_pair(&query, &query), Some(&1));
     assert_eq!(tree.find_pair(&query, &Term::parse("c6")), None);
+}
+
+impl<T> ApplicationTree<T> {
+    fn signature(c: &crate::clause::Clause) -> impl Iterator<Item = Edge> + '_ {
+        std::iter::once(Edge::Clause(c.len())).chain(
+            c.literals.iter().map(|l| {
+                Edge::Literal(l.positive, l.left.get_term_type(), l.right.get_term_type())
+            }),
+        )
+    }
+    /// The caller supplies an admissible ordering of literals and sides.
+    pub fn insert_clause(&mut self, c: crate::clause::Clause, value: T) {
+        let root = Self::signature(&c).fold(0, |id, e| self.edge(id, e));
+        self.store(
+            root,
+            c.literals.iter().flat_map(|l| [&l.left, &l.right]),
+            value,
+        );
+    }
+    pub fn find_clause(&self, c: &crate::clause::Clause) -> Option<&T> {
+        let root =
+            Self::signature(c).try_fold(0, |id, e| self.nodes[id].children.get(&e).copied())?;
+        let mut tasks = c
+            .literals
+            .iter()
+            .rev()
+            .flat_map(|l| [Task::Term(&l.right), Task::Term(&l.left)])
+            .collect();
+        self.walk(root, &mut tasks, &mut vec![], 100)
+            .map(|id| &self.values[id])
+    }
+}
+#[test]
+fn empty_and_signed_clauses_have_their_own_paths() {
+    use crate::clause::Clause;
+    let mut tree = ApplicationTree::new();
+    tree.insert_clause(Clause::impossible(), 1);
+    tree.insert_clause(Clause::parse("not c1(x0)"), 2);
+    assert_eq!(tree.find_clause(&Clause::impossible()), Some(&1));
+    assert_eq!(tree.find_clause(&Clause::parse("not c1(c2)")), Some(&2));
+    assert_eq!(tree.find_clause(&Clause::parse("c1(c2)")), None);
 }
