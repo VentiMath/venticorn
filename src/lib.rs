@@ -1,9 +1,9 @@
 // Modified for Venticorn.
-pub mod acorn_type;
-pub mod acorn_value;
+pub use elaborator::acorn_type;
+pub use elaborator::acorn_value;
 pub use saturation::active_set;
 pub mod atom;
-pub mod binding_map;
+pub use elaborator::binding_map;
 pub mod block;
 pub mod build_cache;
 pub mod builder;
@@ -22,8 +22,8 @@ pub mod constant_name;
 pub use saturation::dataset;
 pub mod display;
 pub mod doc_generator;
-pub mod environment;
-pub mod evaluator;
+pub use elaborator::environment;
+pub use elaborator::evaluator;
 pub use syntax::expression;
 pub mod fact;
 pub use saturation::features;
@@ -87,3 +87,5 @@ pub mod build_info;
 pub mod kernel;
 
 pub mod syntax;
+
+pub mod elaborator;
