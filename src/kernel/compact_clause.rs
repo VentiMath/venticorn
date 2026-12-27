@@ -72,11 +72,6 @@ impl ThinClause {
         self.literals.iter().map(|x| x.atom_count()).sum()
     }
 
-    /// Count the number of positive literals.
-    pub fn num_positive_literals(&self) -> usize {
-        self.literals.iter().filter(|x| x.positive).count()
-    }
-
     /// Get the least unused variable index.
     pub fn least_unused_variable(&self) -> usize {
         self.literals
@@ -127,9 +122,8 @@ fn complements_are_order_independent_and_variables_have_local_types() {
     let clause = ThinClause::new(vec![p.clone(), p.negate()], yes.clone());
     assert!(clause.is_tautology());
     assert_eq!(clause.atom_count(), 2);
-    assert_eq!(clause.num_positive_literals(), 1);
-    assert_eq!(p.var_type(0, &yes), Some(BOOL));
-    assert_eq!(p.var_type(1, &yes), None);
+    assert_eq!(clause.context.get_var_type(0), Some(BOOL));
+    assert_eq!(clause.context.get_var_type(1), None);
     assert!(!clause.contains(&ThinClause::new(vec![p], no)));
     assert!(clause.contains(&ThinClause::impossible()));
 }
@@ -365,15 +359,6 @@ impl ThinClause {
     ) -> Result<Self, &'static str> {
         let c = Self { literals, context };
         c.validate_in(kernel)?;
-        Ok(c)
-    }
-    pub fn from_literal(
-        literal: ThinLiteral,
-        context: LocalContext,
-        kernel: &super::kernel_context::KernelContext,
-    ) -> Result<Self, &'static str> {
-        let mut c = Self::from_literals_unnormalized(vec![literal], context, kernel)?;
-        c.normalize()?;
         Ok(c)
     }
 }
