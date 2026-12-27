@@ -567,7 +567,7 @@ mod tests {
         assert_eq!(Term::parse("c0").max_variable(), None);
         assert_eq!(Term::parse("x2(g0(x9))").max_variable(), Some(9));
         assert_eq!(
-            Term::atom(crate::term::ClosedType::new(0), Atom::Variable(AtomId::MAX)).max_variable(),
+            Term::atom(crate::term::EMPTY, Atom::Variable(AtomId::MAX)).max_variable(),
             Some(AtomId::MAX)
         );
     }
@@ -659,7 +659,7 @@ mod tests {
     use super::*;
 
     fn bool_fn(head: Atom, args: Vec<Term>) -> Term {
-        Term::new(BOOL, crate::term::ClosedType::new(0), head, args)
+        Term::new(BOOL, crate::term::EMPTY, head, args)
     }
 
     #[test]

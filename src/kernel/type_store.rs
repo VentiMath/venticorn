@@ -159,7 +159,10 @@ mod tests {
 
     #[test]
     fn test_type_store_defaults() {
+        use super::super::closed_type::{GROUND_BOOL, GROUND_EMPTY};
         let map = TypeStore::new();
+        assert_eq!(map.get_ground_type_id(BOOL), Some(GROUND_BOOL));
+        assert_eq!(map.get_ground_type_id(EMPTY), Some(GROUND_EMPTY));
         assert_eq!(map.get_type(EMPTY), &AcornType::Empty);
         assert_eq!(map.get_type(BOOL), &AcornType::Bool);
     }
@@ -263,7 +266,7 @@ fn intern_curried_suffixes_in_the_same_store() {
     let f = AcornType::functional(vec![AcornType::Bool, AcornType::Bool], AcornType::Bool);
     let id = types.add_type(&f);
     let (a, rest) = types.get_function_info(id).unwrap();
-    assert_eq!(types.get_ground_type_id(a).unwrap().to_type_id(), BOOL);
+    assert_eq!(types.get_ground_type_id(a).unwrap().to_closed_type(), BOOL);
     assert_eq!(types.get_ground_type_id(rest), None);
     assert_eq!(types.get_ground_type_id(TypeId::MAX), None);
     assert_eq!(a, BOOL);
