@@ -1,0 +1,264 @@
+// Modified for Venticorn.
+//! Structural inferences share one set of typed rules across storage modes.
+use super::{fat_clause::Clause, fat_literal::Literal, trace::LiteralTrace};
+impl Clause {
+    /// Replace one Boolean comparison by one of its two consequences. Keep
+    /// the original variable IDs and order until the inference trace is built.
+    pub(crate) fn boolean_reduction(
+        &self,
+        index: usize,
+        left_positive: bool,
+    ) -> Option<Vec<Literal>> {
+        let pivot = self.literals.get(index)?;
+        if pivot.left.get_term_type() != crate::term::BOOL
+            || pivot.right.get_term_type() != crate::term::BOOL
+            || pivot.left.is_true()
+            || pivot.right.is_true()
+            || pivot.left == pivot.right
+        {
+            return None;
+        }
+        let mut out = Vec::with_capacity(self.len() + 1);
+        out.extend_from_slice(&self.literals[..index]);
+        out.push(Literal::new(
+            left_positive,
+            pivot.left.clone(),
+            crate::term::Term::new_true(),
+        ));
+        out.push(Literal::new(
+            left_positive ^ pivot.positive,
+            pivot.right.clone(),
+            crate::term::Term::new_true(),
+        ));
+        out.extend_from_slice(&self.literals[index + 1..]);
+        Some(out)
+    }
+
+    pub(crate) fn visit_boolean_reductions(&self, mut emit: impl FnMut(usize, bool, Vec<Literal>)) {
+        for i in 0..self.len() {
+            for positive in [true, false] {
+                if let Some(row) = self.boolean_reduction(i, positive) {
+                    emit(i, positive, row);
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Strip a shared suffix of independent universal inputs from a
+    /// positive unit. At least one head must supply the residual type.
+    pub(crate) fn extensionality(&self) -> Option<Literal> {
+        use crate::term::Term;
+        let [unit] = self.literals.as_slice() else {
+            return None;
+        };
+        let (a, b) = (&unit.left, &unit.right);
+        if !unit.positive
+            || a.head() == b.head()
+            || a.head().is_variable()
+            || b.head().is_variable()
+            || a.get_term_type() != b.get_term_type()
+        {
+            return None;
+        }
+        let (long, short) = if a.args().len() >= b.args().len() {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        let (fixed, inputs) = long.args().split_at(long.args().len() - short.args().len());
+        if inputs.is_empty()
+            || inputs != short.args()
+            || (fixed.is_empty() && long.get_head_type() != short.get_head_type())
+            || fixed.iter().any(Term::has_any_variable)
+        {
+            return None;
+        }
+        for (index, arg) in inputs.iter().enumerate() {
+            if usize::from(arg.atomic_variable()?) != index {
+                return None;
+            }
+        }
+        // The shorter side is applied to exactly the bound inputs.
+        let ty = short.get_head_type();
+        Some(Literal::equals(
+            Term::new(ty, long.get_head_type(), long.head(), fixed.to_vec()),
+            Term::atom(ty, short.head()),
+        ))
+    }
+
+    /// The injectivity rule uses the contrapositive of congruence. It
+    /// assumes no function is injective. A disequality of applications
+    /// forces the only differing argument
+    /// to differ as well. Retain the location and orientation for traces.
+    pub(crate) fn visit_injectivities(
+        &self,
+        mut emit: impl FnMut(usize, usize, Vec<Literal>, bool),
+    ) {
+        for (i, target) in self.literals.iter().enumerate() {
+            // Check if we can eliminate the functions from the ith literal.
+            if target.positive {
+                continue;
+            }
+            if target.left.head() != target.right.head()
+                || target.left.get_head_type() != target.right.get_head_type()
+            {
+                continue;
+            }
+            if target.left.num_args() != target.right.num_args() {
+                continue;
+            }
+
+            // We can do injectivity inference when precisely one of the arguments is different.
+            let mut different_index = None;
+            for (j, arg) in target.left.args().iter().enumerate() {
+                if arg != &target.right.args()[j] {
+                    if different_index.is_some() {
+                        different_index = None;
+                        break;
+                    }
+                    different_index = Some(j);
+                }
+            }
+
+            if let Some(j) = different_index {
+                let mut literals = self.literals.clone();
+                let (literal, flipped) = Literal::new_with_flip(
+                    false,
+                    target.left.args()[j].clone(),
+                    target.right.args()[j].clone(),
+                );
+                literals[i] = literal;
+                emit(i, j, literals, flipped);
+            }
+        }
+    }
+
+    pub fn injectivities(&self) -> Vec<Clause> {
+        let mut results = vec![];
+        self.visit_injectivities(|_, _, literals, _| {
+            let clause = Clause::new(literals);
+            if !clause.is_tautology() {
+                results.push(clause);
+            }
+        });
+        results
+    }
+
+    /// Factor the leading equality against a later equality in either direction.
+    /// Positions refer to the unreduced pair and the remaining literals.
+    pub(crate) fn visit_equality_factorings(
+        &self,
+        mut emit: impl FnMut(usize, bool, bool, Vec<Literal>, Vec<LiteralTrace>),
+    ) {
+        use crate::unifier::{Scope, Unifier};
+        let Some(st_literal) = self.literals.first() else {
+            return;
+        };
+        if !st_literal.positive {
+            return;
+        }
+        for (first_forwards, s, t) in st_literal.both_term_pairs() {
+            for i in 1..self.literals.len() {
+                let uv_literal = &self.literals[i];
+                if !uv_literal.positive {
+                    continue;
+                }
+
+                for (second_forwards, u, v) in uv_literal.both_term_pairs() {
+                    // The variables are all in the same scope, which we will call "left".
+                    let mut unifier = Unifier::new();
+                    if !unifier.unify(Scope::LEFT, s, Scope::LEFT, u) {
+                        continue;
+                    }
+                    let mut literals = Vec::with_capacity(self.len());
+                    let mut positions = Vec::with_capacity(self.len());
+                    let mut push = |(literal, flipped)| {
+                        positions.push(LiteralTrace::Output {
+                            index: literals.len(),
+                            flipped,
+                        });
+                        literals.push(literal);
+                    };
+                    push(Literal::new_with_flip(
+                        false,
+                        unifier.apply(Scope::LEFT, t),
+                        unifier.apply(Scope::LEFT, v),
+                    ));
+                    push(unifier.apply_with_direction(Scope::LEFT, uv_literal));
+                    for (j, lit) in self.literals.iter().enumerate().skip(1) {
+                        if j != i {
+                            push(unifier.apply_with_direction(Scope::LEFT, lit));
+                        }
+                    }
+                    emit(i, first_forwards, second_forwards, literals, positions);
+                }
+            }
+        }
+    }
+
+    /// Return just the normalized, non-tautological consequences for checking.
+    pub fn equality_factorings(&self) -> Vec<Clause> {
+        let mut results = Vec::new();
+        self.visit_equality_factorings(|_, _, _, literals, _| {
+            let clause = Clause::new(literals);
+            if !clause.is_tautology() && !results.contains(&clause) {
+                results.push(clause);
+            }
+        });
+        results
+    }
+
+    /// Resolve one negative equality at a time, preserving the position
+    /// and orientation of each surviving literal before normalization.
+    pub(crate) fn visit_equality_resolutions(
+        &self,
+        mut emit: impl FnMut(usize, Vec<Literal>, Vec<LiteralTrace>),
+    ) {
+        use crate::unifier::{Scope, Unifier};
+        for i in 0..self.literals.len() {
+            // See if we can eliminate the ith literal.
+            let literal = &self.literals[i];
+            if literal.positive {
+                // Negative literals come before positive ones so we're done
+                break;
+            }
+
+            // The variables are in the same scope, which we will call "left".
+            let mut unifier = Unifier::new();
+            if !unifier.unify(Scope::LEFT, &literal.left, Scope::LEFT, &literal.right) {
+                continue;
+            }
+
+            // One position for each original literal, including the pivot.
+            let mut literals = Vec::with_capacity(self.len() - 1);
+            let mut positions = Vec::with_capacity(self.len());
+            for (j, lit) in self.literals.iter().enumerate() {
+                if j == i {
+                    positions.push(LiteralTrace::Impossible);
+                } else {
+                    let (literal, flipped) = unifier.apply_with_direction(Scope::LEFT, lit);
+                    positions.push(LiteralTrace::Output {
+                        index: literals.len(),
+                        flipped,
+                    });
+                    literals.push(literal);
+                }
+            }
+
+            emit(i, literals, positions);
+        }
+    }
+
+    pub fn equality_resolutions(&self) -> Vec<Clause> {
+        let mut output = vec![];
+        self.visit_equality_resolutions(|_, literals, _| {
+            let clause = Clause::new(literals);
+            if !clause.is_tautology() {
+                output.push(clause);
+            }
+        });
+        output
+    }
+}

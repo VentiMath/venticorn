@@ -648,26 +648,10 @@ impl GeneralizationSet {
         };
         Ok(self.find_ordered(&query))
     }
-    pub(crate) fn prepare_query(clause: &Clause) -> Option<std::borrow::Cow<'_, Clause>> {
-        if clause.has_any_variable() {
-            return None;
-        }
-        let ordered = clause
-            .literals
-            .iter()
-            .all(|l| matches!(direction(l), Some(Ordering::Equal | Ordering::Greater)))
-            && clause.literals.windows(2).all(|w| {
-                matches!(
-                    compare_literals(&w[0], &w[1]),
-                    Some(Ordering::Equal | Ordering::Greater)
-                )
-            });
-        if ordered {
-            return Some(std::borrow::Cow::Borrowed(clause));
-        }
-        let mut c = clause.clone();
-        Self::order_query(&mut c)?;
-        Some(std::borrow::Cow::Owned(c))
+    pub(crate) fn prepare_query(clause: &Clause) -> Option<Clause> {
+        let mut query = clause.clone();
+        Self::order_query(&mut query)?;
+        Some(query)
     }
 }
 #[test]
@@ -686,10 +670,7 @@ fn prepared_queries_keep_ground_order_and_reject_unknown_symbols() {
     let c = Clause {
         literals: vec![Literal::positive(Term::new_true())],
     };
-    assert!(matches!(
-        GeneralizationSet::prepare_query(&c),
-        Some(std::borrow::Cow::Borrowed(_))
-    ));
+    assert_eq!(GeneralizationSet::prepare_query(&c).as_ref(), Some(&c));
     assert_eq!(set.find_in(&c, &k), Ok(Some(7)));
     assert!(set.find_in(&Clause::parse("c0 = c1"), &k).is_err());
 }
