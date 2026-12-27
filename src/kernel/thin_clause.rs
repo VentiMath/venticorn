@@ -2,21 +2,21 @@
 use serde::{Deserialize, Serialize};
 
 use crate::kernel::atom::Atom;
-use crate::kernel::context::Context;
+use crate::kernel::context::LocalContext;
 use crate::kernel::thin_literal::ThinLiteral;
 
 /// A thin clause stores the structure of a clause without type information.
 /// Like Clause, it represents a disjunction (an "or") of literals.
 /// Type information is stored separately in the TypeStore and SymbolTable,
-/// along with a Context that tracks the types of variables in the clause.
+/// along with a LocalContext that tracks the types of variables in the clause.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct ThinClause {
     pub literals: Vec<ThinLiteral>,
-    pub context: Context,
+    pub context: LocalContext,
 }
 
 impl ThinClause {
-    pub fn new(literals: Vec<ThinLiteral>, context: Context) -> ThinClause {
+    pub fn new(literals: Vec<ThinLiteral>, context: LocalContext) -> ThinClause {
         ThinClause { literals, context }
     }
 
@@ -24,7 +24,7 @@ impl ThinClause {
     pub fn impossible() -> ThinClause {
         ThinClause {
             literals: vec![],
-            context: Context::empty(),
+            context: LocalContext::empty(),
         }
     }
 
@@ -122,8 +122,8 @@ fn complements_are_order_independent_and_variables_have_local_types() {
     use super::thin_term::ThinTerm;
     use crate::term::{BOOL, EMPTY};
     let p = ThinLiteral::positive(ThinTerm::atom(Atom::Variable(0)));
-    let yes = Context::new(vec![BOOL]);
-    let no = Context::new(vec![EMPTY]);
+    let yes = LocalContext::new(vec![BOOL]);
+    let no = LocalContext::new(vec![EMPTY]);
     let clause = ThinClause::new(vec![p.clone(), p.negate()], yes.clone());
     assert!(clause.is_tautology());
     assert_eq!(clause.atom_count(), 2);
@@ -178,7 +178,7 @@ fn materialize_checks_argument_order_signatures_and_orientation() {
     let a = Leaf(Atom::True);
     let term = ThinTerm::new(vec![f, Composite { span: 3 }, f, a]).unwrap();
     let lit = ThinLiteral::not_equals(ThinTerm::atom(Atom::True), term);
-    let valid = ThinClause::new(vec![lit.clone()], Context::new(vec![function]));
+    let valid = ThinClause::new(vec![lit.clone()], LocalContext::new(vec![function]));
     let clause = valid.materialize(&table).unwrap();
     let l = &clause.literals[0];
     assert!(!l.positive);
@@ -187,11 +187,11 @@ fn materialize_checks_argument_order_signatures_and_orientation() {
     assert_eq!(l.right.get_head_type(), function);
     assert!(l.right.get_arg(0).get_arg(0).is_true());
     table.check_clause(&clause);
-    assert!(ThinClause::new(vec![lit], Context::new(vec![BOOL]))
+    assert!(ThinClause::new(vec![lit], LocalContext::new(vec![BOOL]))
         .materialize(&table)
         .is_err());
     let bad = ThinLiteral::positive(ThinTerm::atom(Atom::Variable(0)));
-    assert!(ThinClause::new(vec![bad], Context::new(vec![EMPTY]))
+    assert!(ThinClause::new(vec![bad], LocalContext::new(vec![EMPTY]))
         .materialize(&table)
         .is_err());
 }
