@@ -1,21 +1,10 @@
 // Modified for Venticorn.
-//! Type aliases that switch between Fat and Thin implementations based on feature flags.
-
-#[cfg(not(feature = "thin"))]
-pub use crate::kernel::fat_clause::FatClause as Clause;
-#[cfg(not(feature = "thin"))]
-pub use crate::kernel::fat_literal::FatLiteral as Literal;
-#[cfg(not(feature = "thin"))]
-pub use crate::kernel::fat_term::FatTerm as Term;
-
-#[cfg(feature = "thin")]
+//! Compact stored definitions and their checked, typed conversion boundary.
 pub use crate::kernel::thin_clause::ThinClause as Clause;
-#[cfg(feature = "thin")]
 pub use crate::kernel::thin_literal::ThinLiteral as Literal;
-#[cfg(feature = "thin")]
 pub use crate::kernel::thin_term::ThinTerm as Term;
 
-/// Public compatibility types keep typed clients independent of the storage feature.
+/// Typed terms carry the annotations required by inference and proof replay.
 pub mod typed {
     pub use crate::kernel::{fat_clause::Clause, fat_literal::Literal, fat_term::Term};
 }
@@ -27,33 +16,17 @@ fn common_literal_notation() {
 
 /// Select the representation used to retain suspended definitions.
 /// These clauses are already normalized, so their slots are dense.
-#[cfg(feature = "thin")]
 pub(crate) fn store(
     c: typed::Clause,
     k: &super::kernel_context::KernelContext,
 ) -> Result<Clause, &'static str> {
     Clause::from_typed(&c, c.get_local_context()?, k)
 }
-#[cfg(not(feature = "thin"))]
-pub(crate) fn store(
-    c: typed::Clause,
-    _: &super::kernel_context::KernelContext,
-) -> Result<Clause, &'static str> {
-    Ok(c)
-}
-#[cfg(feature = "thin")]
 pub(crate) fn recover(
     c: Clause,
     k: &super::kernel_context::KernelContext,
 ) -> Result<typed::Clause, &'static str> {
     c.materialize(k)
-}
-#[cfg(all(test, not(feature = "thin")))]
-pub(crate) fn recover(
-    c: Clause,
-    _: &super::kernel_context::KernelContext,
-) -> Result<typed::Clause, &'static str> {
-    Ok(c)
 }
 #[test]
 fn recover_definitions_without_changing_premise_order() {
