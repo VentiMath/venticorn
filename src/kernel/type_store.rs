@@ -14,19 +14,19 @@ use crate::literal::Literal;
 use crate::term::Term;
 
 use super::closed_type::{ClosedType, BOOL, EMPTY};
-type TypeId = ClosedType;
+#[derive(Clone)]
+struct Declaration {
+    surface: AcornType,
+    kind: ClosedTypeKind,
+}
 
 /// Intern normalized surface declarations and their closed kernel structure.
 #[derive(Clone)]
 pub struct TypeStore {
-    // type_to_type_id[acorn_type] is the ClosedType
-    arbitrary: HashMap<TypeParam, GroundTypeId>,
     datatypes: HashMap<Datatype, GroundTypeId>,
-    type_to_type_id: HashMap<AcornType, TypeId>,
-
-    // type_id_to_type[type_id] is the AcornType
-    type_id_to_type: Vec<AcornType>,
-    closed: Vec<ClosedTypeKind>,
+    arbitrary: HashMap<TypeParam, GroundTypeId>,
+    composite: HashMap<AcornType, ClosedType>,
+    declarations: Vec<Declaration>,
     classes: Vec<Typeclass>,
     class_ids: HashMap<Typeclass, TypeclassId>,
     scope: ProofScope,
@@ -43,9 +43,8 @@ impl TypeStore {
         let mut map = TypeStore {
             arbitrary: HashMap::new(),
             datatypes: HashMap::new(),
-            type_to_type_id: HashMap::new(),
-            type_id_to_type: vec![],
-            closed: vec![],
+            composite: HashMap::new(),
+            declarations: vec![],
             classes: vec![],
             class_ids: HashMap::new(),
             scope: ProofScope::default(),
@@ -57,7 +56,7 @@ impl TypeStore {
 
     // Returns the id for the new type.
     pub fn add_type(&mut self, acorn_type: &AcornType) -> ClosedType {
-        if let Some(closed) = self.type_id(acorn_type) {
+        if let Some(closed) = self.lookup(acorn_type) {
             return closed;
         }
         if !acorn_type.is_normalized() {
@@ -91,12 +90,12 @@ impl TypeStore {
         } else {
             None
         };
-        let id = ClosedType::new(
-            u16::try_from(self.type_id_to_type.len()).expect("type store exhausted"),
-        );
-        self.closed
-            .push(arrow.unwrap_or(ClosedTypeKind::Ground(GroundTypeId(id))));
-        self.type_id_to_type.push(acorn_type.clone());
+        let id =
+            ClosedType::new(u16::try_from(self.declarations.len()).expect("type store exhausted"));
+        self.declarations.push(Declaration {
+            surface: acorn_type.clone(),
+            kind: arrow.unwrap_or(ClosedTypeKind::Ground(GroundTypeId(id))),
+        });
         match acorn_type {
             AcornType::Arbitrary(param) => {
                 self.arbitrary.insert(param.clone(), GroundTypeId(id));
@@ -105,7 +104,7 @@ impl TypeStore {
                 self.datatypes.insert(data.clone(), GroundTypeId(id));
             }
             _ => {
-                self.type_to_type_id.insert(acorn_type.clone(), id);
+                self.composite.insert(acorn_type.clone(), id);
             }
         }
         id
@@ -113,7 +112,7 @@ impl TypeStore {
 
     /// Resolve a declaration without extending the type store.
     pub fn get_closed_type(&self, ty: &AcornType) -> Result<ClosedType, String> {
-        self.type_id(ty)
+        self.lookup(ty)
             .ok_or_else(|| format!("unregistered type: {ty}"))
     }
 
@@ -124,7 +123,7 @@ impl TypeStore {
         self.datatypes.get(data).copied()
     }
 
-    fn type_id(&self, ty: &AcornType) -> Option<ClosedType> {
+    fn lookup(&self, ty: &AcornType) -> Option<ClosedType> {
         match ty {
             AcornType::Arbitrary(param) => self
                 .arbitrary_to_ground_id(param)
@@ -132,16 +131,18 @@ impl TypeStore {
             AcornType::Data(data, args) if args.is_empty() => self
                 .datatype_to_ground_id(data)
                 .map(GroundTypeId::to_closed_type),
-            _ => self.type_to_type_id.get(ty).copied(),
+            _ => self.composite.get(ty).copied(),
         }
     }
 
     pub(crate) fn try_get_type(&self, type_id: ClosedType) -> Option<&AcornType> {
-        self.type_id_to_type.get(usize::from(type_id))
+        self.declarations
+            .get(usize::from(type_id))
+            .map(|d| &d.surface)
     }
 
     pub fn get_type(&self, type_id: ClosedType) -> &AcornType {
-        &self.type_id_to_type[usize::from(type_id)]
+        &self.declarations[usize::from(type_id)].surface
     }
 
     /// Check the declaration and each residual arrow without cloning a surface type.
@@ -263,7 +264,7 @@ impl TypeStore {
 
 impl TypeStore {
     pub fn closed_type(&self, id: ClosedType) -> Option<&ClosedTypeKind> {
-        self.closed.get(usize::from(id))
+        self.declarations.get(usize::from(id)).map(|d| &d.kind)
     }
     /// Applications and arrows cannot be used as a constructor atom.
     pub fn get_ground_type_id(&self, id: ClosedType) -> Option<GroundTypeId> {
@@ -295,7 +296,7 @@ fn intern_curried_suffixes_in_the_same_store() {
         Some((BOOL, BOOL))
     );
     assert_eq!(types.add_type(&f), id);
-    assert_eq!(types.closed.len(), types.type_id_to_type.len());
+    assert_eq!(types.get_closed_type(types.get_type(rest)), Ok(rest));
     assert!(types.closed_type(ClosedType::MAX).is_none());
 }
 
@@ -357,7 +358,7 @@ fn constructors_are_shared_only_within_a_datatype() {
     let booleans = store.add_type(&list(3, vec![AcornType::Bool]));
     let empty = store.add_type(&list(3, vec![AcornType::Empty]));
     let other = store.add_type(&list(4, vec![AcornType::Bool]));
-    let bare = store.type_id(&list(3, vec![])).unwrap();
+    let bare = store.lookup(&list(3, vec![])).unwrap();
     let head = store.get_ground_type_id(bare).unwrap();
     assert_eq!(
         store.datatype_to_ground_id(&Datatype::new(ModuleId(3), "List".into())),
@@ -380,7 +381,7 @@ fn nested_applications_keep_each_child_identity() {
     let list = |arg| AcornType::Data(Datatype::new(ModuleId(3), "List".into()), vec![arg]);
     let nested = list(list(AcornType::Bool));
     let outer = store.add_type(&nested);
-    let inner = store.type_id(&list(AcornType::Bool)).unwrap();
+    let inner = store.lookup(&list(AcornType::Bool)).unwrap();
     let head = store.get_constructor_id(outer).unwrap();
     for (parent, child) in [(outer, inner), (inner, BOOL)] {
         assert_eq!(
@@ -402,7 +403,7 @@ fn a_function_argument_is_a_single_child_of_its_constructor() {
     let inner = list(AcornType::Bool);
     let arrow = AcornType::functional(vec![inner.clone()], AcornType::Bool);
     let outer = store.add_type(&list(arrow.clone()));
-    let child = store.type_id(&arrow).unwrap();
+    let child = store.lookup(&arrow).unwrap();
     let Some(ClosedTypeKind::Application { arguments, .. }) = store.closed_type(outer) else {
         panic!()
     };
@@ -410,11 +411,11 @@ fn a_function_argument_is_a_single_child_of_its_constructor() {
     assert_eq!(store.get_constructor_id(child), None);
     assert_eq!(
         child.kind(&store).and_then(ClosedTypeKind::as_pi),
-        Some((store.type_id(&inner).unwrap(), BOOL))
+        Some((store.lookup(&inner).unwrap(), BOOL))
     );
     assert_eq!(
         store.get_constructor_id(outer),
-        store.get_constructor_id(store.type_id(&inner).unwrap())
+        store.get_constructor_id(store.lookup(&inner).unwrap())
     );
 }
 
