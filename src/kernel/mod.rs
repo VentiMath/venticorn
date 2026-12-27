@@ -58,3 +58,6 @@ pub mod pattern_tree;
 pub mod fingerprint;
 
 pub mod term_graph;
+
+#[cfg(test)]
+mod application_graph;
