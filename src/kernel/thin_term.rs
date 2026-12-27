@@ -177,6 +177,19 @@ impl ThinTerm {
     /// Splice a partial application directly into a head position. In an
     /// argument position wrap it in a span, then resize all enclosing spans.
     pub fn replace_variable(&self, id: AtomId, value: &Self) -> Result<Self, &'static str> {
+        self.substitute(|v| (v == id).then_some(value))
+    }
+    /// Simultaneous substitution. Newly inserted variables are already in output scope.
+    pub fn replace_variables(
+        &self,
+        values: &super::variable_map::Bindings<Self>,
+    ) -> Result<Self, &'static str> {
+        self.substitute(|v| values.get_mapping(v))
+    }
+    fn substitute<'a>(
+        &self,
+        lookup: impl Fn(AtomId) -> Option<&'a Self>,
+    ) -> Result<Self, &'static str> {
         let mut out = Vec::with_capacity(self.components.len());
         let mut open = Vec::<(usize, usize)>::new();
         for (i, &component) in self.components.iter().enumerate() {
@@ -185,14 +198,18 @@ impl ThinTerm {
                     open.push((i + usize::from(span), out.len()));
                     out.push(component);
                 }
-                Leaf(Atom::Variable(v)) if v == id => {
-                    let head = i == 0 || matches!(self.components[i - 1], Composite { .. });
-                    if !head && !value.is_atomic() {
-                        let span = u16::try_from(value.components.len() + 1)
-                            .map_err(|_| "application span overflow")?;
-                        out.push(Composite { span });
+                Leaf(Atom::Variable(v)) => {
+                    if let Some(value) = lookup(v) {
+                        let head = i == 0 || matches!(self.components[i - 1], Composite { .. });
+                        if !head && !value.is_atomic() {
+                            let span = u16::try_from(value.components.len() + 1)
+                                .map_err(|_| "application span overflow")?;
+                            out.push(Composite { span });
+                        }
+                        out.extend_from_slice(value.components());
+                    } else {
+                        out.push(component);
                     }
-                    out.extend_from_slice(value.components());
                 }
                 _ => out.push(component),
             }
@@ -687,4 +704,78 @@ impl ThinTerm {
         append(&mut components, term, 0)?;
         Self::new(components)
     }
+}
+
+impl ThinTerm {
+    pub fn new_true() -> Self {
+        Self::atom(Atom::True)
+    }
+    pub fn new_variable(id: AtomId) -> Self {
+        Self::atom(Atom::Variable(id))
+    }
+    pub fn get_head_term(&self) -> Self {
+        Self::atom(*self.get_head_atom())
+    }
+    pub fn is_higher_order(&self) -> bool {
+        self.get_head_atom().is_variable()
+    }
+    pub fn has_any_applied_variable(&self) -> bool {
+        (!self.is_atomic() && self.is_higher_order())
+            || self
+                .components
+                .windows(2)
+                .any(|p| matches!(p, [Composite { .. }, Leaf(Atom::Variable(_))]))
+    }
+    pub fn collect_vars(
+        &self,
+        local: &LocalContext,
+    ) -> Result<Vec<(AtomId, TypeId)>, &'static str> {
+        self.iter_atoms()
+            .filter_map(|a| match a {
+                Atom::Variable(i) => Some(*i),
+                _ => None,
+            })
+            .map(|i| Ok((i, local.get_var_type(i.into()).ok_or("unbound variable")?)))
+            .collect()
+    }
+    pub fn var_type(&self, id: AtomId, local: &LocalContext) -> Option<TypeId> {
+        if self.has_variable(id) {
+            local.get_var_type(id.into())
+        } else {
+            None
+        }
+    }
+    pub fn typed_atoms_in(
+        &self,
+        local: &LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Vec<(TypeId, Atom)>, &'static str> {
+        self.get_term_type_with_context(local, kernel)?;
+        self.iter_atoms()
+            .map(|a| Ok((Self::head_type(*a, local, kernel)?, *a)))
+            .collect()
+    }
+    pub fn with_variable_prefix(
+        &self,
+        prefix: &super::atom::VariablePrefix,
+    ) -> Result<Self, &'static str> {
+        let mut result = self.clone();
+        for c in &mut result.components {
+            if let Leaf(atom) = c {
+                *atom = prefix.convert(*atom)?;
+            }
+        }
+        Ok(result)
+    }
+}
+#[test]
+fn substitution_does_not_rewrite_inserted_variables() {
+    let mut m = super::variable_map::Bindings::new();
+    m.set(0, ThinTerm::parse("c1(x1)"));
+    m.set(1, ThinTerm::parse("c2(c3)"));
+    let t = ThinTerm::parse("c0(x0(x1), x0, c4(x2))");
+    assert!(t.has_any_applied_variable());
+    let r = t.replace_variables(&m).unwrap();
+    assert_eq!(r, ThinTerm::parse("c0(c1(x1, c2(c3)), c1(x1), c4(x2))"));
+    assert!(!r.has_any_applied_variable());
 }
