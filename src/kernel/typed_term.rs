@@ -375,17 +375,6 @@ impl Term {
         })
     }
 
-    pub fn atoms_for_type(&self, type_id: TypeId) -> Vec<Atom> {
-        let mut answer = vec![];
-        if self.term_type == type_id {
-            answer.push(self.head);
-        }
-        for arg in &self.args {
-            answer.append(&mut arg.atoms_for_type(type_id));
-        }
-        answer
-    }
-
     // value should have no instances of this variable.
     pub fn replace_variable(&self, id: AtomId, value: &Term) -> Term {
         // Start with just the head (but keep the type_id correct for the answer)
