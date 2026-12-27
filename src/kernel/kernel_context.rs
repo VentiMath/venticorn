@@ -58,21 +58,13 @@ impl KernelContext {
         types: &[crate::acorn_type::AcornType],
         local: bool,
     ) -> (Self, Vec<crate::term::Term>) {
-        use crate::names::{GlobalName, LocalName};
         let mut k = Self::new();
         let terms = types
             .iter()
             .enumerate()
             .map(|(i, ty)| {
-                let c = crate::acorn_value::ConstantInstance {
-                    name: GlobalName::new(
-                        crate::module::ModuleId(8),
-                        LocalName::unqualified(&format!("constant{i}")),
-                    ),
-                    params: vec![],
-                    instance_type: ty.clone(),
-                };
-                k.term_from_constant(&c, local).unwrap()
+                let name = format!("constant{i}");
+                k.test_symbol_in(&name, ty.clone(), local)
             })
             .collect();
         (k, terms)
@@ -122,4 +114,61 @@ impl KernelContext {
             Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => format!("s{}", i),
         }
     }
+}
+
+#[cfg(test)]
+impl KernelContext {
+    /// Register a fixture datatype in the same module as test_constants.
+    pub(crate) fn test_datatype(&mut self, name: &str) -> crate::acorn_type::AcornType {
+        use crate::{
+            acorn_type::{AcornType, Datatype},
+            module::ModuleId,
+        };
+        let ty = AcornType::Data(Datatype::new(ModuleId(8), name.into()), vec![]);
+        self.add_type(&ty);
+        ty
+    }
+
+    pub(crate) fn test_symbol(
+        &mut self,
+        name: &str,
+        ty: crate::acorn_type::AcornType,
+    ) -> crate::term::Term {
+        self.test_symbol_in(name, ty, true)
+    }
+    fn test_symbol_in(
+        &mut self,
+        name: &str,
+        ty: crate::acorn_type::AcornType,
+        local: bool,
+    ) -> crate::term::Term {
+        use crate::{
+            acorn_value::ConstantInstance,
+            module::ModuleId,
+            names::{GlobalName, LocalName},
+        };
+        self.term_from_constant(
+            &ConstantInstance {
+                name: GlobalName::new(ModuleId(8), LocalName::unqualified(name)),
+                params: vec![],
+                instance_type: ty,
+            },
+            local,
+        )
+        .unwrap()
+    }
+}
+#[test]
+fn named_fixture_types_share_the_registered_signature() {
+    use crate::acorn_type::AcornType;
+    let mut k = KernelContext::new();
+    let item = k.test_datatype("Item");
+    let x = k.test_symbol("item", item.clone());
+    let f = k.test_symbol(
+        "predicate",
+        AcornType::functional(vec![item.clone(), item], AcornType::Bool),
+    );
+    let arg = x.get_term_type();
+    let partial = f.get_head_type().apply(k.type_store(), arg).unwrap();
+    assert_eq!(partial.apply(k.type_store(), arg), Some(crate::term::BOOL));
 }
