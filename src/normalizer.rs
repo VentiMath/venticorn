@@ -207,9 +207,6 @@ pub struct Normalizer {
     // Generic demands and facts share the exact immutable authority of this normalizer.
     monomorphizer: Monomorphizer,
 
-    /// Types of the skolem functions produced
-    /// Some of them are just constants, so we store an AcornType rather than a FunctionType
-    synthetic_types: Vec<AcornType>,
     witnesses: WitnessIndex,
     // Closed functions can recur in a later fact or in the goal itself.
     // Keys and identities never cross this normalizer's lexical scope.
@@ -229,7 +226,6 @@ impl Normalizer {
     pub(crate) fn with_scope(scope: ProofScope) -> Self {
         Normalizer {
             monomorphizer: Monomorphizer::with_scope(scope),
-            synthetic_types: vec![],
             witnesses: WitnessIndex::default(),
             closed_lambdas: Vec::new(),
             lifted_lambdas: Vec::new(),
@@ -282,11 +278,11 @@ impl Normalizer {
 
     /// Reserve the typed identity before its defining clauses are available.
     fn declare_synthetic_atom(&mut self, ty: AcornType) -> Result<AtomId, String> {
-        let id = AtomId::try_from(self.synthetic_types.len())
-            .map_err(|_| "too many skolem constants")?;
         check_normalized_type(&ty)?;
-        self.map.add_type(&ty);
-        self.synthetic_types.push(ty);
+        let ty = self.map.add_type(&ty);
+        let crate::atom::Symbol::Synthetic(id) = self.map.declare_synthetic(ty)? else {
+            return Err("invalid witness symbol".into());
+        };
         Ok(id)
     }
 
@@ -332,7 +328,9 @@ impl Normalizer {
 
     /// The full signature includes the surrounding universal arguments.
     pub fn get_synthetic_type(&self, id: AtomId) -> Option<&AcornType> {
-        self.synthetic_types.get(usize::from(id))
+        self.map
+            .symbol_type(crate::atom::Symbol::Synthetic(id))
+            .and_then(|ty| self.map.try_get_type(ty))
     }
 
     /// Look up the actual allocation, never another instance of the same shape.
@@ -364,7 +362,6 @@ impl Normalizer {
         // out of the scratch context so a lookup cannot supply evidence.
         let mut scratch = Self {
             map: self.map.clone(),
-            synthetic_types: self.synthetic_types.clone(),
             // The renderer expands existing function symbols in conditions.
             // Reuse their identities without supplying any witness evidence.
             closed_lambdas: self.closed_lambdas.clone(),
@@ -378,10 +375,14 @@ impl Normalizer {
             .map_err(|error| format!("validation error: {} while normalizing: {}", error, value))?;
         let (clauses, created) = scratch.lower_value(value, NewConstantType::Local)?;
         let start = created.start;
-        if &scratch.synthetic_types[start..] != types.as_slice() {
+        if !scratch.map.synthetic_types()[start..]
+            .iter()
+            .map(|ty| scratch.map.get_type(*ty))
+            .eq(types.iter())
+        {
             return Ok(None);
         }
-        let ids = (start..scratch.synthetic_types.len())
+        let ids = (start..scratch.map.synthetic_types().len())
             .map(AtomId::try_from)
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|_| "witness index overflow")?;
@@ -476,11 +477,11 @@ impl Normalizer {
         stack: &Vec<AcornType>,
         value: AcornValue,
     ) -> Result<(AcornValue, std::ops::Range<usize>), String> {
-        let checkpoint = self.synthetic_types.len();
+        let checkpoint = self.map.synthetic_types().len();
         match self.skolemize_inner(stack, value) {
-            Ok(value) => Ok((value, checkpoint..self.synthetic_types.len())),
+            Ok(value) => Ok((value, checkpoint..self.map.synthetic_types().len())),
             Err(error) => {
-                self.synthetic_types.truncate(checkpoint);
+                self.map.truncate_synthetics(checkpoint);
                 Err(error)
             }
         }
@@ -609,7 +610,7 @@ impl Normalizer {
             AcornValue::Application(application) => {
                 self.term_from_application(application, bindings)
             }
-            AcornValue::Constant(c) => self.map.read_constant(&self.synthetic_types, c),
+            AcornValue::Constant(c) => self.map.read_constant(c),
             AcornValue::Bool(true) => Ok(Term::new_true()),
             _ => Err(format!("Cannot convert {} to term", value)),
         }
@@ -619,7 +620,7 @@ impl Normalizer {
         value: &AcornValue,
         policy: NewConstantType,
     ) -> Result<(), String> {
-        self.map.add_from(&self.synthetic_types, value, policy)
+        self.map.add_from(value, policy)
     }
 
     /// Read a conditional in a term position without declaring symbols.
@@ -783,7 +784,7 @@ impl Normalizer {
     }
 
     fn rollback_synthetics(&mut self, start: usize) {
-        self.synthetic_types.truncate(start);
+        self.map.truncate_synthetics(start);
         self.lifted_lambdas.retain(
             |(_, term)| matches!(term.head(), Atom::Symbol(crate::atom::Symbol::Synthetic(id)) if usize::from(id) < start),
         );
@@ -811,10 +812,10 @@ impl Normalizer {
             value
         };
         // Lower choices only once their surrounding binders are in scope.
-        let start = self.synthetic_types.len();
+        let start = self.map.synthetic_types().len();
         let result = Conversion::new(self).fact_clauses(value);
         match result {
-            Ok(clauses) => Ok((clauses, start..self.synthetic_types.len())),
+            Ok(clauses) => Ok((clauses, start..self.map.synthetic_types().len())),
             Err(error) => {
                 self.rollback_synthetics(start);
                 Err(error)
@@ -829,7 +830,7 @@ impl Normalizer {
         created: std::ops::Range<usize>,
         clauses: &[Clause],
     ) -> Result<(), String> {
-        if created.is_empty() || created.end != self.synthetic_types.len() {
+        if created.is_empty() || created.end != self.map.synthetic_types().len() {
             return Err("expected the latest synthetic declarations".into());
         }
         let ids = created
@@ -840,7 +841,11 @@ impl Normalizer {
         if ids.iter().any(|id| self.witnesses.by_id.contains_key(id)) {
             return Err("synthetic atom already defined".into());
         }
-        let key = SyntheticKey::new(clauses, &ids, &self.synthetic_types[created])?;
+        let signatures: Vec<_> = self.map.synthetic_types()[created]
+            .iter()
+            .map(|ty| self.map.get_type(*ty).clone())
+            .collect();
+        let key = SyntheticKey::new(clauses, &ids, &signatures)?;
         let info = Arc::new(SyntheticDefinition {
             ids,
             clauses: clauses.to_vec(),
@@ -1130,7 +1135,10 @@ impl Normalizer {
                 AcornValue::Variable(*i, acorn_type)
             }
             Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => {
-                let acorn_type = self.synthetic_types[*i as usize].clone();
+                let acorn_type = self
+                    .map
+                    .get_type(self.map.synthetic_types()[usize::from(*i)])
+                    .clone();
                 Self::synthetic_value(*i, acorn_type)
             }
         }
@@ -1895,8 +1903,9 @@ mod skolemization_error_tests {
     #[test]
     fn running_out_of_witness_ids_rolls_back_the_whole_quantifier() {
         let mut n = Normalizer::new();
-        n.synthetic_types
-            .resize(usize::from(AtomId::MAX), AcornType::Bool);
+        for _ in 0..AtomId::MAX {
+            n.map.declare_synthetic(crate::term::BOOL).unwrap();
+        }
         let source = AcornValue::Exists(
             vec![AcornType::Bool, AcornType::Bool],
             Box::new(AcornValue::Variable(0, AcornType::Bool)),
@@ -1905,7 +1914,7 @@ mod skolemization_error_tests {
             n.skolemize(&vec![], source).unwrap_err(),
             "too many skolem constants"
         );
-        assert_eq!(n.synthetic_types.len(), usize::from(AtomId::MAX));
+        assert_eq!(n.map.synthetic_types().len(), usize::from(AtomId::MAX));
         let last = n.new_synthetic_value(AcornType::Bool).unwrap();
         assert_eq!(last.to_string(), format!("s{}", AtomId::MAX));
     }
@@ -1915,7 +1924,7 @@ mod skolemization_error_tests {
         for operator in [BinaryOp::And, BinaryOp::Or] {
             let mut normalizer = Normalizer::new();
             let prior = normalizer.new_synthetic_value(AcornType::Bool).unwrap();
-            let before = normalizer.synthetic_types.clone();
+            let before = normalizer.map.synthetic_types().to_vec();
             let witness = AcornValue::Exists(
                 vec![AcornType::Bool],
                 Box::new(AcornValue::Variable(0, AcornType::Bool)),
@@ -1934,15 +1943,18 @@ mod skolemization_error_tests {
             value.validate().unwrap();
             assert_eq!(value.get_type(), AcornType::Bool);
             assert_eq!(normalizer.skolemize(&vec![], value), Err(expected_error));
-            assert_eq!(normalizer.synthetic_types, before);
+            assert_eq!(normalizer.map.synthetic_types(), before);
 
             let mut control = Normalizer::new();
             assert_eq!(control.new_synthetic_value(AcornType::Bool).unwrap(), prior);
             let expected = control.skolemize(&vec![], witness.clone()).unwrap();
-            assert_eq!(control.synthetic_types.len(), before.len() + 1);
+            assert_eq!(control.map.synthetic_types().len(), before.len() + 1);
             let actual = normalizer.skolemize(&vec![], witness).unwrap();
             assert_eq!(actual, expected);
-            assert_eq!(normalizer.synthetic_types, control.synthetic_types);
+            assert_eq!(
+                normalizer.map.synthetic_types(),
+                control.map.synthetic_types()
+            );
             actual.validate().unwrap();
         }
     }
@@ -1959,7 +1971,7 @@ mod skolemization_error_tests {
             normalizer.skolemize(&vec![], concrete.clone()).unwrap(),
             concrete
         );
-        assert!(normalizer.synthetic_types.is_empty());
+        assert!(normalizer.map.synthetic_types().is_empty());
         assert!(!normalizer
             .normalize(&concrete, false)
             .expect_clauses()

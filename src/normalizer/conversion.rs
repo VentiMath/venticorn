@@ -677,14 +677,15 @@ impl<'a> Conversion<'a> {
         // Lower the two directions separately so quantified occurrences
         // never inherit the opposite polarity's witnesses.
         let next = self.next_variable;
-        let witnesses = self.symbols.get().synthetic_types.len();
+        let witnesses = self.symbols.get().map.synthetic_types().len();
         let left_negative = self.signed_cnf(left, true)?;
         let right_match = self.signed_cnf(right, different)?;
         // An application can expose a single predicate in just one polarity.
         // Keep separate scopes for quantified occurrences in each direction.
         let left_positive = self.signed_cnf(left, false)?;
         let right_mismatch = self.signed_cnf(right, !different)?;
-        if self.next_variable == next && self.symbols.get().synthetic_types.len() == witnesses {
+        if self.next_variable == next && self.symbols.get().map.synthetic_types().len() == witnesses
+        {
             if let (Some((a, x)), Some((b, y))) = (
                 left_negative.match_negated(&left_positive),
                 right_match.match_negated(&right_mismatch),
@@ -1000,9 +1001,12 @@ fn predicate_comparison_matches_explicit_expansion() {
                 .convert_then_normalize(&expanded, false.into())
                 .unwrap();
             assert_eq!(actual, expected);
-            assert_eq!(direct.synthetic_types, reference.synthetic_types);
             assert_eq!(
-                direct.synthetic_types.len(),
+                direct.map.synthetic_types(),
+                reference.map.synthetic_types()
+            );
+            assert_eq!(
+                direct.map.synthetic_types().len(),
                 if different { arity } else { 0 }
             );
         }
@@ -1042,8 +1046,8 @@ fn predicate_inequality_and_negated_equality_share_one_witness_tuple() {
     let mut b = Normalizer::new();
     let direct = a.normalize_value(&neq, false).unwrap();
     assert_eq!(direct, b.normalize_value(&negated, false).unwrap());
-    assert_eq!(a.synthetic_types, b.synthetic_types);
-    assert_eq!(a.synthetic_types.len(), 2);
+    assert_eq!(a.map.synthetic_types(), b.map.synthetic_types());
+    assert_eq!(a.map.synthetic_types().len(), 2);
     assert_eq!(direct.len(), 1);
     let lit = &direct[0].literals[0];
     assert!(!lit.positive);
@@ -1104,7 +1108,7 @@ fn predicate_lambdas_compare_at_one_shared_input() {
             assert_eq!(lit.left.args(), lit.right.args());
             assert_eq!(lit.left.args().len(), 1);
             assert_eq!(lit.left.args()[0].head().is_variable(), !different);
-            assert_eq!(n.synthetic_types.len(), usize::from(different));
+            assert_eq!(n.map.synthetic_types().len(), usize::from(different));
         }
     }
 }

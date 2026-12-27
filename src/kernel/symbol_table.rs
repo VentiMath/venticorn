@@ -112,6 +112,14 @@ impl SymbolTable {
         }
     }
 
+    pub(crate) fn synthetic_types(&self) -> &[TypeId] {
+        &self.synthetic_types
+    }
+
+    pub(crate) fn truncate_synthetics(&mut self, count: usize) {
+        self.synthetic_types.truncate(count);
+    }
+
     pub fn declare_synthetic(&mut self, ty: TypeId) -> Result<Symbol, String> {
         let id = AtomId::try_from(self.synthetic_types.len())
             .map_err(|_| "too many skolem constants")?;
@@ -130,11 +138,7 @@ impl SymbolTable {
         self.add_constant(name, local)
     }
 
-    pub(crate) fn read_constant(
-        &self,
-        synthetics: &[AcornType],
-        c: &ConstantInstance,
-    ) -> Result<Term, String> {
+    pub(crate) fn read_constant(&self, c: &ConstantInstance) -> Result<Term, String> {
         check_normalized_type(&c.instance_type)?;
         for argument in &c.params {
             check_normalized_type(argument)?;
@@ -147,12 +151,14 @@ impl SymbolTable {
                 .global_name()
                 .synthetic_id()
                 .ok_or("invalid structured skolem name")?;
-            if synthetics.get(usize::from(index)) != Some(&c.instance_type) {
+            let symbol = Symbol::Synthetic(index);
+            let type_id = self
+                .symbol_type(symbol)
+                .ok_or("unknown skolem identifier or mismatched type")?;
+            if self.get_type(type_id) != &c.instance_type {
                 return Err("unknown skolem identifier or mismatched type".into());
             }
-            let type_id = self.get_type_id(&c.instance_type)?;
-            let constant_atom = Atom::Symbol(crate::atom::Symbol::Synthetic(index));
-            Ok(Term::new(type_id, type_id, constant_atom, vec![]))
+            Ok(Term::atom(type_id, Atom::Symbol(symbol)))
         } else if c.params.is_empty() {
             self.known_constant(c)
         } else {
@@ -163,12 +169,11 @@ impl SymbolTable {
 
     fn register_constant(
         &mut self,
-        synthetics: &[AcornType],
         c: &ConstantInstance,
         policy: NewConstantType,
     ) -> Result<(), String> {
         if policy == NewConstantType::Disallowed || c.global_name().is_internal() {
-            return self.read_constant(synthetics, c).map(|_| ());
+            return self.read_constant(c).map(|_| ());
         }
         check_normalized_type(&c.instance_type)?;
         for arg in &c.params {
@@ -185,14 +190,13 @@ impl SymbolTable {
     /// Register resolved occurrences in the same order as the lowered value.
     pub(crate) fn add_from(
         &mut self,
-        synthetics: &[AcornType],
         value: &AcornValue,
         policy: NewConstantType,
     ) -> Result<(), String> {
         let mut result = Ok(());
         value.for_each_constant(&mut |c| {
             if result.is_ok() {
-                result = self.register_constant(synthetics, c, policy);
+                result = self.register_constant(c, policy);
             }
         });
         if result.is_err() {
