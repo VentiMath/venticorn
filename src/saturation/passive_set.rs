@@ -418,3 +418,26 @@ mod tests {
         assert_eq!(step.clause.to_string(), "<empty>");
     }
 }
+
+impl PassiveSet {
+    /// A bad declaration in the final step must not publish the valid prefix either.
+    pub fn push_batch_in(
+        &mut self,
+        steps: Vec<ProofStep>,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        for step in &steps {
+            step.validate_conclusion(kernel)?;
+        }
+        self.push_batch(steps);
+        Ok(())
+    }
+}
+#[test]
+fn reject_a_partial_batch_before_scoring() {
+    let mut set = PassiveSet::new();
+    let k = crate::kernel::kernel_context::KernelContext::new();
+    let steps = vec![ProofStep::mock("x0 = x1"), ProofStep::mock("g1 = g2")];
+    assert!(set.push_batch_in(steps, &k).is_err());
+    assert_eq!(set.len(), 0);
+}
