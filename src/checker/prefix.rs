@@ -13,11 +13,13 @@ pub(crate) struct ReplayCache<'p> {
     project: &'p Project,
     prefix: Option<Prefix>,
     local: Option<Local>,
+    ancestor: Option<Local>,
 }
 
 // The project borrow keeps every node alive at a stable address. Compare
 // identities only inside the same module, declaration and proof scope.
 // A range or a child index alone can coincide in two sibling branches.
+#[derive(Clone)]
 struct Local {
     nodes: Vec<(usize, Truthiness)>,
     definitions: Vec<(ModuleId, Range)>,
@@ -39,6 +41,7 @@ impl<'p> ReplayCache<'p> {
             project,
             prefix: None,
             local: None,
+            ancestor: None,
         }
     }
 
@@ -67,6 +70,9 @@ impl<'p> ReplayCache<'p> {
             .local
             .take()
             .filter(|_| prior.as_ref().is_some_and(|p| p.end == end));
+        // Both entries belong to the same project, scope and module position.
+        // Taking them also discards both if preparing the new path fails.
+        let mut ancestor = self.ancestor.take().filter(|_| prior_local.is_some());
         let imports = if prior.is_some() {
             Vec::new()
         } else {
@@ -114,7 +120,7 @@ impl<'p> ReplayCache<'p> {
         let local = if tail.is_empty() {
             None
         } else {
-            prefix.extend_local(prior_local, tail, origin)?
+            prefix.extend_local(prior_local, &mut ancestor, tail, origin)?
         };
         // A definition at the goal's own location requires the ordinary
         // induction checks. Retain the module prefix and replay all locals.
@@ -122,6 +128,9 @@ impl<'p> ReplayCache<'p> {
             Some(l) => (l.symbols.clone(), l.checker.clone(), nodes.len()),
             None => (prefix.symbols.clone(), prefix.checker.fork_for_goal(), end),
         };
+        if local.is_some() {
+            self.ancestor = ancestor;
+        }
         self.local = local;
         self.prefix = Some(prefix);
         Ok(Some(prepared))
@@ -132,6 +141,7 @@ impl Prefix {
     fn extend_local(
         &self,
         prior: Option<Local>,
+        ancestor: &mut Option<Local>,
         tail: &[(&Node, Truthiness)],
         origin: (ModuleId, Range),
     ) -> Result<Option<Local>, CheckError> {
@@ -139,16 +149,28 @@ impl Prefix {
             .iter()
             .map(|(node, role)| (std::ptr::from_ref(*node).addr(), *role))
             .collect();
-        // Retracing the path, leaving a branch or changing a fact's role
-        // discards the old suffix. Cache no derived claims from the attempt.
-        let mut local = prior
-            .filter(|l| ids.starts_with(&l.nodes))
-            .unwrap_or_else(|| Local {
-                nodes: Vec::new(),
-                definitions: Vec::new(),
-                symbols: self.symbols.clone(),
-                checker: self.checker.fork_for_goal(),
-            });
+        // Retain one enclosing path, never any derived lines from a proof attempt.
+        // An ancestor is valid only for the same prefix, roles and node identities.
+        if ancestor
+            .as_ref()
+            .is_some_and(|a| !ids.starts_with(&a.nodes))
+        {
+            *ancestor = None;
+        }
+        let prior = prior.filter(|l| ids.starts_with(&l.nodes));
+        if ancestor.is_none() {
+            if let Some(local) = &prior {
+                if ids.len() > local.nodes.len() {
+                    *ancestor = Some(local.clone());
+                }
+            }
+        }
+        let mut local = prior.or_else(|| ancestor.clone()).unwrap_or_else(|| Local {
+            nodes: Vec::new(),
+            definitions: Vec::new(),
+            symbols: self.symbols.clone(),
+            checker: self.checker.fork_for_goal(),
+        });
         if local.definitions.contains(&origin) {
             return Ok(None);
         }
@@ -399,5 +421,56 @@ if q(x) {
         assert!(saw_local && accepted && refused);
         assert!(!compare(&mut cache, &p, nodes.last().unwrap(), &[]));
         assert!(cache.local.is_none());
+    }
+
+    #[test]
+    fn retaining_the_common_path_drops_sibling_assumptions() {
+        let mut p = Project::new_mock();
+        p.mock(
+            "/mock/main.ac",
+            r#"let a: Bool = axiom
+let b: Bool = axiom
+let c: Bool = axiom
+theorem want { true } by {
+    if a {
+        a
+        if b {
+            b
+            a
+        }
+        if c {
+            b
+            c
+        }
+    }
+}
+theorem outside { a }
+"#,
+        );
+        let id = p.expect_ok("main");
+        let env = p.get_env_by_id(id).unwrap();
+        let goal = |line| {
+            env.iter_goals()
+                .find(|n| n.node().first_line() == line)
+                .unwrap()
+        };
+        let mut cache = ReplayCache::new(&p);
+        assert!(compare(&mut cache, &p, &goal(5), &[]));
+        let common = cache.local.as_ref().unwrap().nodes.clone();
+        assert!(!common.is_empty());
+        assert!(compare(&mut cache, &p, &goal(7), &[]));
+        assert_eq!(cache.ancestor.as_ref().unwrap().nodes, common);
+        assert!(compare(&mut cache, &p, &goal(8), &[]));
+        let previous = cache.local.as_ref().unwrap().nodes.clone();
+        let sibling = goal(11);
+        assert!(!compare(&mut cache, &p, &sibling, &[]));
+        let current = &cache.local.as_ref().unwrap().nodes;
+        assert!(!current.starts_with(&previous));
+        assert!(current.starts_with(&common));
+        assert_eq!(cache.ancestor.as_ref().unwrap().nodes, common);
+        assert!(!compare(&mut cache, &p, &sibling, &["b"]));
+        assert!(compare(&mut cache, &p, &goal(12), &[]));
+        assert!(!compare(&mut cache, &p, &goal(16), &[]));
+        assert!(cache.ancestor.is_none());
     }
 }
