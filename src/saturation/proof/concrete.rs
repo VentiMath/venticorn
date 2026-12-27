@@ -1256,6 +1256,22 @@ mod tests {
     }
 
     #[test]
+    fn separately_reconstructed_instances_do_not_share_output_slots() {
+        use crate::{
+            atom::Atom,
+            term::{Term, BOOL},
+        };
+        let n = Normalizer::new();
+        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
+        let mut a = VariableMap::new();
+        a.set(0, Term::atom(BOOL, Atom::Variable(0)));
+        let mut b = a.clone();
+        choices.ground(std::slice::from_mut(&mut a)).unwrap();
+        choices.ground(std::slice::from_mut(&mut b)).unwrap();
+        assert_ne!(a.get_mapping(0), b.get_mapping(0));
+        assert!(!a.output_has_any_variable() && !b.output_has_any_variable());
+    }
+    #[test]
     fn conflicting_output_slots_fail_before_a_witness_is_allocated() {
         use crate::{
             atom::Atom,
