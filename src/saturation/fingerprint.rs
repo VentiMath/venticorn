@@ -9,7 +9,7 @@ use crate::term::{Term, TypeId};
 // A fingerprint component describes the head of a term at a particular "path" from this term.
 // The path is the sequence of arg indices to get to that term
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum FingerprintComponent {
+enum FingerprintComponent {
     // The path to this term goes through a variable.
     Below,
 
@@ -23,7 +23,7 @@ pub enum FingerprintComponent {
 }
 
 impl FingerprintComponent {
-    pub fn new(term: &Term, path: &&[usize]) -> FingerprintComponent {
+    fn new(term: &Term, path: &&[usize]) -> FingerprintComponent {
         let mut current_term = term;
         for &i in *path {
             if i >= current_term.args().len() {
@@ -44,7 +44,7 @@ impl FingerprintComponent {
     }
 
     // Whether a unification could combine paths with these fingerprint components
-    pub fn could_unify(&self, other: &FingerprintComponent) -> bool {
+    fn could_unify(&self, other: &FingerprintComponent) -> bool {
         match (self, other) {
             (FingerprintComponent::Below, _) => true,
             (_, FingerprintComponent::Below) => true,
@@ -63,7 +63,7 @@ impl FingerprintComponent {
     }
 
     // Whether a specialization could turn the 'self' component into the 'other' component
-    pub fn could_specialize(&self, other: &FingerprintComponent) -> bool {
+    fn could_specialize(&self, other: &FingerprintComponent) -> bool {
         match (self, other) {
             (FingerprintComponent::Below, _) => true,
             (_, FingerprintComponent::Below) => false,
@@ -99,7 +99,7 @@ impl TermFingerprint {
         Self { components }
     }
 
-    pub fn new(term: &Term) -> TermFingerprint {
+    fn new(term: &Term) -> TermFingerprint {
         let mut components = [FingerprintComponent::Nothing; PATHS.len()];
         for (i, path) in PATHS.iter().enumerate() {
             components[i] = FingerprintComponent::new(term, path);
@@ -107,7 +107,7 @@ impl TermFingerprint {
         TermFingerprint { components }
     }
 
-    pub fn could_unify(&self, other: &TermFingerprint) -> bool {
+    fn could_unify(&self, other: &TermFingerprint) -> bool {
         for i in 0..PATHS.len() {
             if !self.components[i].could_unify(&other.components[i]) {
                 return false;
@@ -116,7 +116,7 @@ impl TermFingerprint {
         true
     }
 
-    pub fn could_specialize(&self, other: &TermFingerprint) -> bool {
+    fn could_specialize(&self, other: &TermFingerprint) -> bool {
         for i in 0..PATHS.len() {
             if !self.components[i].could_specialize(&other.components[i]) {
                 return false;
@@ -193,14 +193,14 @@ struct LiteralFingerprint {
 }
 
 impl LiteralFingerprint {
-    pub fn new(left: &Term, right: &Term) -> LiteralFingerprint {
+    fn new(left: &Term, right: &Term) -> LiteralFingerprint {
         LiteralFingerprint {
             left: TermFingerprint::new(left),
             right: TermFingerprint::new(right),
         }
     }
 
-    pub fn could_specialize(&self, other: &LiteralFingerprint) -> bool {
+    fn could_specialize(&self, other: &LiteralFingerprint) -> bool {
         self.left.could_specialize(&other.left) && self.right.could_specialize(&other.right)
     }
 }
