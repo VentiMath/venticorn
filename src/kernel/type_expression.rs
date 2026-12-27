@@ -132,3 +132,24 @@ impl TypeStore {
         resolve(self, view, 0)
     }
 }
+
+impl TypeExpression {
+    pub fn boolean() -> Self {
+        Self::atom(TypeAtom::Ground(super::closed_type::GROUND_BOOL))
+    }
+    pub fn empty() -> Self {
+        Self::atom(TypeAtom::Ground(super::closed_type::GROUND_EMPTY))
+    }
+}
+#[test]
+fn builtin_expressions_use_standard_declarations() {
+    let store = TypeStore::new();
+    assert_eq!(
+        store.resolve_expression(TypeExpression::boolean().view()),
+        Ok(ClosedType::bool())
+    );
+    assert_eq!(
+        store.resolve_expression(TypeExpression::empty().view()),
+        Ok(ClosedType::empty())
+    );
+}
