@@ -255,7 +255,7 @@ impl Verifier {
         if targeted {
             if let Some((module, error)) = project.circular_import() {
                 return Err(format!(
-                    "{}, line {}: {error}Elaboration failed.",
+                    "{}, line {}: {error}Build failed.",
                     project.display_path(module),
                     error.range().start.line + 1
                 ));

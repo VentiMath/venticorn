@@ -137,7 +137,7 @@ fn imported_parse_error_has_failure_exit_status() {
         .unwrap();
 
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stdout).contains("Elaboration failed."));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Build failed."));
 }
 
 #[test]
@@ -483,7 +483,7 @@ fn a_cyclic_import_cannot_pass_targeted_verification() {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(output.contains("Elaboration failed."), "{output}");
+    assert!(output.contains("Build failed."), "{output}");
     assert!(!output.contains("Verification succeeded."));
     assert!(
         output.contains("other.ac, line 1: circular import of 'main'"),
