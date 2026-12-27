@@ -143,3 +143,21 @@ fn identical_syntax_cannot_hide_incompatible_scoped_bindings() {
     assert_eq!(m.unify((b, x.view()), (a, empty.view())), Ok(true));
     assert_eq!(m.unify((a, list.view()), (b, list.view())), Ok(false));
 }
+
+#[test]
+fn a_mismatch_rolls_back_only_the_current_match() {
+    use super::type_expression::TypeExpression as T;
+    let k = TypeStore::new();
+    let mut m = TypeMatch::new(&k);
+    let (a, b) = (Scope::LEFT, Scope::RIGHT);
+    let x = T::variable(0);
+    let y = T::variable(1);
+    let boolean = T::boolean();
+    let empty = T::empty();
+    let pattern = x.clone().pi(y.clone()).unwrap();
+    let other = boolean.clone().pi(empty.clone()).unwrap();
+    assert_eq!(m.unify((a, y.view()), (b, boolean.view())), Ok(true));
+    assert_eq!(m.unify((a, pattern.view()), (b, other.view())), Ok(false));
+    assert_eq!(m.unify((a, x.view()), (b, empty.view())), Ok(true));
+    assert_eq!(m.unify((a, y.view()), (b, empty.view())), Ok(false));
+}
