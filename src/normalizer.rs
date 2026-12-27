@@ -1182,6 +1182,28 @@ impl Normalizer {
         if clause.is_impossible() {
             return AcornValue::Bool(false);
         }
+        // A specialized premise may have lost an earlier binder. Preserve the
+        // order and direction of the trace while closing the surviving slots.
+        let mut seen = 0usize;
+        let sparse = clause
+            .literals
+            .iter()
+            .flat_map(|l| l.left.iter_vars().chain(l.right.iter_vars()))
+            .any(|(id, _)| {
+                let i = usize::from(id);
+                if i == seen {
+                    seen += 1;
+                }
+                i > seen
+            });
+        let mut dense;
+        let clause = if sparse {
+            dense = clause.clone();
+            dense.normalize_var_ids_no_flip();
+            &dense
+        } else {
+            clause
+        };
         let mut var_types = vec![];
         let disjunction = clause
             .literals
@@ -2043,4 +2065,26 @@ fn project_search_defers_global_demand_until_a_local_use() {
         assert_eq!(demanded[1].truthiness, Truthiness::Hypothetical);
         assert_eq!(local().len(), 1);
     }
+}
+
+#[test]
+fn display_sparse_binders_without_mutating_trace_positions() {
+    let x = |i| Term::atom(crate::term::BOOL, Atom::Variable(i));
+    let clause = Clause {
+        literals: vec![
+            Literal {
+                positive: true,
+                left: x(8),
+                right: x(2),
+            },
+            Literal::negative(x(8)),
+        ],
+    };
+    let n = Normalizer::new();
+    let mut expected = clause.clone();
+    expected.normalize_var_ids_no_flip();
+    let value = n.denormalize(&clause);
+    value.validate().unwrap();
+    assert_eq!(value, n.denormalize(&expected));
+    assert_eq!(clause.literals[0].left, x(8));
 }
