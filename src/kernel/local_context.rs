@@ -97,3 +97,21 @@ fn a_trace_can_retain_only_its_second_binder() {
     assert!(LocalContext::from_literals(&literals).is_err());
     assert!(LocalContext::empty().check_literals(&literals).is_err());
 }
+
+impl LocalContext {
+    /// Project old slots in first-use order. The projection must be injective.
+    pub fn project(&self, ids: &[crate::atom::AtomId]) -> Result<Self, &'static str> {
+        let mut used = std::collections::HashSet::with_capacity(ids.len());
+        let mut types = Vec::with_capacity(ids.len());
+        for &id in ids {
+            if !used.insert(id) {
+                return Err("duplicate variable in projection");
+            }
+            types.push(
+                self.get_var_type(id.into())
+                    .ok_or("missing projected variable")?,
+            );
+        }
+        Ok(Self::new(types))
+    }
+}

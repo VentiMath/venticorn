@@ -792,3 +792,34 @@ fn destructive_substitution_preserves_original_suffix_and_new_prefix() {
     term.substitute_in_place(0, &value);
     assert_eq!(term, expected);
 }
+
+impl Term {
+    pub fn normalize_var_ids_with_types(
+        &mut self,
+        local: &super::local_context::LocalContext,
+    ) -> Result<super::local_context::LocalContext, &'static str> {
+        for (id, ty) in self.iter_vars() {
+            if local.get_var_type(id.into()) != Some(ty) {
+                return Err("variable type mismatch");
+            }
+        }
+        let mut ids = vec![];
+        self.normalize_var_ids(&mut ids);
+        local.project(&ids)
+    }
+}
+#[test]
+fn failed_renumbering_preserves_a_typed_term() {
+    use super::local_context::LocalContext;
+    let mut t = Term::atom(BOOL, Atom::Variable(2));
+    let original = t.clone();
+    assert!(t
+        .normalize_var_ids_with_types(&LocalContext::empty())
+        .is_err());
+    assert_eq!(t, original);
+    let scope = t
+        .normalize_var_ids_with_types(&LocalContext::new(vec![EMPTY, EMPTY, BOOL]))
+        .unwrap();
+    assert_eq!(scope.var_types, vec![BOOL]);
+    assert_eq!(t.atomic_variable(), Some(0));
+}
