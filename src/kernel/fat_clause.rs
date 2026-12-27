@@ -1031,3 +1031,20 @@ fn extensionality_requires_a_closed_prefix() {
 
 /// The fully typed representation used in search and certificate checking.
 pub use Clause as FatClause;
+
+impl Clause {
+    /// Check the shared input scope before simplifying or renumbering.
+    pub fn with_context(
+        literals: Vec<Literal>,
+        context: &super::context::LocalContext,
+    ) -> Result<Self, &'static str> {
+        for lit in &literals {
+            for (id, ty) in lit.left.iter_vars().chain(lit.right.iter_vars()) {
+                if context.get_var_type(id.into()) != Some(ty) {
+                    return Err("inconsistent input variable type");
+                }
+            }
+        }
+        Ok(Self::new(literals))
+    }
+}

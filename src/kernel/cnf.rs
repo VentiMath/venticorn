@@ -450,3 +450,30 @@ fn predicate_definition_keeps_both_directions() {
         Cnf::parse("not c0 or c1 and not c0 or c2 and c0 or not c1 or not c2")
     );
 }
+
+impl Cnf {
+    pub fn into_clauses_with_context(
+        self,
+        context: &super::context::LocalContext,
+    ) -> Result<Vec<Clause>, &'static str> {
+        self.into_iter()
+            .map(|row| Clause::with_context(row, context))
+            .collect()
+    }
+}
+#[test]
+fn refuse_an_out_of_scope_variable_before_renumbering() {
+    use super::context::LocalContext;
+    use crate::term::EMPTY;
+    let c = Cnf::from_literal(Literal::parse("c0(x1)"));
+    assert!(c
+        .clone()
+        .into_clauses_with_context(&LocalContext::new(vec![EMPTY]))
+        .is_err());
+    assert_eq!(
+        c.into_clauses_with_context(&LocalContext::new(vec![EMPTY, EMPTY]))
+            .unwrap()[0]
+            .to_string(),
+        "c0(x0)"
+    );
+}
