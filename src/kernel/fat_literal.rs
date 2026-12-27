@@ -378,3 +378,31 @@ impl Literal {
         Ok(ty)
     }
 }
+
+impl Literal {
+    /// Reverse a rewrite pattern without treating its two sides as separate binders.
+    pub fn normalized_reversed_in(
+        &self,
+        local: &super::local_context::LocalContext,
+    ) -> Result<(Term, Term, super::local_context::LocalContext), &'static str> {
+        local.check_literals(std::slice::from_ref(self))?;
+        let mut ids = vec![];
+        let (mut right, mut left) = (self.right.clone(), self.left.clone());
+        right.normalize_var_ids(&mut ids);
+        left.normalize_var_ids(&mut ids);
+        Ok((right, left, local.project(&ids)?))
+    }
+}
+#[test]
+fn reversing_a_literal_uses_one_permutation() {
+    let local =
+        super::local_context::LocalContext::new(vec![crate::term::EMPTY, crate::term::BOOL]);
+    let l = Literal {
+        positive: true,
+        left: Term::atom(crate::term::BOOL, Atom::Variable(1)),
+        right: Term::new_true(),
+    };
+    let (_, left, out) = l.normalized_reversed_in(&local).unwrap();
+    assert_eq!(left.atomic_variable(), Some(0));
+    assert_eq!(out.var_types, vec![crate::term::BOOL]);
+}
