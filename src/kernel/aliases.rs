@@ -1,12 +1,12 @@
 // Modified for Venticorn.
 //! Compact stored definitions and their checked, typed conversion boundary.
-pub use crate::kernel::thin_clause::ThinClause as Clause;
-pub use crate::kernel::thin_literal::ThinLiteral as Literal;
-pub use crate::kernel::thin_term::ThinTerm as Term;
+pub use crate::kernel::compact_clause::ThinClause as Clause;
+pub use crate::kernel::compact_literal::ThinLiteral as Literal;
+pub use crate::kernel::compact_term::ThinTerm as Term;
 
 /// Typed terms carry the annotations required by inference and proof replay.
 pub mod typed {
-    pub use crate::kernel::{fat_clause::Clause, fat_literal::Literal, fat_term::Term};
+    pub use crate::kernel::{typed_clause::Clause, typed_literal::Literal, typed_term::Term};
 }
 #[test]
 fn common_literal_notation() {

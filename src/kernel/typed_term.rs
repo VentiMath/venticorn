@@ -715,7 +715,7 @@ impl Term {
         local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<TypeId, &'static str> {
-        let declared = super::thin_term::ThinTerm::head_type(self.head(), local, kernel)?;
+        let declared = super::compact_term::ThinTerm::head_type(self.head(), local, kernel)?;
         if declared != self.get_head_type() {
             return Err("head annotation disagrees with declaration");
         }
@@ -856,6 +856,6 @@ impl Term {
         local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<Self, &'static str> {
-        super::thin_term::ThinTerm::try_parse(s)?.materialize(local, kernel)
+        super::compact_term::ThinTerm::try_parse(s)?.materialize(local, kernel)
     }
 }

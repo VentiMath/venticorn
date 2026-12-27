@@ -1,6 +1,6 @@
 // Modified for Venticorn.
 //! Structural inferences share one set of typed rules across storage modes.
-use super::{fat_clause::Clause, fat_literal::Literal, trace::LiteralTrace};
+use super::{trace::LiteralTrace, typed_clause::Clause, typed_literal::Literal};
 impl Clause {
     /// Replace one Boolean comparison by one of its two consequences. Keep
     /// the original variable IDs and order until the inference trace is built.

@@ -1,13 +1,17 @@
+// Modified for Venticorn.
 pub mod type_store;
 
-pub mod fat_term;
-pub use fat_term as term;
+pub mod typed_term;
+pub use typed_term as fat_term;
+pub use typed_term as term;
 
-pub mod fat_literal;
-pub use fat_literal as literal;
+pub mod typed_literal;
+pub use typed_literal as fat_literal;
+pub use typed_literal as literal;
 
-pub mod fat_clause;
-pub use fat_clause as clause;
+pub mod typed_clause;
+pub use typed_clause as fat_clause;
+pub use typed_clause as clause;
 
 pub mod atom;
 
@@ -26,11 +30,14 @@ pub mod symbol;
 pub mod local_context;
 pub use local_context as context;
 
-pub mod thin_literal;
+pub mod compact_literal;
+pub use compact_literal as thin_literal;
 
-pub mod thin_clause;
+pub mod compact_clause;
+pub use compact_clause as thin_clause;
 
-pub mod thin_term;
+pub mod compact_term;
+pub use compact_term as thin_term;
 
 pub mod trace;
 

@@ -2016,7 +2016,7 @@ fn mixed_queries_do_not_enter_ground_reasoning() {
 impl TermGraph {
     pub fn insert_compact(
         &mut self,
-        c: &crate::kernel::thin_clause::ThinClause,
+        c: &crate::kernel::compact_clause::ThinClause,
         step: StepId,
         k: &crate::kernel::kernel_context::KernelContext,
     ) -> Result<(), &'static str> {
@@ -2029,7 +2029,7 @@ impl TermGraph {
     }
     pub fn check_compact(
         &self,
-        c: &crate::kernel::thin_clause::ThinClause,
+        c: &crate::kernel::compact_clause::ThinClause,
         k: &crate::kernel::kernel_context::KernelContext,
     ) -> Result<bool, &'static str> {
         if c.has_any_variable() {
@@ -2041,8 +2041,8 @@ impl TermGraph {
 #[test]
 fn compact_graph_admission_checks_every_literal_before_mutation() {
     use crate::kernel::{
-        kernel_context::KernelContext, local_context::LocalContext, thin_clause::ThinClause,
-        thin_literal::ThinLiteral, thin_term::ThinTerm,
+        compact_clause::ThinClause, compact_literal::ThinLiteral, compact_term::ThinTerm,
+        kernel_context::KernelContext, local_context::LocalContext,
     };
     let k = KernelContext::new();
     let mut g = TermGraph::new();

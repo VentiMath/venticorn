@@ -1,8 +1,8 @@
 // Modified for Venticorn.
 use super::{
     atom::{Atom, AtomId},
-    fat_clause::Clause,
-    fat_literal::Literal,
+    typed_clause::Clause,
+    typed_literal::Literal,
 };
 /// The fate of one source literal under inference and normalization.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]

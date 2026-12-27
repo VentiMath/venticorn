@@ -413,7 +413,7 @@ impl Literal {
         local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<Self, &'static str> {
-        let lit = super::thin_literal::ThinLiteral::try_parse(s)?;
+        let lit = super::compact_literal::ThinLiteral::try_parse(s)?;
         let left = lit.left.materialize(local, kernel)?;
         let right = lit.right.materialize(local, kernel)?;
         if left.get_term_type() != right.get_term_type() {
