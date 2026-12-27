@@ -57,7 +57,10 @@ pub mod pattern_tree;
 
 pub mod fingerprint;
 
+#[cfg(not(feature = "application-graph"))]
 pub mod term_graph;
+#[cfg(feature = "application-graph")]
+pub use application_graph as term_graph;
 
-#[cfg(test)]
-mod application_graph;
+#[cfg(any(test, feature = "application-graph"))]
+pub mod application_graph;
