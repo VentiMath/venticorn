@@ -211,3 +211,66 @@ impl fmt::Display for ThinClause {
         Ok(())
     }
 }
+
+impl ThinClause {
+    /// Renumber the variable types in lockstep with occurrences. Reject a
+    /// malformed input before changing it, even if simplification would erase it.
+    pub fn normalize(&mut self) -> Result<(), &'static str> {
+        if self.least_unused_variable() > self.context.var_types.len() {
+            return Err("unbound variable");
+        }
+        for lit in &mut self.literals {
+            if !lit.is_normalized() {
+                lit.flip();
+            }
+        }
+        self.literals.retain(|l| !l.is_impossible());
+        self.literals.sort_unstable();
+        self.literals.dedup();
+        loop {
+            let mut remap = vec![None; self.least_unused_variable()];
+            let mut types = Vec::new();
+            for atom in self.iter_atoms() {
+                if let Atom::Variable(id) = atom {
+                    let i = usize::from(*id);
+                    if remap[i].is_none() {
+                        let slot = u16::try_from(types.len()).map_err(|_| "variable overflow")?;
+                        remap[i] = Some(slot);
+                        types.push(self.context.var_types[i]);
+                    }
+                }
+            }
+            let indices: Vec<_> = remap.into_iter().map(Option::unwrap_or_default).collect();
+            for lit in &mut self.literals {
+                lit.left = lit.left.remap_variables(&indices)?;
+                lit.right = lit.right.remap_variables(&indices)?;
+                if !lit.is_normalized() {
+                    lit.flip();
+                }
+            }
+            self.context = LocalContext::new(types);
+            if self.literals.windows(2).all(|w| w[0] <= w[1]) {
+                return Ok(());
+            }
+            self.literals.sort_unstable();
+        }
+    }
+}
+#[test]
+fn normalization_preserves_slots_and_rejects_missing_variables() {
+    use super::thin_term::ThinTerm;
+    use crate::term::{BOOL, EMPTY};
+    let y = ThinTerm::atom(Atom::Variable(1));
+    let lit = ThinLiteral::positive(y);
+    let mut c = ThinClause::new(vec![lit.clone(), lit], LocalContext::new(vec![BOOL]));
+    let original = c.clone();
+    assert_eq!(c.normalize(), Err("unbound variable"));
+    assert_eq!(c, original);
+    c.context = LocalContext::new(vec![EMPTY, BOOL]);
+    c.normalize().unwrap();
+    assert_eq!(c.context.var_types, [BOOL]);
+    assert_eq!(c.to_string(), "x0");
+    let once = c.clone();
+    c.normalize().unwrap();
+    assert_eq!(c, once);
+}
