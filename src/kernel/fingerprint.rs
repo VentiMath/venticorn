@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::atom::Atom;
 use crate::literal::Literal;
-use crate::term::{Term, TypeId};
+use crate::term::{ClosedType, Term};
 
 #[derive(Clone, Copy, Debug)]
 enum Step {
@@ -17,7 +17,7 @@ use Step::{Argument as A, Function as F};
 enum FingerprintComponent {
     Below,
     Nothing,
-    Something(TypeId, Atom),
+    Something(ClosedType, Atom),
     // Prefixes have no separate stored result annotation. Only their
     // heads can be compared here. Unification checks the full signature.
     Prefix(Atom),
@@ -101,7 +101,7 @@ struct TermFingerprint {
 impl TermFingerprint {
     /// All keys with a fixed root are contiguous. The first suffix
     /// component is Below at the lower bound, even for a leaf.
-    fn first(ty: TypeId, head: Atom) -> Self {
+    fn first(ty: ClosedType, head: Atom) -> Self {
         let mut components = [FingerprintComponent::Below; PATHS.len()];
         components[0] = FingerprintComponent::Something(ty, head);
         Self { components }
@@ -217,7 +217,7 @@ impl LiteralFingerprint {
 // Identifies literals by a usize id.
 #[derive(Clone)]
 pub struct FingerprintSpecializer<T> {
-    trees: HashMap<TypeId, BTreeMap<LiteralFingerprint, Vec<T>>>,
+    trees: HashMap<ClosedType, BTreeMap<LiteralFingerprint, Vec<T>>>,
 }
 
 impl<T> FingerprintSpecializer<T> {
@@ -277,7 +277,7 @@ mod tests {
             Term::parse("c2(c1, x0)"),
             Term::parse("c2(x0, x1)"),
         ];
-        for ty in [TypeId::new(0), TypeId::new(1), TypeId::MAX] {
+        for ty in [ClosedType::new(0), ClosedType::new(1), ClosedType::MAX] {
             for head in [
                 Atom::True,
                 Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),

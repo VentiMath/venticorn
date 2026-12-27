@@ -47,6 +47,12 @@ pub const EMPTY: ClosedType = ClosedType::new(0);
 pub const BOOL: ClosedType = ClosedType::new(1);
 
 impl ClosedType {
+    pub const fn bool() -> Self {
+        BOOL
+    }
+    pub const fn empty() -> Self {
+        EMPTY
+    }
     pub fn kind(self, store: &super::type_store::TypeStore) -> Option<&ClosedTypeKind> {
         store.closed_type(self)
     }

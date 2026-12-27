@@ -20,7 +20,7 @@ impl LocalContext {
 
     /// A homogeneous scope of propositional variables.
     pub fn booleans(count: usize) -> Self {
-        Self::new(vec![crate::term::BOOL; count])
+        Self::new(vec![ClosedType::bool(); count])
     }
     pub fn empty() -> LocalContext {
         LocalContext { var_types: vec![] }

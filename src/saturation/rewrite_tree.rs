@@ -135,12 +135,12 @@ mod tests {
         let mut tree = RewriteTree::new();
 
         // Make a rule for type 2 variables
-        let var2 = Term::atom(crate::term::TypeId::new(2), Atom::Variable(0));
+        let var2 = Term::atom(crate::term::ClosedType::new(2), Atom::Variable(0));
         tree.insert_terms(0, &var2, &var2, true);
 
         // A type 2 constant should match it
         let const2 = Term::atom(
-            crate::term::TypeId::new(2),
+            crate::term::ClosedType::new(2),
             Atom::Symbol(crate::atom::Symbol::GlobalConstant(2)),
         );
         let rewrites = tree.get_rewrites(&const2, 0);
@@ -148,7 +148,7 @@ mod tests {
 
         // A type 3 constant should not match it
         let const3 = Term::atom(
-            crate::term::TypeId::new(3),
+            crate::term::ClosedType::new(3),
             Atom::Symbol(crate::atom::Symbol::GlobalConstant(3)),
         );
         let rewrites = tree.get_rewrites(&const3, 0);

@@ -8,7 +8,7 @@ use crate::clause::Clause;
 use crate::constant_map::ConstantMap;
 use crate::literal::Literal;
 use crate::names::GlobalName;
-use crate::term::{Term, TypeId};
+use crate::term::{ClosedType, Term};
 use crate::type_store::TypeStore;
 
 // Check the first-order type boundary before assigning prover type IDs.
@@ -72,14 +72,14 @@ pub struct SymbolTable {
     constants: ConstantMap,
     types: TypeStore,
     // Complete instances map to their atom and effective type ID.
-    monomorph_to_id: HashMap<ConstantInstance, (Symbol, TypeId)>,
+    monomorph_to_id: HashMap<ConstantInstance, (Symbol, ClosedType)>,
 
     // Reverse entries retain every ordered actual and the canonical owner.
     id_to_monomorph: Vec<ConstantInstance>,
     // A declared name can precede its first typed occurrence.
-    global_types: Vec<Option<TypeId>>,
-    local_types: Vec<Option<TypeId>>,
-    synthetic_types: Vec<TypeId>,
+    global_types: Vec<Option<ClosedType>>,
+    local_types: Vec<Option<ClosedType>>,
+    synthetic_types: Vec<ClosedType>,
 }
 
 impl SymbolTable {
@@ -101,7 +101,7 @@ impl SymbolTable {
 
     /// Look up a head in its own namespace. Untyped declarations and
     /// indices outside the current table have no usable signature.
-    pub fn symbol_type(&self, symbol: Symbol) -> Option<TypeId> {
+    pub fn symbol_type(&self, symbol: Symbol) -> Option<ClosedType> {
         match symbol {
             Symbol::GlobalConstant(i) => self.global_types.get(usize::from(i)).copied().flatten(),
             Symbol::ScopedConstant(i) => self.local_types.get(usize::from(i)).copied().flatten(),
@@ -112,7 +112,7 @@ impl SymbolTable {
         }
     }
 
-    pub(crate) fn synthetic_types(&self) -> &[TypeId] {
+    pub(crate) fn synthetic_types(&self) -> &[ClosedType] {
         &self.synthetic_types
     }
 
@@ -120,7 +120,7 @@ impl SymbolTable {
         self.synthetic_types.truncate(count);
     }
 
-    pub fn declare_synthetic(&mut self, ty: TypeId) -> Result<Symbol, String> {
+    pub fn declare_synthetic(&mut self, ty: ClosedType) -> Result<Symbol, String> {
         let id = AtomId::try_from(self.synthetic_types.len())
             .map_err(|_| "too many skolem constants")?;
         self.try_get_type(ty).ok_or("unknown synthetic type")?;
@@ -334,20 +334,20 @@ impl SymbolTable {
     }
 
     /// Assign a type ID, preserving the normalized-type check and reserved IDs.
-    pub fn add_type(&mut self, acorn_type: &AcornType) -> TypeId {
+    pub fn add_type(&mut self, acorn_type: &AcornType) -> ClosedType {
         self.types.add_type(acorn_type)
     }
 
     /// Resolve a type without assigning a new identity.
-    pub fn get_type_id(&self, ty: &AcornType) -> Result<TypeId, String> {
+    pub fn get_type_id(&self, ty: &AcornType) -> Result<ClosedType, String> {
         self.types.get_closed_type(ty)
     }
 
-    pub(crate) fn try_get_type(&self, id: TypeId) -> Option<&AcornType> {
+    pub(crate) fn try_get_type(&self, id: ClosedType) -> Option<&AcornType> {
         self.types.try_get_type(id)
     }
 
-    pub fn get_type(&self, id: TypeId) -> &AcornType {
+    pub fn get_type(&self, id: ClosedType) -> &AcornType {
         self.types.get_type(id)
     }
 
@@ -380,7 +380,7 @@ impl SymbolTable {
     pub(crate) fn register_monomorph(
         &mut self,
         instance: &ConstantInstance,
-    ) -> Result<(Symbol, TypeId), String> {
+    ) -> Result<(Symbol, ClosedType), String> {
         if let Some(mapping) = self.monomorph_mapping(instance) {
             return Ok(mapping);
         }
@@ -398,7 +398,7 @@ impl SymbolTable {
     pub(crate) fn monomorph_mapping(
         &self,
         instance: &ConstantInstance,
-    ) -> Option<(Symbol, TypeId)> {
+    ) -> Option<(Symbol, ClosedType)> {
         self.monomorph_to_id.get(instance).copied()
     }
 
@@ -406,7 +406,7 @@ impl SymbolTable {
         &mut self,
         instance: ConstantInstance,
         atom: Symbol,
-        type_id: TypeId,
+        type_id: ClosedType,
     ) -> Result<(), String> {
         let mapping = (atom, type_id);
         if let Some(existing) = self.monomorph_to_id.get(&instance) {
@@ -523,7 +523,7 @@ mod alias_tests {
         assert_eq!(table.symbol_type(Symbol::GlobalConstant(1)), Some(BOOL));
         assert_eq!(table.symbol_type(Symbol::ScopedConstant(0)), Some(EMPTY));
         assert_eq!(table.symbol_type(Symbol::Monomorph(0)), None);
-        assert!(table.declare_synthetic(TypeId::MAX).is_err());
+        assert!(table.declare_synthetic(ClosedType::MAX).is_err());
         assert_eq!(table.declare_synthetic(BOOL).unwrap(), Symbol::Synthetic(0));
         assert_eq!(table.symbol_type(Symbol::Synthetic(0)), Some(BOOL));
         assert_eq!(table.symbol_type(Symbol::Synthetic(1)), None);
