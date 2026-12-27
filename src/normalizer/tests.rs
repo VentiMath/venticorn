@@ -361,7 +361,7 @@ fn literal_probe_distinguishes_structure_from_invalid_bindings() {
         n.try_bound_literal(&a, Some(&[])).unwrap_err(),
         "unbound variable 0 at depth 0"
     );
-    let wrong = Term::atom(Term::new_true().get_term_type() + 1, Atom::Variable(0));
+    let wrong = Term::atom(TypeId::new(2), Atom::Variable(0));
     assert_eq!(
         n.try_bound_literal(&a, Some(&[wrong])).unwrap_err(),
         "mistyped variable 0, expected Bool"

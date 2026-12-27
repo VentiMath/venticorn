@@ -1028,12 +1028,17 @@ fn variable_prefix_preserves_function_types_and_nested_sharing() {
     use crate::term::Term;
     let symbol = Atom::Synthetic(8);
     let prefix = crate::atom::VariablePrefix::new(&[Atom::Synthetic(9), symbol]).unwrap();
-    let function = Term::new(3, 7, symbol, vec![Term::atom(2, Atom::Variable(0))]);
+    let function = Term::new(
+        crate::term::TypeId::new(3),
+        crate::term::TypeId::new(7),
+        symbol,
+        vec![Term::atom(crate::term::TypeId::new(2), Atom::Variable(0))],
+    );
     let result = Term::new(
-        3,
-        7,
+        crate::term::TypeId::new(3),
+        crate::term::TypeId::new(7),
         Atom::Variable(1),
-        vec![Term::atom(2, Atom::Variable(2))],
+        vec![Term::atom(crate::term::TypeId::new(2), Atom::Variable(2))],
     );
     let literal = Literal::new(false, function.clone(), function);
     let clause = Clause {
@@ -1053,8 +1058,12 @@ fn variable_prefix_preserves_function_types_and_nested_sharing() {
 fn typed_clauses_round_trip_through_json() {
     let mut clause = Clause::parse("g1(x0, s2) != c0 or g3(x0)");
     let t = &clause.literals[0].left;
-    clause.literals[0].left =
-        crate::term::Term::new(t.get_term_type(), 7, t.head(), t.args().to_vec());
+    clause.literals[0].left = crate::term::Term::new(
+        t.get_term_type(),
+        crate::term::TypeId::new(7),
+        t.head(),
+        t.args().to_vec(),
+    );
     let json = serde_json::to_string(&clause).unwrap();
     assert_eq!(serde_json::from_str::<Clause>(&json).unwrap(), clause);
     assert!(serde_json::from_str::<Clause>(r#"{"literals":[{}]}"#).is_err());

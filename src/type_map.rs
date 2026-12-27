@@ -69,8 +69,9 @@ impl TypeMap {
             }
             _ => {}
         }
+        let id =
+            TypeId::new(u16::try_from(self.type_id_to_type.len()).expect("type store exhausted"));
         self.type_id_to_type.push(acorn_type.clone());
-        let id = (self.type_id_to_type.len() - 1) as TypeId;
         self.type_to_type_id.insert(acorn_type.clone(), id);
         id
     }
@@ -84,7 +85,7 @@ impl TypeMap {
     }
 
     pub fn get_type(&self, type_id: TypeId) -> &AcornType {
-        &self.type_id_to_type[type_id as usize]
+        &self.type_id_to_type[usize::from(type_id)]
     }
 
     // Panics if the term has an invalid type id, or one that does not match its type.
