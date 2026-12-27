@@ -77,12 +77,6 @@ impl<'a> Conversion<'a> {
         if self.definitions.is_empty() {
             return Ok(clauses);
         }
-        #[cfg(not(feature = "thin"))]
-        {
-            self.definitions.append(&mut clauses);
-            Ok(std::mem::take(&mut self.definitions))
-        }
-        #[cfg(feature = "thin")]
         {
             let mut out = Vec::with_capacity(self.definitions.len() + clauses.len());
             let k = self.symbols.get().kernel_context();

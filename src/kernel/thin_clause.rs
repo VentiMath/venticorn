@@ -164,7 +164,6 @@ impl ThinClause {
     }
 }
 
-#[cfg(all(test, feature = "thin"))]
 #[test]
 fn materialize_checks_argument_order_signatures_and_orientation() {
     use super::thin_term::{
