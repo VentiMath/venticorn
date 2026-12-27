@@ -1059,3 +1059,30 @@ impl Clause {
         )
     }
 }
+
+impl Clause {
+    /// Preserve input positions for a trace. No simplification or reorientation.
+    pub fn from_literals_unnormalized(
+        literals: Vec<Literal>,
+        local: &super::local_context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        let clause = Self { literals };
+        clause.validate_in(local, kernel)?;
+        Ok(clause)
+    }
+    pub fn validate_in(
+        &self,
+        local: &super::local_context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        for lit in &self.literals {
+            if lit.left.get_term_type_with_context(local, kernel)?
+                != lit.right.get_term_type_with_context(local, kernel)?
+            {
+                return Err("incompatible literal types");
+            }
+        }
+        Ok(())
+    }
+}
