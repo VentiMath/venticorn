@@ -115,3 +115,22 @@ impl LocalContext {
         Ok(Self::new(types))
     }
 }
+
+impl LocalContext {
+    pub fn len(&self) -> usize {
+        self.var_types.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.var_types.is_empty()
+    }
+    pub fn push_var_type(&mut self, ty: TypeId) -> Result<crate::atom::AtomId, &'static str> {
+        let id =
+            crate::atom::AtomId::try_from(self.len()).map_err(|_| "too many bound variables")?;
+        self.var_types.push(ty);
+        Ok(id)
+    }
+    pub fn set_var_type(&mut self, id: usize, ty: TypeId) -> Result<(), &'static str> {
+        *self.var_types.get_mut(id).ok_or("missing variable slot")? = ty;
+        Ok(())
+    }
+}

@@ -33,7 +33,9 @@ pub(super) struct Conversion<'a> {
     // new parameters for a witness, never aliases passed to a lambda.
     universals: Vec<usize>,
     external_vars: Vec<Term>,
-    next_variable: usize,
+    // External bindings may be sparse. New binders occupy dense slots after them.
+    external_width: usize,
+    declared: crate::kernel::local_context::LocalContext,
     // Definitions are unconditional. They must not be distributed into the
     // surrounding formula, even when it is negated or occurs in a disjunct.
     definitions: Vec<Clause>,
@@ -48,7 +50,8 @@ impl<'a> Conversion<'a> {
             stack: vec![],
             universals: vec![],
             external_vars: vec![],
-            next_variable: 0,
+            external_width: 0,
+            declared: crate::kernel::local_context::LocalContext::empty(),
             definitions: Vec::new(),
             lambdas: Vec::new(),
         }
@@ -60,7 +63,8 @@ impl<'a> Conversion<'a> {
             stack: vec![],
             universals: vec![],
             external_vars: vec![],
-            next_variable: 0,
+            external_width: 0,
+            declared: crate::kernel::local_context::LocalContext::empty(),
             definitions: Vec::new(),
             lambdas: Vec::new(),
         }
@@ -132,7 +136,19 @@ impl<'a> Conversion<'a> {
     }
 
     pub(super) fn clauses(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
-        self.cnf(value).map(Cnf::into_clauses)
+        // Conditions can allocate variables after the surrounding lexical stack was built.
+        let cnf = self.cnf(value)?;
+        if self.external_width != 0 {
+            return Ok(cnf.into_clauses());
+        }
+        let mut clauses = Vec::new();
+        for row in cnf {
+            self.declared.check_literals(&row)?;
+            if !row.iter().any(Literal::is_tautology) {
+                clauses.push(Clause::new(row));
+            }
+        }
+        Ok(clauses)
     }
 
     pub(super) fn cnf(&mut self, value: &AcornValue) -> Result<Cnf, String> {
@@ -231,7 +247,8 @@ impl<'a> Conversion<'a> {
         value: &AcornValue,
         stack: &[Term],
     ) -> Result<ExtendedTerm, String> {
-        self.next_variable = 0;
+        self.external_width = 0;
+        self.declared = crate::kernel::local_context::LocalContext::empty();
         self.stack = stack.to_vec();
         self.external_vars.clear();
         // External bindings can contain applied variables or share a
@@ -247,7 +264,7 @@ impl<'a> Conversion<'a> {
                     Some(_) => continue,
                     None => {
                         self.external_vars.push(Term::atom(ty, Atom::Variable(id)));
-                        self.next_variable = self.next_variable.max(usize::from(id) + 1);
+                        self.external_width = self.external_width.max(usize::from(id) + 1);
                     }
                 }
             }
@@ -676,7 +693,7 @@ impl<'a> Conversion<'a> {
         // Compare left with the complement of right for disequality.
         // Lower the two directions separately so quantified occurrences
         // never inherit the opposite polarity's witnesses.
-        let next = self.next_variable;
+        let next = self.declared.len();
         let witnesses = self.symbols.get().map.synthetic_types().len();
         let left_negative = self.signed_cnf(left, true)?;
         let right_match = self.signed_cnf(right, different)?;
@@ -684,7 +701,8 @@ impl<'a> Conversion<'a> {
         // Keep separate scopes for quantified occurrences in each direction.
         let left_positive = self.signed_cnf(left, false)?;
         let right_mismatch = self.signed_cnf(right, !different)?;
-        if self.next_variable == next && self.symbols.get().map.synthetic_types().len() == witnesses
+        if self.declared.len() == next
+            && self.symbols.get().map.synthetic_types().len() == witnesses
         {
             if let (Some((a, x)), Some((b, y))) = (
                 left_negative.match_negated(&left_positive),
@@ -703,14 +721,12 @@ impl<'a> Conversion<'a> {
 
     fn push_universals(&mut self, types: &[AcornType]) -> Result<(), String> {
         for ty in types {
-            let id =
-                AtomId::try_from(self.next_variable).map_err(|_| "too many bound variables")?;
-            self.next_variable += 1;
+            let id = AtomId::try_from(self.external_width + self.declared.len())
+                .map_err(|_| "too many bound variables")?;
+            let ty = self.symbols.get().map.get_type_id(ty)?;
+            self.declared.push_var_type(ty)?;
             self.universals.push(self.stack.len());
-            self.stack.push(Term::atom(
-                self.symbols.get().map.get_type_id(ty)?,
-                Atom::Variable(id),
-            ));
+            self.stack.push(Term::atom(ty, Atom::Variable(id)));
         }
 
         Ok(())
@@ -1071,7 +1087,7 @@ fn external_arguments_contribute_distinct_typed_variable_heads() {
     let mut c = Conversion::new(&mut n);
     c.term_with_bindings(&AcornValue::Bool(true), &[app, x.clone()])
         .unwrap();
-    assert_eq!(c.next_variable, 4);
+    assert_eq!(c.external_width + c.declared.len(), 4);
     let w = c.make_witnesses(&[b]).unwrap();
     assert_eq!(w[0].args(), vec![f, x]);
 }
