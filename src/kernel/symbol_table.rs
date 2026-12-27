@@ -107,7 +107,8 @@ impl SymbolTable {
             Symbol::ScopedConstant(i) => self.local_types.get(usize::from(i)).copied().flatten(),
             Symbol::Monomorph(i) => self
                 .types
-                .type_id(&self.id_to_monomorph.get(usize::from(i))?.instance_type),
+                .get_closed_type(&self.id_to_monomorph.get(usize::from(i))?.instance_type)
+                .ok(),
             Symbol::Synthetic(i) => self.synthetic_types.get(usize::from(i)).copied(),
         }
     }
@@ -339,7 +340,7 @@ impl SymbolTable {
     }
 
     /// Resolve a type without assigning a new identity.
-    pub fn get_type_id(&self, ty: &AcornType) -> Result<ClosedType, String> {
+    pub fn get_closed_type(&self, ty: &AcornType) -> Result<ClosedType, String> {
         self.types.get_closed_type(ty)
     }
 
