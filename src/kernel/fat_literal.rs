@@ -364,3 +364,17 @@ impl Literal {
 
 /// The fully typed representation used in search and certificate checking.
 pub use Literal as FatLiteral;
+
+impl Literal {
+    pub fn validate_in(
+        &self,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<crate::term::TypeId, &'static str> {
+        let ty = self.left.get_term_type_with_context(local, kernel)?;
+        if ty != self.right.get_term_type_with_context(local, kernel)? {
+            return Err("incompatible literal types");
+        }
+        Ok(ty)
+    }
+}
