@@ -1,10 +1,7 @@
 // Modified for Venticorn.
-#[cfg(not(feature = "legacy-pattern-tree"))]
 use crate::application_tree::ApplicationTree as PatternTree;
 use crate::clause::Clause;
 use crate::literal::Literal;
-#[cfg(feature = "legacy-pattern-tree")]
-use crate::pattern_tree::PatternTree;
 use crate::term::Term;
 use std::cmp::Ordering;
 
@@ -12,21 +9,7 @@ use std::cmp::Ordering;
 #[derive(Clone)]
 pub struct GeneralizationSet {
     tree: PatternTree<usize>,
-    #[cfg(feature = "legacy-pattern-tree")]
-    // A flattened trie expects a fixed application arity. Keep only
-    // patterns with applied variables. Each ordered form gets its own
-    // signature so that flipped and reordered literals are still found.
-    partial: std::collections::HashMap<Vec<(bool, crate::term::TypeId)>, Vec<(Clause, usize)>>,
 }
-#[cfg(feature = "legacy-pattern-tree")]
-fn signature(clause: &Clause) -> Vec<(bool, crate::term::TypeId)> {
-    clause
-        .literals
-        .iter()
-        .map(|l| (l.positive, l.left.get_term_type()))
-        .collect()
-}
-
 impl Default for GeneralizationSet {
     fn default() -> Self {
         Self::new()
@@ -36,24 +19,13 @@ impl GeneralizationSet {
     pub fn new() -> Self {
         Self {
             tree: PatternTree::new(),
-            #[cfg(feature = "legacy-pattern-tree")]
-            partial: Default::default(),
         }
     }
     /// Index every orientation that a specialization could require.
     /// Stream admissible orders into the index without retaining a permutation list.
     pub fn insert(&mut self, mut clause: Clause, id: usize) {
-        #[cfg(feature = "legacy-pattern-tree")]
-        let partial = clause.has_any_applied_variable();
         orientations(&mut clause, 0, &mut |form| {
             orders(form, 0, &mut |ordered| {
-                #[cfg(feature = "legacy-pattern-tree")]
-                if partial {
-                    self.partial
-                        .entry(signature(ordered))
-                        .or_default()
-                        .push((ordered.clone(), id));
-                }
                 self.tree.insert_clause(ordered.clone(), id)
             })
         });
@@ -82,35 +54,7 @@ impl GeneralizationSet {
 
     /// Both halves of a replay index can use the same ordered ground query.
     pub(crate) fn find_ordered(&self, clause: &Clause) -> Option<usize> {
-        if let Some(&id) = self.tree.find_clause(clause) {
-            return Some(id);
-        }
-        #[cfg(not(feature = "legacy-pattern-tree"))]
-        {
-            None
-        }
-        #[cfg(feature = "legacy-pattern-tree")]
-        {
-            if self.partial.is_empty() {
-                return None;
-            }
-            self.partial
-                .get(&signature(clause))?
-                .iter()
-                .find_map(|(pattern, id)| {
-                    let mut bindings = crate::variable_map::VariableMap::new();
-                    pattern
-                        .literals
-                        .iter()
-                        .zip(&clause.literals)
-                        .all(|(p, q)| {
-                            p.positive == q.positive
-                                && bindings.match_ground_instance(&p.left, &q.left)
-                                && bindings.match_ground_instance(&p.right, &q.right)
-                        })
-                        .then_some(*id)
-                })
-        }
+        self.tree.find_clause(clause).copied()
     }
 }
 
@@ -400,29 +344,6 @@ mod tests {
                 "{query}"
             );
         }
-    }
-    #[test]
-    #[cfg(feature = "legacy-pattern-tree")]
-    fn index_fallbacks_by_sign_and_type() {
-        let mut set = GeneralizationSet::new();
-        set.insert(Clause::parse("c1(x0)"), 0);
-        assert!(set.partial.is_empty());
-        let mut positive = Clause::parse("x0(c1)");
-        let mut negative = positive.clone();
-        negative.literals[0].positive = false;
-        set.insert(negative, 1);
-        set.insert(positive.clone(), 2);
-        let lit = &mut positive.literals[0];
-        for t in [&mut lit.left, &mut lit.right] {
-            *t = Term::new(
-                crate::term::TypeId::new(t.get_term_type().as_u16() + 1),
-                t.get_head_type(),
-                t.head(),
-                t.args().to_vec(),
-            );
-        }
-        set.insert(positive, 3);
-        assert_eq!(set.partial.len(), 3);
     }
     #[test]
     fn distinguish_applied_variables_from_variable_arguments() {

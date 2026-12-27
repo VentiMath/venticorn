@@ -2,17 +2,10 @@
 // The RewriteTree stores a set of potential rewrites.
 // A given pattern can be rewritten to multiple different output terms.
 
-#[cfg(not(feature = "legacy-pattern-tree"))]
 use crate::application_tree::{ApplicationTree as PatternTree, Task};
 use crate::atom::AtomId;
 use crate::literal::Literal;
 use crate::term::Term;
-#[cfg(feature = "legacy-pattern-tree")]
-use crate::{
-    pattern_tree::{term_key_prefix, PatternTree, TermComponent},
-    term::TypeId,
-};
-
 // Each term can correspond with multiple RewriteValues.
 // This is the internal representation of the pattern, before it has been applied to a term.
 #[derive(Clone)]
@@ -25,9 +18,6 @@ struct RewriteValue {
 
     // The pattern that we are rewriting into.
     // The pattern that we are rewriting *from* is kept in the key.
-    #[cfg(feature = "legacy-pattern-tree")]
-    output: Vec<TermComponent>,
-    #[cfg(not(feature = "legacy-pattern-tree"))]
     output: Term,
 }
 
@@ -71,15 +61,9 @@ impl RewriteTree {
         let value = RewriteValue {
             pattern_id,
             forwards,
-            #[cfg(feature = "legacy-pattern-tree")]
-            output: TermComponent::flatten_term(output_term),
-            #[cfg(not(feature = "legacy-pattern-tree"))]
             output: output_term.clone(),
         };
-        #[cfg(not(feature = "legacy-pattern-tree"))]
         self.tree.insert_or_append(input_term, value);
-        #[cfg(feature = "legacy-pattern-tree")]
-        PatternTree::insert_or_append(&mut self.tree, input_term, value);
     }
 
     // Inserts both directions.
@@ -92,63 +76,6 @@ impl RewriteTree {
             let (right, left) = literal.normalized_reversed();
             self.insert_terms(pattern_id, &right, &left, false);
         }
-    }
-
-    // The callback is on (rule id, forwards, new components).
-    #[cfg(feature = "legacy-pattern-tree")]
-    fn find_rewrites<F>(
-        &self,
-        term_type: TypeId,
-        components: &[TermComponent],
-        next_var: AtomId,
-        callback: &mut F,
-    ) where
-        F: FnMut(usize, bool, &[TermComponent]),
-    {
-        let mut key = term_key_prefix(term_type);
-        let mut replacements = vec![];
-        self.tree.find_matches_while(
-            &mut key,
-            components,
-            &mut replacements,
-            &mut |value_id, replacements| {
-                for value in &self.tree.values[value_id] {
-                    let new_components = TermComponent::replace_or_shift(
-                        &value.output,
-                        replacements,
-                        Some(next_var),
-                    );
-                    callback(value.pattern_id, value.forwards, &new_components);
-                }
-                true
-            },
-        );
-    }
-
-    // Finds all the ways to rewrite the given term, at the root level.
-    //
-    // Sometimes rewrites have to create a new variable.
-    // When we create new variables, we start numbering from next_var.
-    //
-    // Returns a list of (pattern_id, forwards, new_term) tuples.
-    #[cfg(feature = "legacy-pattern-tree")]
-    pub fn get_rewrites(&self, input_term: &Term, next_var: AtomId) -> Vec<Rewrite> {
-        let mut answer = vec![];
-        let components = TermComponent::flatten_term(input_term);
-        self.find_rewrites(
-            input_term.get_term_type(),
-            &components,
-            next_var,
-            &mut |pattern_id, forwards, new_components| {
-                let term = TermComponent::unflatten_term(new_components);
-                answer.push(Rewrite {
-                    pattern_id,
-                    forwards,
-                    term,
-                });
-            },
-        );
-        answer
     }
 }
 
@@ -321,7 +248,6 @@ fn substituted_prefix_does_not_reserve_output_slots() {
     assert_eq!(result[0].term, Term::parse("c0(x3, c1, x4, x3)"));
 }
 
-#[cfg(not(feature = "legacy-pattern-tree"))]
 impl RewriteTree {
     /// Match on borrowed subterms and allocate only the instantiated result.
     pub fn get_rewrites(&self, input: &Term, next_var: AtomId) -> Vec<Rewrite> {
@@ -363,7 +289,6 @@ impl RewriteTree {
     }
 }
 
-#[cfg(not(feature = "legacy-pattern-tree"))]
 #[test]
 fn a_captured_function_prefix_precedes_the_output_arguments() {
     let mut tree = RewriteTree::new();
