@@ -666,7 +666,10 @@ mod tests {
         let bool0 = Term::atom(BOOL, Atom::Variable(0));
         let bool1 = Term::atom(BOOL, Atom::Variable(1));
         let bool2 = Term::atom(BOOL, Atom::Variable(2));
-        let fterm = bool_fn(Atom::GlobalConstant(0), vec![bool0.clone(), bool1.clone()]);
+        let fterm = bool_fn(
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),
+            vec![bool0.clone(), bool1.clone()],
+        );
         let mut u = Unifier::new();
 
         // Replace x0 with x1 and x1 with x2.
@@ -681,8 +684,14 @@ mod tests {
         let bool0 = Term::atom(BOOL, Atom::Variable(0));
         let bool1 = Term::atom(BOOL, Atom::Variable(1));
         let bool2 = Term::atom(BOOL, Atom::Variable(2));
-        let term1 = bool_fn(Atom::GlobalConstant(0), vec![bool0.clone(), bool1.clone()]);
-        let term2 = bool_fn(Atom::GlobalConstant(0), vec![bool1.clone(), bool2.clone()]);
+        let term1 = bool_fn(
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),
+            vec![bool0.clone(), bool1.clone()],
+        );
+        let term2 = bool_fn(
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),
+            vec![bool1.clone(), bool2.clone()],
+        );
         let mut u = Unifier::new();
 
         u.assert_unify(Scope::LEFT, &term1, Scope::LEFT, &term2);
@@ -697,8 +706,14 @@ mod tests {
         let bool0 = Term::atom(BOOL, Atom::Variable(0));
         let bool1 = Term::atom(BOOL, Atom::Variable(1));
         let bool2 = Term::atom(BOOL, Atom::Variable(2));
-        let term1 = bool_fn(Atom::GlobalConstant(0), vec![bool0.clone(), bool1.clone()]);
-        let term2 = bool_fn(Atom::GlobalConstant(0), vec![bool1.clone(), bool2.clone()]);
+        let term1 = bool_fn(
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),
+            vec![bool0.clone(), bool1.clone()],
+        );
+        let term2 = bool_fn(
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),
+            vec![bool1.clone(), bool2.clone()],
+        );
         let mut u = Unifier::new();
 
         u.assert_unify(Scope::LEFT, &term1, Scope::RIGHT, &term2);
@@ -710,7 +725,10 @@ mod tests {
 
     #[test]
     fn multi_argument_prefixes_respect_every_repeated_variable() {
-        let a = Term::atom(crate::term::TypeId::new(2), Atom::LocalConstant(0));
+        let a = Term::atom(
+            crate::term::TypeId::new(2),
+            Atom::Symbol(crate::atom::Symbol::LocalConstant(0)),
+        );
         let x = Term::atom(crate::term::TypeId::new(2), Atom::Variable(1));
         let pattern = Term::new(
             crate::term::TypeId::new(4),
@@ -721,7 +739,7 @@ mod tests {
         let mut full = Term::new(
             crate::term::TypeId::new(4),
             crate::term::TypeId::new(10),
-            Atom::Monomorph(2),
+            Atom::Symbol(crate::atom::Symbol::Monomorph(2)),
             vec![a.clone(), a.clone(), a.clone()],
         );
         let prefix = Term::new(
@@ -745,16 +763,25 @@ mod tests {
             }
             full = full.replace_at_path(
                 &[2],
-                Term::atom(crate::term::TypeId::new(2), Atom::LocalConstant(1)),
+                Term::atom(
+                    crate::term::TypeId::new(2),
+                    Atom::Symbol(crate::atom::Symbol::LocalConstant(1)),
+                ),
             );
         }
         full = full.replace_at_path(
             &[2],
-            Term::atom(crate::term::TypeId::new(2), Atom::LocalConstant(0)),
+            Term::atom(
+                crate::term::TypeId::new(2),
+                Atom::Symbol(crate::atom::Symbol::LocalConstant(0)),
+            ),
         );
         full = full.replace_at_path(
             &[1],
-            Term::atom(crate::term::TypeId::new(3), Atom::LocalConstant(0)),
+            Term::atom(
+                crate::term::TypeId::new(3),
+                Atom::Symbol(crate::atom::Symbol::LocalConstant(0)),
+            ),
         );
         assert!(!Unifier::new().unify(Scope::LEFT, &pattern, Scope::RIGHT, &full));
         assert!(!crate::variable_map::VariableMap::new().match_ground_instance(&pattern, &full));
@@ -763,18 +790,21 @@ mod tests {
     #[test]
     fn partial_application_respects_repeated_heads_in_both_directions() {
         let f = Term::atom(crate::term::TypeId::new(11), Atom::Variable(0));
-        let a = Term::atom(crate::term::TypeId::new(2), Atom::LocalConstant(0));
+        let a = Term::atom(
+            crate::term::TypeId::new(2),
+            Atom::Symbol(crate::atom::Symbol::LocalConstant(0)),
+        );
         let prefix = Term::new(
             crate::term::TypeId::new(11),
             crate::term::TypeId::new(10),
-            Atom::Monomorph(2),
+            Atom::Symbol(crate::atom::Symbol::Monomorph(2)),
             vec![a.clone()],
         );
         let witness = |head, x| {
             Term::new(
                 crate::term::TypeId::new(4),
                 crate::term::TypeId::new(14),
-                Atom::Synthetic(5),
+                Atom::Symbol(crate::atom::Symbol::Synthetic(5)),
                 vec![
                     head,
                     Term::atom(crate::term::TypeId::new(2), Atom::Variable(x)),
@@ -806,7 +836,10 @@ mod tests {
         let bad = wrong.get_term_at_path(&[1, 0, 0]).unwrap();
         wrong = wrong.replace_at_path(
             &[1, 0, 0],
-            Term::atom(bad.get_term_type(), Atom::LocalConstant(1)),
+            Term::atom(
+                bad.get_term_type(),
+                Atom::Symbol(crate::atom::Symbol::LocalConstant(1)),
+            ),
         );
         assert!(!Unifier::new().unify(Scope::LEFT, &left, Scope::RIGHT, &wrong));
         let mut mistyped = right;
@@ -824,7 +857,7 @@ mod tests {
         let recursive = Term::new(
             crate::term::TypeId::new(4),
             crate::term::TypeId::new(12),
-            Atom::GlobalConstant(3),
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(3)),
             vec![f, left.args()[0].clone()],
         );
         assert!(!Unifier::new().unify(Scope::LEFT, &left, Scope::LEFT, &recursive));
@@ -833,7 +866,10 @@ mod tests {
     #[test]
     fn test_unifying_functional_variable() {
         let bool0 = Term::atom(BOOL, Atom::Variable(0));
-        let const_f_term = bool_fn(Atom::GlobalConstant(0), vec![bool0.clone()]);
+        let const_f_term = bool_fn(
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),
+            vec![bool0.clone()],
+        );
         let var_f_term = bool_fn(Atom::Variable(1), vec![bool0.clone()]);
 
         let mut u = Unifier::new();

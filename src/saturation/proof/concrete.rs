@@ -1219,7 +1219,10 @@ mod tests {
         let c = Clause {
             literals: vec![crate::literal::Literal::new(
                 true,
-                crate::term::Term::atom(crate::term::BOOL, crate::atom::Atom::Synthetic(3)),
+                crate::term::Term::atom(
+                    crate::term::BOOL,
+                    crate::atom::Atom::Symbol(crate::atom::Symbol::Synthetic(3)),
+                ),
                 crate::term::Term::new_true(),
             )],
         };
@@ -1251,7 +1254,7 @@ mod tests {
         assert_eq!(maps[0].get_mapping(1), maps[1].get_mapping(4));
         assert_eq!(
             maps[0].get_mapping(1).unwrap().get_head(),
-            &Atom::Synthetic(0)
+            &Atom::Symbol(crate::atom::Symbol::Synthetic(0))
         );
         assert!(n.get_synthetic_type(0).is_none());
     }
@@ -1408,8 +1411,8 @@ mod tests {
         use crate::term::{Term, BOOL};
         let mut original = ProofStep::mock("c0 = c1");
         original.clause = Clause::new(vec![Literal::equals(
-            Term::atom(BOOL, Atom::GlobalConstant(0)),
-            Term::atom(BOOL, Atom::GlobalConstant(1)),
+            Term::atom(BOOL, Atom::Symbol(crate::atom::Symbol::GlobalConstant(0))),
+            Term::atom(BOOL, Atom::Symbol(crate::atom::Symbol::GlobalConstant(1))),
         )]);
         let reductions = |step| {
             crate::active_set::ActiveSet::new()
@@ -1421,10 +1424,10 @@ mod tests {
         };
         assert_eq!(reductions(original.clone()), 0);
         let mut guarded = original.clone();
-        guarded
-            .clause
-            .literals
-            .push(Literal::negative(Term::atom(BOOL, Atom::GlobalConstant(2))));
+        guarded.clause.literals.push(Literal::negative(Term::atom(
+            BOOL,
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(2)),
+        )));
         assert_eq!(reductions(guarded), 2);
         let mut unequal = original.clone();
         unequal.clause.literals[0].positive = false;

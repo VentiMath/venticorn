@@ -194,12 +194,18 @@ mod tests {
         tree.insert_terms(0, &var2, &var2, true);
 
         // A type 2 constant should match it
-        let const2 = Term::atom(crate::term::TypeId::new(2), Atom::GlobalConstant(2));
+        let const2 = Term::atom(
+            crate::term::TypeId::new(2),
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(2)),
+        );
         let rewrites = tree.get_rewrites(&const2, 0);
         assert_eq!(rewrites.len(), 1);
 
         // A type 3 constant should not match it
-        let const3 = Term::atom(crate::term::TypeId::new(3), Atom::GlobalConstant(3));
+        let const3 = Term::atom(
+            crate::term::TypeId::new(3),
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(3)),
+        );
         let rewrites = tree.get_rewrites(&const3, 0);
         assert_eq!(rewrites.len(), 0);
     }

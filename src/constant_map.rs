@@ -54,11 +54,11 @@ impl ConstantMap {
         let atom = if local {
             let atom_id = self.local_constants.len() as AtomId;
             self.local_constants.push(Some(name.clone()));
-            Atom::LocalConstant(atom_id)
+            Atom::Symbol(crate::atom::Symbol::LocalConstant(atom_id))
         } else {
             let atom_id = self.global_constants.len() as AtomId;
             self.global_constants.push(Some(name.clone()));
-            Atom::GlobalConstant(atom_id)
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(atom_id))
         };
         self.name_to_atom.insert(name, atom);
         atom

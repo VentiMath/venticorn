@@ -240,10 +240,13 @@ mod order_tests {
             &[1],
             Term::atom(
                 l.left.get_arg(1).get_term_type(),
-                crate::atom::Atom::LocalConstant(2),
+                crate::atom::Atom::Symbol(crate::atom::Symbol::LocalConstant(2)),
             ),
         );
-        l.right = Term::atom(l.right.get_term_type(), crate::atom::Atom::LocalConstant(2));
+        l.right = Term::atom(
+            l.right.get_term_type(),
+            crate::atom::Atom::Symbol(crate::atom::Symbol::LocalConstant(2)),
+        );
         let mut set = GeneralizationSet::new();
         set.insert(fixed, 0);
         assert_eq!(set.find_generalization(special.clone()), None);

@@ -953,7 +953,10 @@ fn negated_quantifiers_exchange_roles_without_leaking_binders() {
     let clauses = Conversion::new(&mut n).clauses(&forall).unwrap();
     let lit = &clauses[0].literals[0];
     assert!(!lit.positive);
-    assert_eq!(lit.left.head(), Atom::Synthetic(0));
+    assert_eq!(
+        lit.left.head(),
+        Atom::Symbol(crate::atom::Symbol::Synthetic(0))
+    );
 }
 #[test]
 fn explicit_boolean_constants_use_the_empty_clause_conventions() {
@@ -1056,8 +1059,14 @@ fn monomorphs_are_reserved_before_term_decoding() {
         NewConstantType::Global,
     )
     .unwrap();
-    assert_eq!(n.bound_term(&b, None).unwrap().head(), Atom::Monomorph(1));
-    assert_eq!(n.bound_term(&a, None).unwrap().head(), Atom::Monomorph(0));
+    assert_eq!(
+        n.bound_term(&b, None).unwrap().head(),
+        Atom::Symbol(crate::atom::Symbol::Monomorph(1))
+    );
+    assert_eq!(
+        n.bound_term(&a, None).unwrap().head(),
+        Atom::Symbol(crate::atom::Symbol::Monomorph(0))
+    );
 }
 #[test]
 fn registered_signatures_include_nested_argument_and_result_types() {
@@ -1157,7 +1166,10 @@ fn registration_stops_at_the_first_unknown_witness() {
     let known = n
         .term_from_value(&flag("a"), NewConstantType::Disallowed)
         .unwrap();
-    assert!(matches!(known.head(), Atom::LocalConstant(_)));
+    assert!(matches!(
+        known.head(),
+        Atom::Symbol(crate::atom::Symbol::LocalConstant(_))
+    ));
     assert!(n
         .term_from_value(&flag("b"), NewConstantType::Disallowed)
         .is_err());
@@ -1207,7 +1219,10 @@ fn functional_witness_keeps_outer_and_inner_arguments_distinct() {
     let mut n = Normalizer::new();
     let clauses = n.normalize_value(&value, false).unwrap();
     let head = &clauses[0].literals[0].left;
-    assert_eq!(head.head(), crate::atom::Atom::Synthetic(0));
+    assert_eq!(
+        head.head(),
+        crate::atom::Atom::Symbol(crate::atom::Symbol::Synthetic(0))
+    );
     assert_eq!(head.args().len(), 2);
     assert_eq!(head.args()[0].atomic_variable(), Some(0));
     assert_eq!(head.args()[1].atomic_variable(), Some(1));
@@ -1847,7 +1862,10 @@ fn shared_witness_order_survives_absent_and_repeated_occurrences() {
     let make = |id| Clause {
         literals: vec![Literal::new(
             true,
-            Term::atom(crate::term::BOOL, Atom::Synthetic(id)),
+            Term::atom(
+                crate::term::BOOL,
+                Atom::Symbol(crate::atom::Symbol::Synthetic(id)),
+            ),
             Term::new_true(),
         )],
     };
@@ -1893,7 +1911,10 @@ fn arbitrary_values_only_exist_on_a_rendering_copy() {
     assert!(rendering.arbitrary_for_proof(crate::term::EMPTY).is_err());
     assert!(rendering.arbitrary_for_proof(TypeId::MAX).is_err());
     let value = rendering.arbitrary_for_proof(crate::term::BOOL).unwrap();
-    assert_eq!(value.get_head(), &Atom::Synthetic(0));
+    assert_eq!(
+        value.get_head(),
+        &Atom::Symbol(crate::atom::Symbol::Synthetic(0))
+    );
     assert_eq!(
         rendering.denormalize_synthetics(0).unwrap(),
         AcornValue::Bool(true)

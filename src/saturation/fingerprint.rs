@@ -275,11 +275,11 @@ mod tests {
         for ty in [TypeId::new(0), TypeId::new(1), TypeId::MAX] {
             for head in [
                 Atom::True,
-                Atom::GlobalConstant(0),
-                Atom::LocalConstant(2),
-                Atom::Monomorph(0),
+                Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),
+                Atom::Symbol(crate::atom::Symbol::LocalConstant(2)),
+                Atom::Symbol(crate::atom::Symbol::Monomorph(0)),
                 Atom::Variable(4),
-                Atom::Synthetic(u16::MAX),
+                Atom::Symbol(crate::atom::Symbol::Synthetic(u16::MAX)),
             ] {
                 terms.push(Term::atom(ty, head));
             }
