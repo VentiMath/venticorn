@@ -458,8 +458,8 @@ impl VariableMap {
     /// A binding is typed by the source slot, but its variables live in the destination.
     pub fn validate_in(
         &self,
-        source: &super::context::LocalContext,
-        output: &super::context::LocalContext,
+        source: &super::local_context::LocalContext,
+        output: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<(), &'static str> {
         for (id, value) in self.iter() {
@@ -473,9 +473,9 @@ impl VariableMap {
     pub fn match_in(
         &mut self,
         general: &Term,
-        source: &super::context::LocalContext,
+        source: &super::local_context::LocalContext,
         special: &Term,
-        output: &super::context::LocalContext,
+        output: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<bool, &'static str> {
         self.validate_in(source, output, kernel)?;
@@ -492,7 +492,7 @@ impl VariableMap {
 }
 #[test]
 fn bindings_resolve_destinations_in_their_own_scope() {
-    use super::context::LocalContext;
+    use super::local_context::LocalContext;
     use crate::term::{BOOL, EMPTY};
     let source = LocalContext::new(vec![BOOL]);
     let out = LocalContext::new(vec![EMPTY, BOOL]);

@@ -712,7 +712,7 @@ pub use Term as FatTerm;
 impl Term {
     pub fn get_head_type_with_context(
         &self,
-        local: &super::context::LocalContext,
+        local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<TypeId, &'static str> {
         let declared = super::thin_term::ThinTerm::head_type(self.head(), local, kernel)?;
@@ -725,7 +725,7 @@ impl Term {
     /// Check every argument before trusting the cached result, including partial applications.
     pub fn get_term_type_with_context(
         &self,
-        local: &super::context::LocalContext,
+        local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<TypeId, &'static str> {
         let head = self.get_head_type_with_context(local, kernel)?;
@@ -754,7 +754,7 @@ impl Term {
 #[test]
 fn check_variable_annotations_against_their_scope() {
     let kernel = super::kernel_context::KernelContext::new();
-    let local = super::context::LocalContext::new(vec![BOOL]);
+    let local = super::local_context::LocalContext::new(vec![BOOL]);
     let t = Term::atom(BOOL, Atom::Variable(0));
     assert_eq!(t.get_term_type_with_context(&local, &kernel), Ok(BOOL));
     assert!(Term::atom(EMPTY, Atom::Variable(0))

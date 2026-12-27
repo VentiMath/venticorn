@@ -1036,7 +1036,7 @@ impl Clause {
     /// Check the shared input scope before simplifying or renumbering.
     pub fn with_context(
         literals: Vec<Literal>,
-        context: &super::context::LocalContext,
+        context: &super::local_context::LocalContext,
     ) -> Result<Self, &'static str> {
         for lit in &literals {
             for (id, ty) in lit.left.iter_vars().chain(lit.right.iter_vars()) {
@@ -1051,8 +1051,8 @@ impl Clause {
 
 impl Clause {
     /// Derive the scope from the current literals so edits cannot leave a stale cache.
-    pub fn get_local_context(&self) -> Result<super::context::LocalContext, &'static str> {
-        super::context::LocalContext::from_variables(
+    pub fn get_local_context(&self) -> Result<super::local_context::LocalContext, &'static str> {
+        super::local_context::LocalContext::from_variables(
             self.literals
                 .iter()
                 .flat_map(|lit| lit.left.iter_vars().chain(lit.right.iter_vars())),
