@@ -849,13 +849,6 @@ impl Clause {
         local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<Self, &'static str> {
-        if s.trim() == "<empty>" {
-            return Ok(Self::impossible());
-        }
-        let literals = s
-            .split(" or ")
-            .map(|s| Literal::parse_with_context(s, local, kernel))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self::new(literals))
+        super::compact_clause::ThinClause::parse_with_context(s, local, kernel)?.materialize(kernel)
     }
 }

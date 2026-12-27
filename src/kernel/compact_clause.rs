@@ -565,3 +565,16 @@ fn factoring_projects_the_unifier_output_instead_of_the_input_prefix() {
         result.materialize(&k).unwrap();
     }
 }
+
+#[test]
+fn checked_clause_parsers_share_the_same_normalized_scope() {
+    let k = super::kernel_context::KernelContext::new();
+    let local = LocalContext::new(vec![crate::term::BOOL; 3]);
+    for text in ["x2 or x2", "not x2 or x1", "x1 = x0", "<empty>", "x3"] {
+        let flat = ThinClause::parse_with_context(text, &local, &k).and_then(|c| c.materialize(&k));
+        assert_eq!(
+            flat,
+            crate::clause::Clause::parse_with_context(text, &local, &k)
+        );
+    }
+}
