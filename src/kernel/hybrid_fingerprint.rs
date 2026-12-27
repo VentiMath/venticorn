@@ -63,11 +63,13 @@ impl<T> FingerprintSpecializer<T> {
     pub fn find_specializing(&self, l: &Term, r: &Term) -> Vec<&T> {
         let old = self.old.find_specializing(l, r);
         let new = self.new.find_specializing(l, r);
-        for id in old {
-            if !new.contains(&id) {
-                eprintln!(
-                    "Literal omitted by application filter: {:?}",
-                    self.entries[*id].0
+        let seen: fxhash::FxHashSet<_> = new.iter().copied().copied().collect();
+        for &id in old {
+            if !seen.contains(&id) {
+                let lit = &self.entries[id].0;
+                assert!(
+                    !specializes(l, r, lit),
+                    "lost literal match {l:?} = {r:?} against {lit:?}"
                 );
             }
         }
@@ -140,5 +142,23 @@ fn all_real_unifiers_survive_binary_filtering() {
                 assert!(found.contains(&&i), "{x:?} vs {y:?}");
             }
         }
+    }
+}
+
+fn specializes(left: &Term, right: &Term, lit: &Literal) -> bool {
+    let mut map = crate::variable_map::VariableMap::new();
+    map.match_terms(left, &lit.left) && map.match_terms(right, &lit.right)
+}
+#[test]
+fn both_sides_of_a_specialization_share_one_binding() {
+    let l = Term::parse("c1(x0)");
+    let r = Term::parse("x0");
+    for (right, expected) in [("c2", true), ("c3", false)] {
+        let lit = Literal {
+            positive: true,
+            left: Term::parse("c1(c2)"),
+            right: Term::parse(right),
+        };
+        assert_eq!(specializes(&l, &r, &lit), expected);
     }
 }
