@@ -27,3 +27,36 @@ impl LocalContext {
         self.var_types.get(var_id).copied()
     }
 }
+
+impl LocalContext {
+    /// Reconstruct a dense variable scope without guessing types for holes.
+    pub fn from_variables(
+        vars: impl IntoIterator<Item = (crate::atom::AtomId, TypeId)>,
+    ) -> Result<Self, &'static str> {
+        let mut slots = Vec::new();
+        for (id, ty) in vars {
+            let i = usize::from(id);
+            if slots.len() <= i {
+                slots.resize(i + 1, None);
+            }
+            if let Some(prev) = slots[i].replace(ty) {
+                if prev != ty {
+                    return Err("conflicting variable types");
+                }
+            }
+        }
+        slots
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .map(Self::new)
+            .ok_or("missing variable type")
+    }
+}
+#[test]
+fn infer_scope_in_id_order() {
+    use crate::term::{BOOL, EMPTY};
+    let scope = LocalContext::from_variables([(1, BOOL), (0, EMPTY), (1, BOOL)]).unwrap();
+    assert_eq!(scope.var_types, vec![EMPTY, BOOL]);
+    assert!(LocalContext::from_variables([(1, BOOL)]).is_err());
+    assert!(LocalContext::from_variables([(0, BOOL), (0, EMPTY)]).is_err());
+}
