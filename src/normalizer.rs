@@ -2116,6 +2116,9 @@ fn the_kernel_sees_only_memberships_in_the_captured_scope() {
         let base = types.get_typeclass_id(&a).unwrap();
         let derived = types.get_typeclass_id(&b).unwrap();
         assert!(types.typeclass_extends(derived, base));
-        assert_eq!(types.is_instance_of(ty, derived), expected);
+        assert_eq!(
+            types.is_instance_of(types.get_ground_type_id(ty).unwrap(), derived),
+            expected
+        );
     }
 }
