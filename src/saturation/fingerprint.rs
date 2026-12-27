@@ -337,3 +337,26 @@ mod tests {
         assert!(tree.find_unifying(&term2).len() > 0);
     }
 }
+
+impl<T> FingerprintUnifier<T> {
+    pub fn insert_in(
+        &mut self,
+        t: &Term,
+        value: T,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        t.get_term_type_with_context(local, kernel)?;
+        self.insert(t, value);
+        Ok(())
+    }
+    pub fn find_unifying_in(
+        &self,
+        t: &Term,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<Vec<&T>, &'static str> {
+        t.get_term_type_with_context(local, kernel)?;
+        Ok(self.find_unifying(t))
+    }
+}
