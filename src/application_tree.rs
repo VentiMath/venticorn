@@ -21,7 +21,7 @@ struct Node {
     children: FxHashMap<Edge, usize>,
     // Only variable-headed patterns can accept a longer application.
     // Keep these few alternatives in insertion order, off the common path.
-    applied: Option<Box<Vec<(TypeId, TypeId, usize, usize)>>>,
+    applied: Option<Vec<(TypeId, TypeId, usize, usize)>>,
     value: Option<usize>,
 }
 #[derive(Clone)]

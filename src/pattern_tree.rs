@@ -66,6 +66,7 @@ impl TermComponent {
         output
     }
 
+    #[cfg(any(test, feature = "legacy-pattern-tree"))]
     fn flatten_pair(term1: &Term, term2: &Term) -> Vec<TermComponent> {
         assert_eq!(term1.get_term_type(), term2.get_term_type());
         let mut output = Vec::new();
@@ -678,6 +679,7 @@ impl<T> PatternTree<T> {
         self.find_one_match(&mut key, &flat).map(|(value, _)| value)
     }
 
+    #[cfg(any(test, feature = "legacy-pattern-tree"))]
     fn find_pair<'a>(&'a self, left: &Term, right: &Term) -> Option<&'a T> {
         let flat = TermComponent::flatten_pair(left, right);
         let mut key = pair_key_prefix(left.get_term_type());
@@ -706,9 +708,9 @@ impl PatternTree<()> {
     }
 }
 
-#[cfg(feature = "application-tree")]
+#[cfg(not(feature = "legacy-pattern-tree"))]
 use crate::application_tree::ApplicationTree as PairTree;
-#[cfg(not(feature = "application-tree"))]
+#[cfg(feature = "legacy-pattern-tree")]
 type PairTree<T> = PatternTree<T>;
 
 /// The LiteralSet stores a bunch of literals in a way that makes it quick to check whether
