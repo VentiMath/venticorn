@@ -3,8 +3,8 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Component<A> {
     Atom(A),
-    Apply { span: u16 },
-    Pi { span: u16 },
+    Apply { right_offset: u16 },
+    Pi { right_offset: u16 },
 }
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Expression<A>(Vec<Component<A>>);
@@ -16,20 +16,19 @@ impl<A: Copy> Expression<A> {
         Self(vec![Component::Atom(atom)])
     }
     pub fn apply(self, arg: Self) -> Result<Self, &'static str> {
-        self.join(arg, |span| Component::Apply { span })
+        self.join(arg, |right_offset| Component::Apply { right_offset })
     }
     pub fn pi(self, output: Self) -> Result<Self, &'static str> {
-        self.join(output, |span| Component::Pi { span })
+        self.join(output, |right_offset| Component::Pi { right_offset })
     }
     fn join(
         self,
         arg: Self,
         marker: impl FnOnce(u16) -> Component<A>,
     ) -> Result<Self, &'static str> {
-        let span =
-            u16::try_from(1 + self.0.len() + arg.0.len()).map_err(|_| "expression too large")?;
-        let mut out = Vec::with_capacity(usize::from(span));
-        out.push(marker(span));
+        let right_offset = u16::try_from(1 + self.0.len()).map_err(|_| "left subtree too large")?;
+        let mut out = Vec::with_capacity(usize::from(right_offset) + arg.0.len());
+        out.push(marker(right_offset));
         out.extend(self.0);
         out.extend(arg.0);
         Ok(Self(out))
@@ -61,11 +60,13 @@ impl<'a, A: Copy> View<'a, A> {
         Some(self.children())
     }
     fn children(self) -> (Self, Self) {
-        let n = match self.0[1] {
-            Component::Atom(_) => 1,
-            Component::Apply { span } | Component::Pi { span } => usize::from(span),
+        let n = match self.0[0] {
+            Component::Atom(_) => unreachable!("expected binary expression"),
+            Component::Apply { right_offset } | Component::Pi { right_offset } => {
+                usize::from(right_offset)
+            }
         };
-        let (l, r) = self.0[1..].split_at(n);
+        let (l, r) = self.0[1..].split_at(n - 1);
         (Self(l), Self(r))
     }
 }
@@ -89,12 +90,12 @@ impl<A: Copy> Expression<A> {
         for c in data.iter().rev() {
             let size = match *c {
                 Component::Atom(_) => 1usize,
-                Component::Apply { span } | Component::Pi { span } => {
+                Component::Apply { right_offset } | Component::Pi { right_offset } => {
                     let left = sizes.pop().ok_or("missing function")?;
                     let right = sizes.pop().ok_or("missing argument")?;
                     let total = 1 + left + right;
-                    if usize::from(span) != total {
-                        return Err("invalid application span");
+                    if usize::from(right_offset) != left + 1 {
+                        return Err("invalid right offset");
                     }
                     total
                 }
@@ -114,11 +115,11 @@ fn malformed_trees_cannot_create_views() {
     for data in [
         vec![],
         vec![Atom(0), Atom(1)],
-        vec![Apply { span: 2 }, Atom(1)],
-        vec![Apply { span: 4 }, Atom(1), Atom(2)],
+        vec![Apply { right_offset: 2 }, Atom(1)],
+        vec![Apply { right_offset: 4 }, Atom(1), Atom(2)],
         vec![
-            Apply { span: 5 },
-            Apply { span: 2 },
+            Apply { right_offset: 5 },
+            Apply { right_offset: 2 },
             Atom(0),
             Atom(1),
             Atom(2),
@@ -149,5 +150,30 @@ fn function_types_are_distinct_from_applications() {
     assert_eq!(
         Expression::from_components(outer.view().components().to_vec()).unwrap(),
         outer
+    );
+}
+
+#[test]
+fn right_offsets_do_not_count_the_argument() {
+    let leaf = Expression::atom;
+    let app = leaf(0).apply(leaf(1).apply(leaf(2)).unwrap()).unwrap();
+    assert_eq!(
+        app.view().components()[0],
+        Component::Apply { right_offset: 2 }
+    );
+    assert_eq!(
+        Expression::from_components(app.view().components().to_vec()).unwrap(),
+        app
+    );
+    assert_eq!(
+        app.view()
+            .split_application()
+            .unwrap()
+            .1
+            .split_application()
+            .unwrap()
+            .1
+            .atom(),
+        Some(2)
     );
 }
