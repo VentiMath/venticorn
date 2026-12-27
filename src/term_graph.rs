@@ -2012,3 +2012,50 @@ fn mixed_queries_do_not_enter_ground_reasoning() {
     assert_eq!(graph.evaluate_clause(&query), None);
     assert_eq!(graph.evaluate_literal(&Literal::parse("x0 = c1")), None);
 }
+
+impl TermGraph {
+    pub fn insert_compact(
+        &mut self,
+        c: &crate::kernel::thin_clause::ThinClause,
+        step: StepId,
+        k: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        if c.has_any_variable() {
+            return Err("term graph needs a ground clause");
+        }
+        let typed = c.materialize(k)?;
+        self.insert_clause(&typed, step);
+        Ok(())
+    }
+    pub fn check_compact(
+        &self,
+        c: &crate::kernel::thin_clause::ThinClause,
+        k: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<bool, &'static str> {
+        if c.has_any_variable() {
+            return Ok(false);
+        }
+        Ok(self.check_clause(&c.materialize(k)?))
+    }
+}
+#[test]
+fn compact_graph_admission_checks_every_literal_before_mutation() {
+    use crate::kernel::{
+        kernel_context::KernelContext, local_context::LocalContext, thin_clause::ThinClause,
+        thin_literal::ThinLiteral, thin_term::ThinTerm,
+    };
+    let k = KernelContext::new();
+    let mut g = TermGraph::new();
+    let mut c = ThinClause::new(
+        vec![
+            ThinLiteral::negative(ThinTerm::new_true()),
+            ThinLiteral::positive(ThinTerm::new_variable(0)),
+        ],
+        LocalContext::new(vec![crate::term::BOOL]),
+    );
+    assert!(g.insert_compact(&c, StepId(0), &k).is_err());
+    assert!(!g.has_contradiction());
+    c.literals.pop();
+    g.insert_compact(&c, StepId(0), &k).unwrap();
+    assert!(g.has_contradiction());
+}
