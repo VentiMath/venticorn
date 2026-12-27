@@ -916,3 +916,19 @@ fn applied_variable_projection_matches_typed_order() {
     assert_eq!(t.materialize(&out, &k).unwrap(), typed);
     assert_eq!(out.var_types, vec![f, BOOL]);
 }
+
+#[test]
+fn replacing_a_leaf_with_an_application_keeps_its_siblings() {
+    let replacement = ThinTerm::parse("c2(c3, c4)");
+    for (input, expected) in [
+        ("c0(x0)", "c0(c2(c3, c4))"),
+        ("c0(c1(x0, x0), c5)", "c0(c1(c2(c3, c4), c2(c3, c4)), c5)"),
+        ("x0(x0)", "c2(c3, c4, c2(c3, c4))"),
+    ] {
+        let output = ThinTerm::parse(input)
+            .replace_variable(0, &replacement)
+            .unwrap();
+        assert_eq!(output, ThinTerm::parse(expected));
+        assert_eq!(output.iter_args().count(), output.num_args());
+    }
+}
