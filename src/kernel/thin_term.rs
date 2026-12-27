@@ -94,3 +94,266 @@ fn validate_nested_spans_on_input() {
         serde_json::from_str::<ThinTerm>(&encoded.replace("\"span\":3", "\"span\":0")).is_err()
     );
 }
+
+use super::atom::AtomId;
+use super::context::Context;
+use super::symbol::Symbol;
+use super::symbol_table::SymbolTable;
+use crate::term::{TypeId, BOOL};
+
+impl ThinTerm {
+    pub fn is_atomic(&self) -> bool {
+        self.components.len() == 1
+    }
+    pub fn is_true(&self) -> bool {
+        self.is_atomic() && *self.get_head_atom() == Atom::True
+    }
+    pub fn atomic_variable(&self) -> Option<AtomId> {
+        match self.components.as_slice() {
+            [Leaf(Atom::Variable(i))] => Some(*i),
+            _ => None,
+        }
+    }
+    pub fn is_variable(&self) -> bool {
+        self.atomic_variable().is_some()
+    }
+    pub fn has_variable(&self, index: AtomId) -> bool {
+        self.iter_atoms().any(|a| *a == Atom::Variable(index))
+    }
+    pub fn has_any_variable(&self) -> bool {
+        self.iter_atoms().any(Atom::is_variable)
+    }
+    pub fn has_local_constant(&self) -> bool {
+        self.iter_atoms().any(Atom::is_local_constant)
+    }
+    pub fn has_synthetic(&self) -> bool {
+        self.iter_atoms()
+            .any(|a| matches!(a, Atom::Symbol(Symbol::Synthetic(_))))
+    }
+    pub fn atom_count(&self) -> usize {
+        self.iter_atoms().filter(|a| **a != Atom::True).count()
+    }
+    pub fn iter_atoms(&self) -> impl Iterator<Item = &Atom> {
+        self.components.iter().filter_map(|c| match c {
+            Leaf(a) => Some(a),
+            _ => None,
+        })
+    }
+    pub fn num_args(&self) -> usize {
+        let (mut pos, mut count) = (1, 0);
+        while pos < self.components.len() {
+            count += 1;
+            pos += match self.components[pos] {
+                Composite { span } => usize::from(span),
+                _ => 1,
+            };
+        }
+        count
+    }
+    pub fn max_variable(&self) -> Option<AtomId> {
+        self.iter_atoms()
+            .filter_map(|a| match a {
+                Atom::Variable(i) => Some(*i),
+                _ => None,
+            })
+            .max()
+    }
+    pub fn least_unused_variable(&self) -> usize {
+        self.max_variable().map_or(0, |x| usize::from(x) + 1)
+    }
+
+    pub fn replace_atom(&self, old: &Atom, new: &Atom) -> Self {
+        let mut out = self.clone();
+        for c in &mut out.components {
+            if *c == Leaf(*old) {
+                *c = Leaf(*new);
+            }
+        }
+        out
+    }
+
+    pub fn remap_variables(&self, map: &[AtomId]) -> Result<Self, &'static str> {
+        let mut out = self.clone();
+        for c in &mut out.components {
+            if let Leaf(Atom::Variable(i)) = c {
+                *i = *map.get(usize::from(*i)).ok_or("missing variable mapping")?;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Splice a partial application directly into a head position. In an
+    /// argument position wrap it in a span, then resize all enclosing spans.
+    pub fn replace_variable(&self, id: AtomId, value: &Self) -> Result<Self, &'static str> {
+        let mut out = Vec::with_capacity(self.components.len());
+        let mut open = Vec::<(usize, usize)>::new();
+        for (i, &component) in self.components.iter().enumerate() {
+            match component {
+                Composite { span } => {
+                    open.push((i + usize::from(span), out.len()));
+                    out.push(component);
+                }
+                Leaf(Atom::Variable(v)) if v == id => {
+                    let head = i == 0 || matches!(self.components[i - 1], Composite { .. });
+                    if !head && !value.is_atomic() {
+                        let span = u16::try_from(value.components.len() + 1)
+                            .map_err(|_| "application span overflow")?;
+                        out.push(Composite { span });
+                    }
+                    out.extend_from_slice(value.components());
+                }
+                _ => out.push(component),
+            }
+            while open.last().is_some_and(|(end, _)| *end == i + 1) {
+                let (_, start) = open.pop().unwrap();
+                let span =
+                    u16::try_from(out.len() - start).map_err(|_| "application span overflow")?;
+                out[start] = Composite { span };
+            }
+        }
+        Self::new(out)
+    }
+
+    fn head_type(
+        head: Atom,
+        context: &Context,
+        table: &SymbolTable,
+    ) -> Result<TypeId, &'static str> {
+        let id = match head {
+            Atom::True => BOOL,
+            Atom::Variable(i) => context
+                .get_var_type(usize::from(i))
+                .ok_or("unbound variable")?,
+            Atom::Symbol(s) => table.symbol_type(s).ok_or("unknown symbol")?,
+        };
+        table.try_get_type(id).ok_or("unknown type")?;
+        Ok(id)
+    }
+
+    pub fn get_head_type(
+        &self,
+        context: &Context,
+        table: &SymbolTable,
+    ) -> Result<TypeId, &'static str> {
+        Self::head_type(*self.get_head_atom(), context, table)
+    }
+
+    /// Walk from the leaves up, with one stack entry per open application.
+    /// The result of a partial application must already exist in this store.
+    pub fn get_term_type(
+        &self,
+        context: &Context,
+        table: &SymbolTable,
+    ) -> Result<TypeId, &'static str> {
+        use crate::acorn_type::AcornType;
+        let mut stack = vec![(
+            self.components.len(),
+            self.get_head_type(context, table)?,
+            0usize,
+        )];
+        let mut i = 1;
+        loop {
+            let &(end, head, arity) = stack.last().unwrap();
+            let result = if i == end {
+                stack.pop();
+                let ty = if arity == 0 {
+                    head
+                } else {
+                    let AcornType::Function(func) = table.get_type(head) else {
+                        return Err("non-function head");
+                    };
+                    table
+                        .get_type_id(&func.applied_type(arity))
+                        .map_err(|_| "unknown application result")?
+                };
+                if stack.is_empty() {
+                    return Ok(ty);
+                }
+                ty
+            } else {
+                match self.components[i] {
+                    Composite { span } => {
+                        let Leaf(a) = self.components[i + 1] else {
+                            unreachable!("checked head")
+                        };
+                        stack.push((
+                            i + usize::from(span),
+                            Self::head_type(a, context, table)?,
+                            0,
+                        ));
+                        i += 2;
+                        continue;
+                    }
+                    Leaf(a) => {
+                        i += 1;
+                        Self::head_type(a, context, table)?
+                    }
+                }
+            };
+            let (_, parent, n) = stack.last_mut().unwrap();
+            let AcornType::Function(func) = table.get_type(*parent) else {
+                return Err("non-function head");
+            };
+            if func.arg_types.get(*n) != Some(table.get_type(result)) {
+                return Err("argument type or arity mismatch");
+            }
+            *n += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acorn_type::AcornType;
+    #[test]
+    fn applied_variables_resize_both_spines() {
+        let x = Leaf(Atom::Variable(0));
+        let f = Leaf(Atom::Variable(1));
+        let a = Leaf(Atom::True);
+        let span = |span| Composite { span };
+        let term = ThinTerm::new(vec![x, span(3), x, x, a]).unwrap();
+        let value = ThinTerm::new(vec![f, a]).unwrap();
+        let result = term.replace_variable(0, &value).unwrap();
+        assert_eq!(
+            result.components(),
+            &[f, a, span(6), f, a, span(3), f, a, a]
+        );
+        assert_eq!(result.num_args(), 3);
+        assert!(!result.has_variable(0));
+        assert!(result.remap_variables(&[1]).is_err());
+        assert_eq!(
+            ThinTerm::atom(Atom::Variable(u16::MAX)).least_unused_variable(),
+            65536
+        );
+        let huge = ThinTerm::new(vec![a; 65535]).unwrap();
+        assert!(term.replace_variable(0, &huge).is_err());
+    }
+
+    #[test]
+    fn checked_applications_require_a_known_signature_and_matching_arguments() {
+        let mut table = SymbolTable::new();
+        let ty = table.add_type(&AcornType::new_functional(
+            vec![AcornType::Bool],
+            AcornType::Bool,
+        ));
+        let f = Leaf(Atom::Symbol(table.declare_synthetic(ty).unwrap()));
+        let a = Leaf(Atom::True);
+        let v = Leaf(Atom::Variable(0));
+        let ctx = Context::new(vec![ty]);
+        let nested = ThinTerm::new(vec![f, Composite { span: 3 }, v, a]).unwrap();
+        assert_eq!(nested.get_term_type(&ctx, &table), Ok(BOOL));
+        assert!(nested.get_term_type(&Context::empty(), &table).is_err());
+        for parts in [
+            vec![a, a],
+            vec![f, v],
+            vec![f, a, a],
+            vec![Leaf(Atom::Symbol(Symbol::Synthetic(9)))],
+        ] {
+            assert!(ThinTerm::new(parts)
+                .unwrap()
+                .get_term_type(&ctx, &table)
+                .is_err());
+        }
+    }
+}
