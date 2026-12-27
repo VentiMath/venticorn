@@ -361,7 +361,7 @@ fn literal_probe_distinguishes_structure_from_invalid_bindings() {
         n.try_bound_literal(&a, Some(&[])).unwrap_err(),
         "unbound variable 0 at depth 0"
     );
-    let wrong = Term::atom(TypeId::new(2), Atom::Variable(0));
+    let wrong = Term::atom(ClosedType::new(2), Atom::Variable(0));
     assert_eq!(
         n.try_bound_literal(&a, Some(&[wrong])).unwrap_err(),
         "mistyped variable 0, expected Bool"
@@ -1910,7 +1910,7 @@ fn arbitrary_values_only_exist_on_a_rendering_copy() {
     let n = Normalizer::new();
     let mut rendering = n.clone();
     assert!(rendering.arbitrary_for_proof(crate::term::EMPTY).is_err());
-    assert!(rendering.arbitrary_for_proof(TypeId::MAX).is_err());
+    assert!(rendering.arbitrary_for_proof(ClosedType::MAX).is_err());
     let value = rendering.arbitrary_for_proof(crate::term::BOOL).unwrap();
     assert_eq!(
         value.get_head(),
@@ -1942,7 +1942,7 @@ fn denormalize_type_checks_the_table_boundary() {
         n.denormalize_type(crate::term::BOOL).unwrap(),
         &AcornType::Bool
     );
-    assert!(n.denormalize_type(TypeId::MAX).is_err());
+    assert!(n.denormalize_type(ClosedType::MAX).is_err());
 }
 
 #[test]

@@ -21,7 +21,7 @@ use crate::proof_step::{ProofStep, Truthiness};
 use crate::proposition::MonomorphicProposition;
 use crate::source::SourceType;
 use crate::symbol_table::check_normalized_type;
-use crate::term::{Term, TypeId};
+use crate::term::{ClosedType, Term};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -305,7 +305,7 @@ impl Normalizer {
 
     /// Only use on a private rendering copy. A fresh local choice has a
     /// vacuous defining conjunction and must never enter the search state.
-    pub(crate) fn arbitrary_for_proof(&mut self, ty: TypeId) -> Result<Term, String> {
+    pub(crate) fn arbitrary_for_proof(&mut self, ty: ClosedType) -> Result<Term, String> {
         let signature = self.denormalize_type(ty)?.clone();
         if matches!(signature, AcornType::Empty) {
             return Err("cannot introduce an arbitrary value of the empty type".into());
@@ -325,7 +325,7 @@ impl Normalizer {
     }
 
     /// Retrieve a term type without trusting an ID from a proof trace.
-    pub fn denormalize_type(&self, ty: TypeId) -> Result<&AcornType, String> {
+    pub fn denormalize_type(&self, ty: ClosedType) -> Result<&AcornType, String> {
         self.map
             .try_get_type(ty)
             .ok_or_else(|| format!("unknown type ID {ty}"))
@@ -598,14 +598,14 @@ impl Normalizer {
         match value {
             AcornValue::Variable(i, var_type) => {
                 check_normalized_type(var_type)?;
-                let type_id = self.map.get_type_id(var_type)?;
+                let declared = self.map.get_type_id(var_type)?;
                 match bindings {
-                    None => Ok(Term::atom(type_id, Atom::Variable(*i))),
+                    None => Ok(Term::atom(declared, Atom::Variable(*i))),
                     Some(stack) => {
                         let t = stack.get(usize::from(*i)).ok_or_else(|| {
                             format!("unbound variable {i} at depth {}", stack.len())
                         })?;
-                        if t.get_term_type() != type_id {
+                        if t.get_term_type() != declared {
                             return Err(format!("mistyped variable {i}, expected {var_type}"));
                         }
                         Ok(t.clone())
@@ -1110,7 +1110,7 @@ impl Normalizer {
     /// already named Skolem constants and never take up a binder slot.
     fn denormalize_atom(
         &self,
-        atom_type: TypeId,
+        atom_type: ClosedType,
         atom: &Atom,
         vars: &mut DisplayVariables,
     ) -> AcornValue {
