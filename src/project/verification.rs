@@ -781,6 +781,9 @@ impl ProjectBuild<'_, '_, '_> {
         } else {
             project.get_module_hash(env.module_id)
         };
+        if !self.reverify && !self.check_hashes && self.builder.single_goal.is_none() {
+            self.builder.log_global(format!("reproving: {target}"));
+        }
         self.builder.module_proving_started_with_metadata(
             target,
             dependencies,
