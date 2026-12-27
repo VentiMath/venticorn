@@ -731,22 +731,11 @@ impl Term {
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<TypeId, &'static str> {
         let head = self.get_head_type_with_context(local, kernel)?;
-        let result = if self.is_atomic() {
-            head
-        } else {
-            let crate::acorn_type::AcornType::Function(func) = kernel.get_type(head) else {
-                return Err("non-function head");
-            };
-            for (index, arg) in self.iter_args().enumerate() {
-                let arg_ty = arg.get_term_type_with_context(local, kernel)?;
-                if func.arg_types.get(index) != Some(kernel.get_type(arg_ty)) {
-                    return Err("argument type or arity mismatch");
-                }
-            }
-            kernel
-                .get_type_id(&func.applied_type(self.num_args()))
-                .map_err(|_| "unknown application result")?
-        };
+        let mut result = head;
+        for arg in self.iter_args() {
+            let argument = arg.get_term_type_with_context(local, kernel)?;
+            result = kernel.type_store().apply_argument(result, argument)?;
+        }
         if result != self.get_term_type() {
             return Err("wrong result annotation");
         }
