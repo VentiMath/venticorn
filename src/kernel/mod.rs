@@ -37,6 +37,7 @@ pub mod compact_clause;
 pub use compact_clause as thin_clause;
 
 pub mod compact_term;
+pub mod expression;
 pub use compact_term as thin_term;
 
 pub mod trace;

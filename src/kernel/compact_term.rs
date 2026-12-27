@@ -102,7 +102,9 @@ use super::atom::AtomId;
 use super::local_context::LocalContext;
 use super::symbol::Symbol;
 use super::symbol_table::SymbolTable;
-use crate::term::{ClosedType, BOOL};
+use crate::term::ClosedType;
+#[cfg(test)]
+use crate::term::BOOL;
 
 impl ThinTerm {
     pub fn is_atomic(&self) -> bool {
