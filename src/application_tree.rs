@@ -27,7 +27,7 @@ pub struct ApplicationTree<T> {
     values: Vec<T>,
 }
 #[derive(Clone, Copy)]
-enum Task<'a> {
+pub(crate) enum Task<'a> {
     Term(&'a Term),
     Head(&'a Term),
 }
@@ -52,7 +52,12 @@ impl<T> ApplicationTree<T> {
         self.nodes[id].children.insert(e, next);
         next
     }
-    fn store<'a>(&mut self, mut id: usize, terms: impl Iterator<Item = &'a Term>, value: T) {
+    fn store<'a>(
+        &mut self,
+        mut id: usize,
+        terms: impl Iterator<Item = &'a Term>,
+        update: impl FnOnce(Option<&mut T>) -> Option<T>,
+    ) {
         fn encode<T>(
             tree: &mut ApplicationTree<T>,
             mut id: usize,
@@ -86,20 +91,23 @@ impl<T> ApplicationTree<T> {
         for t in terms {
             id = encode(self, id, t, &mut slots);
         }
-        if let Some(i) = self.nodes[id].value {
-            self.values[i] = value;
-        } else {
-            self.nodes[id].value = Some(self.values.len());
-            self.values.push(value);
+        let index = self.nodes[id].value;
+        if let Some(value) = update(index.map(|i| &mut self.values[i])) {
+            if let Some(i) = index {
+                self.values[i] = value;
+            } else {
+                self.nodes[id].value = Some(self.values.len());
+                self.values.push(value);
+            }
         }
     }
     pub fn insert_term(&mut self, t: &Term, value: T) {
         let root = self.edge(0, Edge::Term(t.get_term_type()));
-        self.store(root, std::iter::once(t), value);
+        self.store(root, std::iter::once(t), |_| Some(value));
     }
     pub fn insert_pair(&mut self, a: &Term, b: &Term, value: T) {
         let root = self.edge(0, Edge::Pair(a.get_term_type(), b.get_term_type()));
-        self.store(root, [a, b].into_iter(), value);
+        self.store(root, [a, b].into_iter(), |_| Some(value));
     }
     pub fn find_term(&self, t: &Term) -> Option<&T> {
         self.find(Edge::Term(t.get_term_type()), vec![Task::Term(t)])
@@ -112,7 +120,7 @@ impl<T> ApplicationTree<T> {
     }
     fn find(&self, category: Edge, mut tasks: Vec<Task<'_>>) -> Option<&T> {
         let &root = self.nodes[0].children.get(&category)?;
-        self.walk(root, &mut tasks, &mut vec![], 100)
+        self.walk(root, &mut tasks, &mut vec![], 100, &mut |_, _| true)
             .map(|id| &self.values[id])
     }
     fn walk<'a>(
@@ -121,10 +129,11 @@ impl<T> ApplicationTree<T> {
         tasks: &mut Vec<Task<'a>>,
         slots: &mut Vec<Task<'a>>,
         remaining: usize,
+        select: &mut impl FnMut(&T, &[Task<'a>]) -> bool,
     ) -> Option<usize> {
         let node = &self.nodes[id];
         if tasks.is_empty() {
-            return node.value;
+            return node.value.filter(|&i| select(&self.values[i], slots));
         }
         if remaining == 0 {
             return None;
@@ -146,7 +155,7 @@ impl<T> ApplicationTree<T> {
             } else if !slots[i].same(task) {
                 continue;
             }
-            let found = self.walk(next, tasks, slots, remaining - 1);
+            let found = self.walk(next, tasks, slots, remaining - 1, select);
             if fresh {
                 slots.pop();
             }
@@ -166,7 +175,7 @@ impl<T> ApplicationTree<T> {
                 tasks.extend(term.args().iter().rev().map(Task::Term));
                 tasks.push(Task::Head(term));
             }
-            self.walk(next, tasks, slots, remaining - 1)
+            self.walk(next, tasks, slots, remaining - 1, select)
         });
         tasks.truncate(len);
         tasks.push(task);
@@ -226,7 +235,7 @@ impl<T> ApplicationTree<T> {
         self.store(
             root,
             c.literals.iter().flat_map(|l| [&l.left, &l.right]),
-            value,
+            |_| Some(value),
         );
     }
     pub fn find_clause(&self, c: &crate::clause::Clause) -> Option<&T> {
@@ -238,7 +247,7 @@ impl<T> ApplicationTree<T> {
             .rev()
             .flat_map(|l| [Task::Term(&l.right), Task::Term(&l.left)])
             .collect();
-        self.walk(root, &mut tasks, &mut vec![], 100)
+        self.walk(root, &mut tasks, &mut vec![], 100, &mut |_, _| true)
             .map(|id| &self.values[id])
     }
 }
@@ -285,4 +294,62 @@ fn shared_slots_and_opposite_orientations_agree_with_ordered_lookup() {
             assert_eq!(new.find_clause(&q), None);
         }
     }
+}
+
+impl<T> ApplicationTree<Vec<T>> {
+    /// Equivalent patterns share a leaf. Keep the original order of rules.
+    pub fn insert_or_append(&mut self, t: &Term, value: T) {
+        let root = self.edge(0, Edge::Term(t.get_term_type()));
+        self.store(root, std::iter::once(t), |values| match values {
+            Some(v) => {
+                v.push(value);
+                None
+            }
+            None => Some(vec![value]),
+        });
+    }
+    /// Each match sees just its own bindings. Return true to stop early.
+    pub(crate) fn select_matches<'a>(
+        &self,
+        t: &'a Term,
+        mut select: impl FnMut(&Vec<T>, &[Task<'a>]) -> bool,
+    ) {
+        if let Some(&root) = self.nodes[0].children.get(&Edge::Term(t.get_term_type())) {
+            self.walk(
+                root,
+                &mut vec![Task::Term(t)],
+                &mut vec![],
+                100,
+                &mut select,
+            );
+        }
+    }
+}
+impl Task<'_> {
+    pub(crate) fn instantiate(self) -> Term {
+        match self {
+            Self::Term(t) => t.clone(),
+            Self::Head(t) => Term::atom(t.get_head_type(), t.head()),
+        }
+    }
+}
+#[test]
+fn overlapping_rules_share_a_leaf_but_restore_their_bindings() {
+    let mut tree = ApplicationTree::new();
+    for (id, pattern) in ["c1(x0,c2)", "c1(x3,c2)", "c1(c2,x0)"].iter().enumerate() {
+        tree.insert_or_append(&Term::parse(pattern), id);
+    }
+    let query = Term::parse("c1(c2,c2)");
+    let mut matches = vec![];
+    tree.select_matches(&query, |rules, slots| {
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].instantiate(), Term::parse("c2"));
+        matches.extend_from_slice(rules);
+        false
+    });
+    assert_eq!(matches, [0, 1, 2]);
+    tree.select_matches(&query, |rules, _| {
+        assert_eq!(rules, &[0, 1]);
+        true
+    });
 }

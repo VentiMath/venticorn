@@ -156,6 +156,11 @@ impl Term {
         self.head
     }
 
+    #[cfg(feature = "application-tree")]
+    pub(crate) fn into_arguments(self) -> Vec<Term> {
+        self.args
+    }
+
     pub fn args(&self) -> &[Term] {
         &self.args
     }
