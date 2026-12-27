@@ -225,14 +225,12 @@ impl VariableMap {
         slots: &mut std::collections::BTreeMap<AtomId, TypeId>,
     ) -> Result<(), &'static str> {
         for (_, term) in self.iter() {
-            if !term.has_any_variable() {
+            if term.is_atomic() && !term.is_variable() {
                 continue;
             }
-            for (ty, atom) in term.typed_atoms() {
-                if let Atom::Variable(id) = atom {
-                    if slots.insert(id, ty).is_some_and(|prev| prev != ty) {
-                        return Err("conflicting types for unresolved proof variable");
-                    }
+            for (id, ty) in term.iter_vars() {
+                if slots.insert(id, ty).is_some_and(|prev| prev != ty) {
+                    return Err("conflicting types for unresolved proof variable");
                 }
             }
         }
@@ -510,4 +508,23 @@ fn bindings_resolve_destinations_in_their_own_scope() {
     );
     assert!(m.validate_in(&source, &source, &k).is_err());
     assert!(m.validate_in(&out, &out, &k).is_err());
+}
+
+impl VariableMap {
+    pub fn build_output_context(&self) -> Result<super::local_context::LocalContext, &'static str> {
+        super::local_context::LocalContext::from_variables(
+            self.iter().flat_map(|(_, t)| t.iter_vars()),
+        )
+    }
+}
+#[test]
+fn sparse_output_ids_require_an_explicit_scope() {
+    let mut map = VariableMap::new();
+    map.set(0, Term::atom(crate::term::BOOL, Atom::Variable(1)));
+    assert!(map.build_output_context().is_err());
+    map.set(1, Term::atom(crate::term::EMPTY, Atom::Variable(0)));
+    assert_eq!(
+        map.build_output_context().unwrap().var_types,
+        vec![crate::term::EMPTY, crate::term::BOOL]
+    );
 }
