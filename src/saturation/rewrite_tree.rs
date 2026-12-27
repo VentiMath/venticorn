@@ -1,3 +1,4 @@
+// Modified for Venticorn.
 // The RewriteTree stores a set of potential rewrites.
 // A given pattern can be rewritten to multiple different output terms.
 
@@ -238,4 +239,30 @@ fn fingerprint_and_rewrite_indexes_agree_on_scoped_functions() {
         .get_rewrites(&target, 0)
         .iter()
         .any(|r| r.pattern_id == 9 && r.forwards && r.term == expected));
+}
+
+#[test]
+fn backwards_rewriting_keeps_the_type_of_an_unmatched_argument() {
+    use crate::{
+        acorn_type::AcornType,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+        term::BOOL,
+    };
+    let fun = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let (k, _) = KernelContext::test_constants(&[AcornType::Bool, fun], true);
+    let local = LocalContext::new(vec![BOOL]);
+    let pattern = Literal::parse_with_context("c1(x0) = c0", &local, &k).unwrap();
+    let mut tree = RewriteTree::new();
+    tree.insert_literal(0, &pattern);
+    let target = Term::parse_with_context("c0", &local, &k).unwrap();
+    let rs = tree.get_rewrites(&target, 1);
+    assert_eq!(rs.len(), 1);
+    assert!(!rs[0].forwards);
+    assert_eq!(rs[0].term.var_type(1), Some(BOOL));
+    assert!(rs[0].term.get_term_type_with_context(&local, &k).is_err());
+    let extended = LocalContext::new(vec![BOOL, BOOL]);
+    assert_eq!(
+        rs[0].term.get_term_type_with_context(&extended, &k),
+        Ok(BOOL)
+    );
 }
