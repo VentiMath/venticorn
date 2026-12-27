@@ -520,3 +520,20 @@ impl ThinClause {
         Ok(c)
     }
 }
+
+#[test]
+fn extensionality_requires_distinct_functions_and_a_shared_argument() {
+    use crate::acorn_type::AcornType;
+    let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let (k, _) = super::kernel_context::KernelContext::test_constants(&[f.clone(), f], true);
+    let local = LocalContext::new(vec![crate::term::BOOL; 2]);
+    let reduce = |s| {
+        ThinClause::parse_with_context(s, &local, &k)
+            .unwrap()
+            .extensionality(&k)
+            .unwrap()
+    };
+    assert!(reduce("c0(x0) = c1(x0)").is_some());
+    assert!(reduce("c0(x0) = c0(x1)").is_none());
+    assert!(reduce("c0 = c1").is_none());
+}

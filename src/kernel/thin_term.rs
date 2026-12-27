@@ -877,3 +877,42 @@ fn nested_argument_heads_and_order_agree_with_typed_trees() {
     );
     assert_ne!(left.extended_kbo_cmp(&right), std::cmp::Ordering::Equal);
 }
+
+impl ThinTerm {
+    pub fn normalize_var_ids_with_types(
+        &mut self,
+        local: &LocalContext,
+    ) -> Result<LocalContext, &'static str> {
+        let mut ids = Vec::new();
+        let mut remap = vec![None; self.least_unused_variable()];
+        for atom in self.iter_atoms() {
+            if let Atom::Variable(id) = atom {
+                let slot = &mut remap[usize::from(*id)];
+                if slot.is_none() {
+                    *slot = Some(AtomId::try_from(ids.len()).map_err(|_| "variable overflow")?);
+                    ids.push(*id);
+                }
+            }
+        }
+        let out = local.project(&ids)?;
+        let slots: Vec<_> = remap.into_iter().map(Option::unwrap_or_default).collect();
+        *self = self.remap_variables(&slots)?;
+        Ok(out)
+    }
+}
+#[test]
+fn applied_variable_projection_matches_typed_order() {
+    use crate::acorn_type::AcornType;
+    let mut k = super::kernel_context::KernelContext::new();
+    let f = k.add_type(&AcornType::new_functional(
+        vec![AcornType::Bool],
+        AcornType::Bool,
+    ));
+    let scope = LocalContext::new(vec![BOOL, BOOL, f]);
+    let mut t = ThinTerm::parse_with_context("x2(x0)", &scope, &k).unwrap();
+    let mut typed = t.materialize(&scope, &k).unwrap();
+    let out = t.normalize_var_ids_with_types(&scope).unwrap();
+    assert_eq!(out, typed.normalize_var_ids_with_types(&scope).unwrap());
+    assert_eq!(t.materialize(&out, &k).unwrap(), typed);
+    assert_eq!(out.var_types, vec![f, BOOL]);
+}
