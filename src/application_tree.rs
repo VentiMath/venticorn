@@ -13,12 +13,15 @@ enum Edge {
     Clause(usize),
     Literal(bool, TypeId, TypeId),
     Application(TypeId, TypeId, usize),
-    Symbol(Atom),
-    Slot(AtomId),
+    Symbol(Atom, TypeId),
+    Slot(AtomId, TypeId),
 }
 #[derive(Clone, Default)]
 struct Node {
     children: FxHashMap<Edge, usize>,
+    // Only variable-headed patterns can accept a longer application.
+    // Keep these few alternatives in insertion order, off the common path.
+    applied: Option<Box<Vec<(TypeId, TypeId, usize, usize)>>>,
     value: Option<usize>,
 }
 #[derive(Clone)]
@@ -29,7 +32,7 @@ pub struct ApplicationTree<T> {
 #[derive(Clone, Copy)]
 pub(crate) enum Task<'a> {
     Term(&'a Term),
-    Head(&'a Term),
+    Prefix(&'a Term, usize, TypeId),
 }
 impl<T> Default for ApplicationTree<T> {
     fn default() -> Self {
@@ -65,10 +68,15 @@ impl<T> ApplicationTree<T> {
             slots: &mut FxHashMap<AtomId, AtomId>,
         ) -> usize {
             if !t.is_atomic() {
-                id = tree.edge(
-                    id,
-                    Edge::Application(t.get_term_type(), t.get_head_type(), t.num_args()),
-                );
+                let (result, head, arity) = (t.get_term_type(), t.get_head_type(), t.num_args());
+                let next = tree.edge(id, Edge::Application(result, head, arity));
+                if matches!(t.head(), Atom::Variable(_)) {
+                    let entries = tree.nodes[id].applied.get_or_insert_with(Default::default);
+                    if !entries.iter().any(|e| e.3 == next) {
+                        entries.push((result, head, arity, next));
+                    }
+                }
+                id = next;
             }
             let edge = match t.head() {
                 Atom::Variable(v) => {
@@ -77,9 +85,10 @@ impl<T> ApplicationTree<T> {
                         *slots
                             .entry(v)
                             .or_insert_with(|| AtomId::try_from(next).expect("variable limit")),
+                        t.get_head_type(),
                     )
                 }
-                a => Edge::Symbol(a),
+                a => Edge::Symbol(a, t.get_head_type()),
             };
             id = tree.edge(id, edge);
             for arg in t.iter_args() {
@@ -140,13 +149,13 @@ impl<T> ApplicationTree<T> {
         }
         let task = tasks.pop().unwrap();
         let len = tasks.len();
-        let term = match task {
-            Task::Term(t) | Task::Head(t) => t,
+        let (term, ty) = match task {
+            Task::Term(t) => (t, t.get_term_type()),
+            Task::Prefix(t, _, ty) => (t, ty),
         };
-        // A head represents the atomic function before application.
         for i in 0..=slots.len() {
             let Ok(v) = AtomId::try_from(i) else { break };
-            let Some(&next) = node.children.get(&Edge::Slot(v)) else {
+            let Some(&next) = node.children.get(&Edge::Slot(v, ty)) else {
                 continue;
             };
             let fresh = i == slots.len();
@@ -168,31 +177,53 @@ impl<T> ApplicationTree<T> {
             Task::Term(t) if !t.is_atomic() => {
                 Edge::Application(t.get_term_type(), t.get_head_type(), t.num_args())
             }
-            _ => Edge::Symbol(term.head()),
+            // A nonempty prefix is eligible only for a slot binding.
+            Task::Prefix(_, n, _) if n > 0 => {
+                tasks.push(task);
+                return None;
+            }
+            _ => Edge::Symbol(term.head(), ty),
         };
-        let found = node.children.get(&edge).and_then(|&next| {
+        let mut found = node.children.get(&edge).and_then(|&next| {
             if matches!(edge, Edge::Application(..)) {
                 tasks.extend(term.args().iter().rev().map(Task::Term));
-                tasks.push(Task::Head(term));
+                tasks.push(Task::Prefix(term, 0, term.get_head_type()));
             }
             self.walk(next, tasks, slots, remaining - 1, select)
         });
         tasks.truncate(len);
+        if found.is_none() && matches!(edge, Edge::Application(..)) {
+            if let Some(entries) = &node.applied {
+                for &(result, head, arity, next) in entries.iter() {
+                    if result != ty || arity >= term.num_args() {
+                        continue;
+                    }
+                    // The result and every trailing argument must match.
+                    // Together they determine the type of the prefix.
+                    let split = term.num_args() - arity;
+                    tasks.extend(term.args()[split..].iter().rev().map(Task::Term));
+                    tasks.push(Task::Prefix(term, split, head));
+                    found = self.walk(next, tasks, slots, remaining - 1, select);
+                    tasks.truncate(len);
+                    if found.is_some() {
+                        break;
+                    }
+                }
+            }
+        }
         tasks.push(task);
         found
     }
 }
-impl Task<'_> {
-    fn same(self, other: Self) -> bool {
-        match (self, other) {
-            (Self::Term(a), Self::Term(b)) => a == b,
-            (Self::Head(a), Self::Head(b)) => {
-                a.head() == b.head() && a.get_head_type() == b.get_head_type()
-            }
-            (Self::Head(a), Self::Term(b)) | (Self::Term(b), Self::Head(a)) => {
-                b.is_atomic() && a.head() == b.head() && a.get_head_type() == b.get_term_type()
-            }
+impl<'a> Task<'a> {
+    fn parts(self) -> (Atom, TypeId, TypeId, &'a [Term]) {
+        match self {
+            Self::Term(t) => (t.head(), t.get_head_type(), t.get_term_type(), t.args()),
+            Self::Prefix(t, n, result) => (t.head(), t.get_head_type(), result, &t.args()[..n]),
         }
+    }
+    fn same(self, other: Self) -> bool {
+        self.parts() == other.parts()
     }
 }
 #[test]
@@ -329,7 +360,9 @@ impl Task<'_> {
     pub(crate) fn instantiate(self) -> Term {
         match self {
             Self::Term(t) => t.clone(),
-            Self::Head(t) => Term::atom(t.get_head_type(), t.head()),
+            Self::Prefix(t, n, ty) => {
+                Term::new(ty, t.get_head_type(), t.head(), t.args()[..n].to_vec())
+            }
         }
     }
 }
@@ -352,4 +385,50 @@ fn overlapping_rules_share_a_leaf_but_restore_their_bindings() {
         assert_eq!(rules, &[0, 1]);
         true
     });
+}
+
+#[test]
+fn a_shared_function_slot_can_capture_a_typed_application_prefix() {
+    use crate::{
+        acorn_type::AcornType,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+        term::BOOL,
+    };
+    let unary = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let binary = AcornType::new_functional(vec![AcornType::Bool, AcornType::Bool], AcornType::Bool);
+    let (mut kernel, _) = KernelContext::test_constants(
+        &[binary, unary.clone(), AcornType::Bool, AcornType::Bool],
+        true,
+    );
+    let local = LocalContext::new(vec![kernel.add_type(&unary)]);
+    let parse = |s| Term::parse_with_context(s, &local, &kernel).unwrap();
+    let mut tree = ApplicationTree::new();
+    tree.insert_pair(&parse("x0(c2)"), &parse("x0"), 7);
+    for f in ["c1", "c0(c2)", "c0(c1(c2))"] {
+        let applied = match f {
+            "c1" => "c1(c2)",
+            "c0(c2)" => "c0(c2, c2)",
+            _ => "c0(c1(c2), c2)",
+        };
+        assert_eq!(tree.find_pair(&parse(applied), &parse(f)), Some(&7));
+    }
+    assert_eq!(tree.find_pair(&parse("c0(c2, c2)"), &parse("c0(c3)")), None);
+    assert_eq!(tree.find_pair(&parse("c0(c2, c3)"), &parse("c0(c2)")), None);
+    let mut wrong = parse("c0(c2, c2)").args().to_vec();
+    wrong[1] = Term::atom(crate::term::EMPTY, wrong[1].head());
+    let bad = Term::new(BOOL, parse("c0").get_head_type(), parse("c0").head(), wrong);
+    assert_eq!(tree.find_pair(&bad, &parse("c0(c2)")), None);
+}
+#[test]
+fn partial_matches_do_not_duplicate_exact_rules_or_capture_constants() {
+    let mut tree = ApplicationTree::new();
+    for (id, s) in ["x0(c2)", "c1(c2)", "x0(c3,c2)"].iter().enumerate() {
+        tree.insert_or_append(&Term::parse(s), id);
+    }
+    let mut seen = vec![];
+    tree.select_matches(&Term::parse("c1(c3,c2)"), |rules, slots| {
+        seen.push((rules[0], slots[0].instantiate()));
+        false
+    });
+    assert_eq!(seen, [(2, Term::parse("c1")), (0, Term::parse("c1(c3)"))]);
 }

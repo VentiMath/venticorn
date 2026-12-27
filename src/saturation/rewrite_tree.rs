@@ -362,3 +362,13 @@ impl RewriteTree {
         result
     }
 }
+
+#[cfg(feature = "application-tree")]
+#[test]
+fn a_captured_function_prefix_precedes_the_output_arguments() {
+    let mut tree = RewriteTree::new();
+    tree.insert_terms(7, &Term::parse("x0(c2)"), &Term::parse("x0(c3)"), true);
+    let rewrites = tree.get_rewrites(&Term::parse("c1(c4(c5),c2)"), 0);
+    assert_eq!(rewrites.len(), 1);
+    assert_eq!(rewrites[0].term, Term::parse("c1(c4(c5),c3)"));
+}
