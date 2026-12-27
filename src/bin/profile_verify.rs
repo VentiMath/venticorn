@@ -1,5 +1,5 @@
 // Modified for Venticorn.
-// Build with cargo build --profile fastdev --bin profile_verifier.
+// Build with cargo build --profile fastdev --bin profile_verify.
 // Pass a module name or a file to measure one verification run.
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

@@ -175,7 +175,7 @@ Prefer explicit imports such as `from algebra.groups import Group` in new proofs
 
 Use `venticorn select hello 2` to inspect the goal on line 2 of a module or `venticorn select path/to/hello.ac 2` for a file. Selection rechecks saved proof steps without starting search or writing cache files. A successful selection can still report that no checked proof is available. Use `reverify` to require a proof.
 
-Use dotted module names for subdirectories, such as `algebra.groups`, or a relative or absolute `.ac` file path. The `--module hello` form remains supported. A file outside the library can import from the selected library. `verify` exits unsuccessfully when loading or verification fails. `search` prints its outcome and is intended for interactive investigation. Release builds are recommended for larger libraries. The `fastdev` profile uses release optimization while keeping debug symbols for local debugging and profiling; ordinary release builds omit those symbols. For example, run `cargo build --locked --profile fastdev --bin profile_saturation`.
+Use dotted module names for subdirectories, such as `algebra.groups`, or a relative or absolute `.ac` file path. The `--module hello` form remains supported. A file outside the library can import from the selected library. `verify` exits unsuccessfully when loading or verification fails. `search` prints its outcome and is intended for interactive investigation. Release builds are recommended for larger libraries. The `fastdev` profile uses release optimization while keeping debug symbols for local debugging and profiling; ordinary release builds omit those symbols. For example, run `cargo build --locked --profile fastdev --bin profile_reprove`.
 
 Run `venticorn --doc-root DIR` to generate Markdown reference pages for the selected library. Create the directory and its `_category_.json` file first. Generation loads and type-checks the source without running proof search. Repeat the command to replace unchanged generated pages and remove obsolete ones. An edited or handwritten file at a requested path stops the update.
 
@@ -218,7 +218,7 @@ See [the Python tooling instructions](python/README.md). Training requires separ
 
 ## Profiling verification
 
-Build the verifier with `cargo build --locked --profile fastdev --bin profile_verifier`. Run `target/fastdev/profile_verifier --certs hello` to populate the certificate store. Repeat with `--reverify hello` to measure read-only checking, or `--no-cache hello` to measure fresh proof search. With no flags the profiler uses the same certificate settings as the verifier. Omit the module to profile the full library.
+Build the verifier with `cargo build --locked --profile fastdev --bin profile_verify`. Run `target/fastdev/profile_verify --certs hello` to populate the certificate store. Repeat with `--reverify hello` to measure read-only checking, or `--no-cache hello` to measure fresh proof search. With no flags the profiler uses the same certificate settings as the verifier. Omit the module to profile the full library. For a dedicated fresh search run, use `target/fastdev/profile_reprove hello`. Without a target it selects `real.double_sum`, which requires a library containing that module.
 
 ## Current development layout
 
