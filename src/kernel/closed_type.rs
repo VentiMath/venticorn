@@ -23,7 +23,11 @@ pub struct ClosedType(u16);
 
 impl ClosedType {
     pub const MAX: Self = Self(u16::MAX);
-    pub const fn new(id: u16) -> Self {
+    /// Construct a wire value. Validate it in the receiving kernel before use.
+    pub const fn from_wire(id: u16) -> Self {
+        Self(id)
+    }
+    pub(crate) const fn new(id: u16) -> Self {
         Self(id)
     }
     pub const fn as_u16(self) -> u16 {

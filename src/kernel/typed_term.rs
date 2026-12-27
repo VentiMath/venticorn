@@ -5,7 +5,6 @@ use std::fmt;
 use crate::atom::{Atom, AtomId};
 
 pub use super::closed_type::{ClosedType, BOOL, EMPTY};
-pub type TypeId = ClosedType;
 
 #[test]
 fn closed_type_wire_format_and_bounds() {
