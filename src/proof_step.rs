@@ -90,7 +90,7 @@ pub struct RewriteInfo {
     pub pattern_id: usize,
     pub target_id: usize,
     pub target_left: bool,
-    pub path: Box<[usize]>,
+    pub path: Box<[crate::term::PathStep]>,
     // Rebuild the literal even if it disappeared during simplification.
     // The rest of the ground target is already available via target_id.
     pub replacement: Box<Term>,
@@ -584,7 +584,7 @@ impl ProofStep {
         target_id: usize,
         target_step: &ProofStep,
         target_left: bool,
-        path: &[usize],
+        path: &[crate::term::PathStep],
         new_subterm: &Term,
     ) -> ProofStep {
         // Older callers do not supply the orientation. Search already knows it.
@@ -594,7 +594,14 @@ impl ProofStep {
         } else {
             &target.right
         };
-        let source = side.get_term_at_path(path).expect("rewrite position");
+        let view = side.application().at_path(path).expect("rewrite position");
+        let owned;
+        let source = if let Some(t) = view.whole() {
+            t
+        } else {
+            owned = view.to_term_with_result(new_subterm.get_term_type());
+            &owned
+        };
         let pattern = &pattern_step.clause.literals[0];
         let mut bindings = crate::variable_map::VariableMap::new();
         let forwards = bindings.match_terms(&pattern.left, source)
@@ -617,7 +624,7 @@ impl ProofStep {
         target_id: usize,
         target_step: &ProofStep,
         target_left: bool,
-        path: &[usize],
+        path: &[crate::term::PathStep],
         forwards: bool,
         new_subterm: &Term,
     ) -> ProofStep {
@@ -669,7 +676,7 @@ impl ProofStep {
         target_id: usize,
         target_step: &ProofStep,
         target_left: bool,
-        path: &[usize],
+        path: &[crate::term::PathStep],
         new_subterm: &Term,
     ) -> ProofStep {
         Self::rewrite(

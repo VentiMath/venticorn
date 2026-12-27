@@ -523,31 +523,69 @@ impl Term {
         }
     }
 
-    /// Visit children before their parent. A path is borrowed until the next visit.
-    pub(crate) fn visit_rewritable<'a>(&'a self, mut visit: impl FnMut(&[usize], &'a Term)) {
-        fn walk<'a>(
-            t: &'a Term,
-            prefix: &mut Vec<usize>,
-            visit: &mut impl FnMut(&[usize], &'a Term),
+    /// Replace a function prefix or a complete argument, keeping the
+    /// original trailing arguments in order. The caller checks the type.
+    pub fn replace_application(&self, path: &[PathStep], replacement: Term) -> Option<Self> {
+        let skip = path
+            .iter()
+            .take_while(|&&step| step == PathStep::Function)
+            .count();
+        let split = self.args.len().checked_sub(skip)?;
+        if skip == path.len() {
+            return Some(if skip == 0 {
+                replacement
+            } else {
+                replacement.apply_args(self.args[split..].iter().cloned(), self.term_type)
+            });
+        }
+        let index = split.checked_sub(1)?;
+        let mut args = Vec::with_capacity(self.args.len());
+        args.extend_from_slice(&self.args[..index]);
+        args.push(self.args[index].replace_application(&path[skip + 1..], replacement)?);
+        args.extend_from_slice(&self.args[split..]);
+        Some(Self::new(self.term_type, self.head_type, self.head, args))
+    }
+
+    /// Visit the function, argument and application in postorder. Keep
+    /// whole terms borrowed and recover partial result types from arrows.
+    pub(crate) fn visit_rewritable(
+        &self,
+        arrows: &[Option<(ClosedType, ClosedType)>],
+        mut visit: impl FnMut(&[PathStep], &Term),
+    ) {
+        fn walk(
+            t: &Term,
+            arrows: &[Option<(ClosedType, ClosedType)>],
+            path: &mut Vec<PathStep>,
+            visit: &mut impl FnMut(&[PathStep], &Term),
         ) {
             if t.is_true() {
                 return;
             }
-            assert!(!t.is_variable(), "expected no variables");
-            for (i, arg) in t.iter_args().enumerate() {
-                prefix.push(i);
-                walk(arg, prefix, visit);
-                prefix.pop();
+            debug_assert!(!t.is_variable());
+            let base = path.len();
+            path.resize(base + t.args.len(), PathStep::Function);
+            let mut ty = Some(t.head_type);
+            for (i, arg) in t.args.iter().enumerate() {
+                if let Some(head) = ty {
+                    let arrow = arrows.get(usize::from(head)).copied().flatten();
+                    ty = arrow
+                        .filter(|(input, _)| *input == arg.term_type)
+                        .map(|(_, out)| out);
+                    if ty.is_some() {
+                        visit(
+                            path,
+                            &Term::new(head, t.head_type, t.head, t.args[..i].to_vec()),
+                        );
+                    }
+                }
+                *path.last_mut().unwrap() = PathStep::Argument;
+                walk(arg, arrows, path, visit);
+                path.pop();
             }
-            visit(prefix, t);
+            visit(path, t);
         }
-        walk(self, &mut vec![], &mut visit)
-    }
-
-    pub fn rewritable_subterms(&self) -> Vec<(Vec<usize>, &Term)> {
-        let mut answer = vec![];
-        self.visit_rewritable(|path, t| answer.push((path.to_vec(), t)));
-        answer
+        walk(self, arrows, &mut vec![], &mut visit)
     }
 
     // Replaces x_i with x_{var_map[i]}.
@@ -799,14 +837,16 @@ fn a_deep_rewrite_preserves_both_sibling_ranges() {
 #[test]
 fn borrowed_rewrite_positions_keep_postorder_and_omit_true() {
     let term = Term::parse("c0(c1(c2), true)");
-    let paths = term.rewritable_subterms();
-    assert_eq!(
-        paths.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(),
-        [vec![0, 0], vec![0], vec![]]
-    );
-    for (path, t) in paths {
-        assert!(std::ptr::eq(term.get_term_at_path(&path).unwrap(), t));
-    }
+    use PathStep::{Argument as A, Function as F};
+    let mut paths = vec![];
+    term.visit_rewritable(&[], |p, t| {
+        assert!(std::ptr::eq(
+            term.application().at_path(p).unwrap().whole().unwrap(),
+            t
+        ));
+        paths.push(p.to_vec());
+    });
+    assert_eq!(paths, [vec![F, A, A], vec![F, A], vec![]]);
 }
 
 /// A borrowed part of a left-associated application. A function prefix
@@ -881,6 +921,9 @@ pub enum PathStep {
 }
 
 impl<'a> ApplicationRef<'a> {
+    pub(crate) fn to_term_with_result(self, result: ClosedType) -> Term {
+        Term::new(result, self.term.head_type, self.head(), self.args.to_vec())
+    }
     pub(crate) fn step(self, step: PathStep) -> Option<Self> {
         let (function, argument) = self.split()?;
         Some(match step {
@@ -942,4 +985,51 @@ fn binary_paths_recover_typed_prefixes_without_copying_arguments() {
     assert!(std::ptr::eq(at(&[F, A]).unwrap().as_ref(), &t.args[0]));
     assert!(std::ptr::eq(at(&[A]).unwrap().as_ref(), &t.args[1]));
     assert!(at(&[A, F]).is_none());
+}
+
+#[test]
+fn rewriting_a_function_keeps_the_trailing_arguments() {
+    use PathStep::{Argument as A, Function as F};
+    let t = Term::parse("c0(c1,c2(c3),c4)");
+    let replace = |p: &[PathStep]| t.replace_application(p, Term::parse("c5(c6)"));
+    assert_eq!(replace(&[F]), Some(Term::parse("c5(c6,c4)")));
+    assert_eq!(
+        replace(&[F, A, F]),
+        Some(Term::parse("c0(c1,c5(c6,c3),c4)"))
+    );
+    assert_eq!(replace(&[A, F]), None);
+    assert_eq!(replace(&[F, F, F, F]), None);
+}
+#[test]
+fn registered_arrows_enable_all_curried_rewrite_positions() {
+    let mut types = crate::type_store::TypeStore::new();
+    use crate::acorn_type::AcornType;
+    let ty = types.add_type(&AcornType::functional(
+        vec![AcornType::Bool, AcornType::Bool],
+        AcornType::Bool,
+    ));
+    let t = Term::new(
+        BOOL,
+        ty,
+        Atom::new("c1"),
+        vec![
+            Term::atom(BOOL, Atom::new("c2")),
+            Term::atom(BOOL, Atom::new("c3")),
+        ],
+    );
+    let mut terms = vec![];
+    t.visit_rewritable(&types.arrows(), |p, v| {
+        assert_eq!(
+            t.application()
+                .at_path(p)
+                .unwrap()
+                .materialize(&types)
+                .unwrap()
+                .as_ref(),
+            v
+        );
+        assert_eq!(t.replace_application(p, v.clone()).unwrap(), t);
+        terms.push(v.to_string());
+    });
+    assert_eq!(terms, ["c1", "c2", "c1(c2)", "c3", "c1(c2, c3)"]);
 }

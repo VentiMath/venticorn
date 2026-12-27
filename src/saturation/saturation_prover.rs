@@ -663,6 +663,12 @@ impl Processor {
     // Keep the prepared goal and the steps that establish its counterfactual together.
     fn install_normalized_goal(&mut self, goal: NormalizedGoal, steps: Vec<ProofStep>) {
         self.search.add_steps(steps);
+        self.search.active_set.arrows = self
+            .normalizer
+            .kernel_context()
+            .type_store()
+            .arrows()
+            .into();
         self.search.setup = Ok(Some(goal));
     }
 
