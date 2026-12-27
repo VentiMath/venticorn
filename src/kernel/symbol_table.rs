@@ -604,3 +604,9 @@ mod alias_tests {
         assert_eq!(map.name_for_local_id(0), &other.name);
     }
 }
+
+impl SymbolTable {
+    pub fn type_store(&self) -> &TypeStore {
+        &self.types
+    }
+}

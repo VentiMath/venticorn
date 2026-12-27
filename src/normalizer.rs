@@ -8,6 +8,7 @@ use crate::display::DisplayClause;
 #[cfg(test)]
 use crate::environment::Environment;
 use crate::fact::Fact;
+use crate::kernel::kernel_context::KernelContext;
 use crate::literal::Literal;
 #[cfg(test)]
 use crate::module::ModuleId;
@@ -19,7 +20,7 @@ use crate::proof_scope::ProofScope;
 use crate::proof_step::{ProofStep, Truthiness};
 use crate::proposition::MonomorphicProposition;
 use crate::source::SourceType;
-use crate::symbol_table::{check_normalized_type, SymbolTable};
+use crate::symbol_table::check_normalized_type;
 use crate::term::{Term, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -215,10 +216,13 @@ pub struct Normalizer {
     // clause-local variable numbers used to apply it.
     lifted_lambdas: Vec<(AcornValue, Term)>,
 
-    map: SymbolTable,
+    map: KernelContext,
 }
 
 impl Normalizer {
+    pub fn kernel_context(&self) -> &KernelContext {
+        &self.map
+    }
     pub fn new() -> Normalizer {
         Self::with_scope(ProofScope::default())
     }
@@ -229,7 +233,7 @@ impl Normalizer {
             witnesses: WitnessIndex::default(),
             closed_lambdas: Vec::new(),
             lifted_lambdas: Vec::new(),
-            map: SymbolTable::new(),
+            map: KernelContext::new(),
         }
     }
 

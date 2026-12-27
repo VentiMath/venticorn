@@ -32,3 +32,5 @@ pub mod thin_clause;
 pub mod thin_term;
 
 pub mod trace;
+
+pub mod kernel_context;
