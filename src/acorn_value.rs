@@ -316,7 +316,7 @@ impl Subvalue<'_> {
     }
 }
 
-fn fmt_values(v: &Vec<AcornValue>, f: &mut fmt::Formatter, stack_size: usize) -> fmt::Result {
+fn fmt_values(v: &[AcornValue], f: &mut fmt::Formatter, stack_size: usize) -> fmt::Result {
     for (i, item) in v.iter().enumerate() {
         if i > 0 {
             write!(f, ", ")?;
@@ -329,7 +329,7 @@ fn fmt_values(v: &Vec<AcornValue>, f: &mut fmt::Formatter, stack_size: usize) ->
 fn fmt_binder(
     f: &mut fmt::Formatter,
     name: &str,
-    decs: &Vec<AcornType>,
+    decs: &[AcornType],
     body: &AcornValue,
     stack_size: usize,
 ) -> fmt::Result {
@@ -669,10 +669,7 @@ impl AcornValue {
 
     /// Whether this value is a lambda expression.
     pub fn is_lambda(&self) -> bool {
-        match self {
-            AcornValue::Lambda(_, _) => true,
-            _ => false,
-        }
+        matches!(self, AcornValue::Lambda(_, _))
     }
 
     /// Whether this value can be converted to a term, rather than requiring a literal or clause.

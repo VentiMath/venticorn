@@ -316,10 +316,7 @@ impl Term {
 
     // A higher order term is one that has a variable as its head.
     pub fn is_higher_order(&self) -> bool {
-        match self.head {
-            Atom::Variable(_) => true,
-            _ => false,
-        }
+        matches!(self.head, Atom::Variable(_))
     }
 
     /// Traverse in first-occurrence order using one reusable argument stack.
@@ -633,7 +630,7 @@ impl Term {
     }
 
     // Replaces x_i with x_{var_map[i]}.
-    pub fn remap_variables(&self, var_map: &Vec<AtomId>) -> Term {
+    pub fn remap_variables(&self, var_map: &[AtomId]) -> Term {
         Term {
             head_type: self.head_type,
             term_type: self.term_type,
