@@ -6,11 +6,14 @@ use serde::{Deserialize, Serialize};
 /// The span includes the marker, the head and every descendant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub enum ThinTermComponent {
-    Composite { span: u16 },
+    #[serde(alias = "Composite")]
+    Application {
+        span: u16,
+    },
     Atom(Atom),
 }
 
-use ThinTermComponent::{Atom as Leaf, Composite};
+use ThinTermComponent::{Application, Atom as Leaf};
 
 /// A head followed by its arguments. Only nested applications carry markers.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -42,7 +45,7 @@ impl ThinTerm {
             while ends.last() == Some(&i) {
                 ends.pop();
             }
-            if let Composite { span } = component {
+            if let Application { span } = component {
                 let limit = ends.last().copied().unwrap_or(components.len());
                 if *span < 3
                     || usize::from(*span) > limit - i
@@ -75,7 +78,7 @@ impl ThinTerm {
 #[test]
 fn validate_nested_spans_on_input() {
     let a = Leaf(Atom::True);
-    let mark = |span| Composite { span };
+    let mark = |span| Application { span };
     for input in [
         vec![],
         vec![mark(3), a, a],
@@ -194,17 +197,17 @@ impl ThinTerm {
         let mut open = Vec::<(usize, usize)>::new();
         for (i, &component) in self.components.iter().enumerate() {
             match component {
-                Composite { span } => {
+                Application { span } => {
                     open.push((i + usize::from(span), out.len()));
                     out.push(component);
                 }
                 Leaf(Atom::Variable(v)) => {
                     if let Some(value) = lookup(v) {
-                        let head = i == 0 || matches!(self.components[i - 1], Composite { .. });
+                        let head = i == 0 || matches!(self.components[i - 1], Application { .. });
                         if !head && !value.is_atomic() {
                             let span = u16::try_from(value.components.len() + 1)
                                 .map_err(|_| "application span overflow")?;
-                            out.push(Composite { span });
+                            out.push(Application { span });
                         }
                         out.extend_from_slice(value.components());
                     } else {
@@ -217,7 +220,7 @@ impl ThinTerm {
                 let (_, start) = open.pop().unwrap();
                 let span =
                     u16::try_from(out.len() - start).map_err(|_| "application span overflow")?;
-                out[start] = Composite { span };
+                out[start] = Application { span };
             }
         }
         Self::new(out)
@@ -306,7 +309,7 @@ impl ThinTerm {
                 ty
             } else {
                 match self.components[i] {
-                    Composite { span } => {
+                    Application { span } => {
                         let Leaf(a) = self.components[i + 1] else {
                             unreachable!("checked head")
                         };
@@ -352,7 +355,7 @@ mod tests {
         let x = Leaf(Atom::Variable(0));
         let f = Leaf(Atom::Variable(1));
         let a = Leaf(Atom::True);
-        let span = |span| Composite { span };
+        let span = |span| Application { span };
         let term = ThinTerm::new(vec![x, span(3), x, x, a]).unwrap();
         let value = ThinTerm::new(vec![f, a]).unwrap();
         let result = term.replace_variable(0, &value).unwrap();
@@ -382,7 +385,7 @@ mod tests {
         let a = Leaf(Atom::True);
         let v = Leaf(Atom::Variable(0));
         let ctx = LocalContext::new(vec![ty]);
-        let nested = ThinTerm::new(vec![f, Composite { span: 3 }, v, a]).unwrap();
+        let nested = ThinTerm::new(vec![f, Application { span: 3 }, v, a]).unwrap();
         assert_eq!(nested.get_term_type(&ctx, &table), Ok(BOOL));
         assert!(nested
             .get_term_type(&LocalContext::empty(), &table)
@@ -430,7 +433,7 @@ impl ThinTerm {
             }
             let end = if i == 0 {
                 self.components.len()
-            } else if let Composite { span } = self.components[i - 1] {
+            } else if let Application { span } = self.components[i - 1] {
                 i - 1 + usize::from(span)
             } else {
                 i + 1
@@ -440,7 +443,7 @@ impl ThinTerm {
             while next < end {
                 arity += 1;
                 next += match self.components[next] {
-                    Composite { span } => usize::from(span),
+                    Application { span } => usize::from(span),
                     _ => 1,
                 };
             }
@@ -525,7 +528,7 @@ impl<'a> Iterator for ThinTermRefArgsIterator<'a> {
     type Item = ThinTermRef<'a>;
     fn next(&mut self) -> Option<Self::Item> {
         let (skip, len) = match self.0.first()? {
-            Composite { span } => (1, usize::from(*span)),
+            Application { span } => (1, usize::from(*span)),
             Leaf(_) => (0, 1),
         };
         let (child, rest) = self.0.split_at(len);
@@ -539,7 +542,7 @@ impl<'a> Iterator for ThinTermRefArgsIterator<'a> {
 fn arguments_share_the_original_buffer() {
     let t = ThinTerm::new(vec![
         Leaf(Atom::new("g0")),
-        Composite { span: 3 },
+        Application { span: 3 },
         Leaf(Atom::new("c1")),
         Leaf(Atom::True),
     ])
@@ -563,14 +566,14 @@ impl std::fmt::Display for ThinTermRef<'_> {
         for (i, c) in self.components.iter().enumerate() {
             let end = if i == 0 {
                 self.components.len()
-            } else if let Composite { span } = self.components[i - 1] {
+            } else if let Application { span } = self.components[i - 1] {
                 i - 1 + usize::from(span)
             } else {
                 i + 1
             };
             if i > 0
-                && !matches!(self.components[i - 1], Composite { .. })
-                && (i >= 2 && !matches!(self.components[i - 2], Composite { .. }))
+                && !matches!(self.components[i - 1], Application { .. })
+                && (i >= 2 && !matches!(self.components[i - 2], Application { .. }))
             {
                 f.write_str(", ")?;
             }
@@ -598,7 +601,7 @@ impl std::fmt::Display for ThinTerm {
 fn display_uses_sibling_boundaries() {
     let t = ThinTerm::new(vec![
         Leaf(Atom::new("g0")),
-        Composite { span: 4 },
+        Application { span: 4 },
         Leaf(Atom::new("c1")),
         Leaf(Atom::True),
         Leaf(Atom::new("x0")),
@@ -620,7 +623,7 @@ impl ThinTerm {
             rest = rest[n..].trim_start();
             if let Some(tail) = rest.strip_prefix('(') {
                 if !out.is_empty() {
-                    out.push(Composite { span: 0 });
+                    out.push(Application { span: 0 });
                 }
                 frames.push(out.len());
                 out.push(Leaf(atom));
@@ -633,7 +636,7 @@ impl ThinTerm {
                 if start > 0 {
                     let span = u16::try_from(out.len() - start + 1)
                         .map_err(|_| "application span overflow")?;
-                    out[start - 1] = Composite { span };
+                    out[start - 1] = Application { span };
                 }
                 rest = tail.trim_start();
             }
@@ -696,11 +699,11 @@ impl ThinTerm {
             for arg in t.iter_args() {
                 let start = out.len();
                 if !arg.is_atomic() {
-                    out.push(Composite { span: 0 });
+                    out.push(Application { span: 0 });
                 }
                 append(out, arg, depth + 1)?;
                 if !arg.is_atomic() {
-                    out[start] = Composite {
+                    out[start] = Application {
                         span: u16::try_from(out.len() - start)
                             .map_err(|_| "application too large")?,
                     };
@@ -732,7 +735,7 @@ impl ThinTerm {
             || self
                 .components
                 .windows(2)
-                .any(|p| matches!(p, [Composite { .. }, Leaf(Atom::Variable(_))]))
+                .any(|p| matches!(p, [Application { .. }, Leaf(Atom::Variable(_))]))
     }
     pub fn collect_vars(
         &self,
@@ -799,7 +802,7 @@ impl ThinTerm {
             if !arg.is_atomic() {
                 let span = u16::try_from(arg.components.len() + 1)
                     .map_err(|_| "application span overflow")?;
-                t.components.push(Composite { span });
+                t.components.push(Application { span });
             }
             t.components.extend(arg.components);
         }
@@ -822,7 +825,7 @@ impl ThinTerm {
                 }
                 start += match self.components[start] {
                     Leaf(_) => 1,
-                    Composite { span } => usize::from(span),
+                    Application { span } => usize::from(span),
                 };
             }
             if start >= end {
@@ -831,10 +834,10 @@ impl ThinTerm {
             end = start
                 + match self.components[start] {
                     Leaf(_) => 1,
-                    Composite { span } => usize::from(span),
+                    Application { span } => usize::from(span),
                 };
             if depth + 1 < path.len() {
-                if !matches!(self.components[start], Composite { .. }) {
+                if !matches!(self.components[start], Application { .. }) {
                     return Err("invalid argument path");
                 }
                 ancestors.push(start);
@@ -845,15 +848,15 @@ impl ThinTerm {
         let mut out = Vec::with_capacity(self.components.len() - (end - start) + len);
         out.extend_from_slice(&self.components[..start]);
         for i in ancestors {
-            let Composite { span } = out[i] else {
+            let Application { span } = out[i] else {
                 unreachable!()
             };
             let span = u16::try_from(usize::from(span) - (end - start) + len)
                 .map_err(|_| "application span overflow")?;
-            out[i] = Composite { span };
+            out[i] = Application { span };
         }
         if len > 1 {
-            out.push(Composite {
+            out.push(Application {
                 span: u16::try_from(len).map_err(|_| "application span overflow")?,
             });
         }
@@ -1002,4 +1005,15 @@ fn shrinking_a_deep_argument_preserves_all_outer_spans() {
             ThinTerm::new(vec![Leaf(Atom::True); 65534]).unwrap()
         )
         .is_err());
+}
+
+#[test]
+fn read_legacy_application_spans_with_the_same_checks() {
+    let t = ThinTerm::parse("c0(c1(c2))");
+    let old = serde_json::to_string(&t)
+        .unwrap()
+        .replace("Application", "Composite");
+    assert!(old.contains("Composite"));
+    assert_eq!(serde_json::from_str::<ThinTerm>(&old).unwrap(), t);
+    assert!(serde_json::from_str::<ThinTerm>(&old.replace("\"span\":3", "\"span\":2")).is_err());
 }
