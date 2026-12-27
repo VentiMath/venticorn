@@ -171,7 +171,7 @@ fn search_and_profiling_report_invalid_library_without_panicking() {
     for (binary, args) in [
         (env!("CARGO_BIN_EXE_search"), vec!["main", "1"]),
         (env!("CARGO_BIN_EXE_profile_prover"), vec![]),
-        (env!("CARGO_BIN_EXE_profile_verifier"), vec![]),
+        (env!("CARGO_BIN_EXE_profile_verify"), vec![]),
     ] {
         let output = Command::new(binary)
             .env("VENTICORN_LIBRARY", "")
@@ -613,7 +613,7 @@ fn borrowed_verification_releases_the_project_and_observes_edits() {
 fn profiling_reports_verification_failures_through_its_exit_code() {
     let directory = TestDirectory::new();
     let library = directory.library("selected", "theorem impossible { false }");
-    let output = Command::new(env!("CARGO_BIN_EXE_profile_verifier"))
+    let output = Command::new(env!("CARGO_BIN_EXE_profile_verify"))
         .env("VENTICORN_LIBRARY", library)
         .arg("main")
         .output()
@@ -627,14 +627,14 @@ fn profiling_replay_requires_certificates_and_performs_no_search() {
     let directory = TestDirectory::new();
     let library = directory.library("selected", "theorem trivial { true }");
     let replay = || {
-        Command::new(env!("CARGO_BIN_EXE_profile_verifier"))
+        Command::new(env!("CARGO_BIN_EXE_profile_verify"))
             .env("VENTICORN_LIBRARY", &library)
             .arg("--reverify")
             .output()
             .unwrap()
     };
     assert_eq!(replay().status.code(), Some(1));
-    let populate = Command::new(env!("CARGO_BIN_EXE_profile_verifier"))
+    let populate = Command::new(env!("CARGO_BIN_EXE_profile_verify"))
         .env("VENTICORN_LIBRARY", &library)
         .args(["--certs", "main"])
         .output()
@@ -673,7 +673,7 @@ fn build_directory_follows_the_selected_library_layout() {
 }
 
 #[test]
-fn profile_verifier_defaults_to_certificate_replay() {
+fn profile_verify_defaults_to_certificate_replay() {
     let directory = TestDirectory::new();
     let library = directory.library("profile_default", "theorem trivial { true }");
     for (args, expected) in [
@@ -681,7 +681,7 @@ fn profile_verifier_defaults_to_certificate_replay() {
         (vec![], "1 cached certificates"),
         (vec!["--no-cache"], "1 searches performed"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_profile_verifier"))
+        let output = Command::new(env!("CARGO_BIN_EXE_profile_verify"))
             .env("VENTICORN_LIBRARY", &library)
             .args(args)
             .output()
@@ -713,4 +713,25 @@ fn compilation_log_locates_the_failing_source_line() {
         "{log}"
     );
     assert!(log.contains("missing"), "{log}");
+}
+
+#[test]
+fn reproving_ignores_saved_proofs_and_reports_failure() {
+    let directory = TestDirectory::new();
+    let library = directory.library("proofs", "theorem trivial { true }");
+    let run = |bin: &str, module: &str| {
+        Command::new(bin)
+            .env("VENTICORN_LIBRARY", &library)
+            .arg(module)
+            .output()
+            .unwrap()
+    };
+    assert!(run(env!("CARGO_BIN_EXE_profile_verify"), "main")
+        .status
+        .success());
+    let fresh = run(env!("CARGO_BIN_EXE_profile_reprove"), "main");
+    assert!(fresh.status.success());
+    assert!(String::from_utf8_lossy(&fresh.stdout).contains("1 searches performed"));
+    let absent = run(env!("CARGO_BIN_EXE_profile_reprove"), "missing");
+    assert_eq!(absent.status.code(), Some(1));
 }

@@ -62,7 +62,7 @@ test = false
 required-features = ["onnx"]
 
 [[bin]]
-name = "profile_saturation"
+name = "profile_reprove"
 test = false
 
 [[bin]]
@@ -70,7 +70,7 @@ name = "profile_prover"
 test = false
 
 [[bin]]
-name = "profile_verifier"
+name = "profile_verify"
 test = false
 
 [[bin]]
