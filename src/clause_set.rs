@@ -221,6 +221,7 @@ impl GroundClauseSet {
     pub(crate) fn len(&self) -> usize {
         self.clauses.len()
     }
+    #[cfg(test)]
     pub(crate) fn group_count(&self, g: GroupId) -> usize {
         self.by_group.get(&g).map_or(0, BTreeSet::len)
     }
