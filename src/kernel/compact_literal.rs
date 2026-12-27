@@ -128,16 +128,6 @@ impl ThinLiteral {
         self.left.atom_count() + self.right.atom_count()
     }
 
-    /// Get the type of a variable if it appears in this literal.
-    pub fn var_type(&self, i: AtomId, context: &LocalContext) -> Option<TypeId> {
-        // Check if the variable appears in left or right term
-        if self.left.has_variable(i) || self.right.has_variable(i) {
-            context.get_var_type(i as usize)
-        } else {
-            None
-        }
-    }
-
     /// Apply a function to both terms in this literal.
     pub fn map(&self, f: &mut impl FnMut(&ThinTerm) -> ThinTerm) -> ThinLiteral {
         ThinLiteral::new(self.positive, f(&self.left), f(&self.right))

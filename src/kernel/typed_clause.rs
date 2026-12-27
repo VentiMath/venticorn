@@ -340,10 +340,6 @@ impl Clause {
         self.literals.iter().any(|x| x.has_scoped_constant())
     }
 
-    pub fn num_positive_literals(&self) -> usize {
-        self.literals.iter().filter(|x| x.positive).count()
-    }
-
     /// Whether this clause contains every literal of the other clause exactly.
     pub fn contains(&self, other: &Clause) -> bool {
         for literal in &other.literals {
