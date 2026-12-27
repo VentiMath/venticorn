@@ -55,3 +55,34 @@ fn closed_handles_expand_through_the_declaring_store() {
     assert_eq!(e.view().split_pi(), Some((b.view(), b.view())));
     assert!(k.type_expression(ClosedType::MAX).is_err());
 }
+
+impl<'a> TypeView<'a> {
+    /// Distinguish a parameterized type from its bare constructor.
+    pub fn as_application(self) -> Option<(GroundTypeId, Vec<Self>)> {
+        self.split_application()?;
+        let (head, args) = self.spine();
+        match head.atom()? {
+            TypeAtom::Ground(id) => Some((id, args)),
+        }
+    }
+}
+#[test]
+fn constructor_arguments_include_arrows_and_nested_types() {
+    use crate::{
+        acorn_type::{AcornType, Datatype},
+        module::ModuleId,
+        term::BOOL,
+    };
+    let mut k = TypeStore::new();
+    let pair = Datatype::new(ModuleId(8), "Pair".into());
+    let f = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
+    let inner = AcornType::Data(pair.clone(), vec![AcornType::Bool, f]);
+    let ty = k.add_type(&AcornType::Data(pair.clone(), vec![inner, AcornType::Bool]));
+    let e = k.type_expression(ty).unwrap();
+    let (head, args) = e.view().as_application().unwrap();
+    assert_eq!(Some(head), k.datatype_to_ground_id(&pair));
+    assert_eq!(args[1], k.type_expression(BOOL).unwrap().view());
+    let (nested, children) = args[0].as_application().unwrap();
+    assert_eq!(head, nested);
+    assert!(children[1].split_pi().is_some());
+}
