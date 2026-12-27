@@ -487,10 +487,19 @@ impl ThinTerm {
         self.as_ref().iter_args()
     }
     pub fn get_arg(&self, index: usize) -> Option<ThinTermRef<'_>> {
-        self.iter_args().nth(index)
+        self.as_ref().get_arg(index)
     }
 }
 impl<'a> ThinTermRef<'a> {
+    pub fn get_arg(self, index: usize) -> Option<Self> {
+        self.iter_args().nth(index)
+    }
+    pub fn get_term_at_path(self, path: &[usize]) -> Option<Self> {
+        path.iter().try_fold(self, |t, &i| t.get_arg(i))
+    }
+    pub fn is_atomic(self) -> bool {
+        self.components.len() == 1
+    }
     pub fn get_head_atom(self) -> &'a Atom {
         let Leaf(a) = &self.components[0] else {
             unreachable!("validated head")
@@ -781,8 +790,7 @@ fn substitution_does_not_rewrite_inserted_variables() {
 
 impl ThinTerm {
     pub fn get_term_at_path(&self, path: &[usize]) -> Option<ThinTermRef<'_>> {
-        path.iter()
-            .try_fold(self.as_ref(), |t, &i| t.iter_args().nth(i))
+        self.as_ref().get_term_at_path(path)
     }
 
     pub fn from_spine(mut spine: impl Iterator<Item = Self>) -> Result<Self, &'static str> {
@@ -931,4 +939,17 @@ fn replacing_a_leaf_with_an_application_keeps_its_siblings() {
         assert_eq!(output, ThinTerm::parse(expected));
         assert_eq!(output.iter_args().count(), output.num_args());
     }
+}
+
+#[test]
+fn inspect_paths_relative_to_a_borrowed_argument() {
+    let t = ThinTerm::parse("c0(c1, c2(c3, c4(x0)))");
+    let arg = t.get_arg(1).unwrap();
+    let leaf = arg.get_term_at_path(&[1, 0]).unwrap();
+    assert!(leaf.is_atomic());
+    assert!(std::ptr::eq(
+        leaf.get_head_atom(),
+        t.iter_atoms().last().unwrap()
+    ));
+    assert!(arg.get_term_at_path(&[1, 1]).is_none());
 }
