@@ -4,6 +4,7 @@
 pub enum Component<A> {
     Atom(A),
     Apply { span: u16 },
+    Pi { span: u16 },
 }
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Expression<A>(Vec<Component<A>>);
@@ -15,10 +16,20 @@ impl<A: Copy> Expression<A> {
         Self(vec![Component::Atom(atom)])
     }
     pub fn apply(self, arg: Self) -> Result<Self, &'static str> {
+        self.join(arg, |span| Component::Apply { span })
+    }
+    pub fn pi(self, output: Self) -> Result<Self, &'static str> {
+        self.join(output, |span| Component::Pi { span })
+    }
+    fn join(
+        self,
+        arg: Self,
+        marker: impl FnOnce(u16) -> Component<A>,
+    ) -> Result<Self, &'static str> {
         let span =
             u16::try_from(1 + self.0.len() + arg.0.len()).map_err(|_| "expression too large")?;
         let mut out = Vec::with_capacity(usize::from(span));
-        out.push(Component::Apply { span });
+        out.push(marker(span));
         out.extend(self.0);
         out.extend(arg.0);
         Ok(Self(out))
@@ -41,12 +52,21 @@ impl<'a, A: Copy> View<'a, A> {
         let Component::Apply { .. } = self.0[0] else {
             return None;
         };
+        Some(self.children())
+    }
+    pub fn split_pi(self) -> Option<(Self, Self)> {
+        if !matches!(self.0[0], Component::Pi { .. }) {
+            return None;
+        }
+        Some(self.children())
+    }
+    fn children(self) -> (Self, Self) {
         let n = match self.0[1] {
             Component::Atom(_) => 1,
-            Component::Apply { span } => usize::from(span),
+            Component::Apply { span } | Component::Pi { span } => usize::from(span),
         };
         let (l, r) = self.0[1..].split_at(n);
-        Some((Self(l), Self(r)))
+        (Self(l), Self(r))
     }
 }
 
@@ -69,7 +89,7 @@ impl<A: Copy> Expression<A> {
         for c in data.iter().rev() {
             let size = match *c {
                 Component::Atom(_) => 1usize,
-                Component::Apply { span } => {
+                Component::Apply { span } | Component::Pi { span } => {
                     let left = sizes.pop().ok_or("missing function")?;
                     let right = sizes.pop().ok_or("missing argument")?;
                     let total = 1 + left + right;
@@ -118,4 +138,16 @@ impl<'a, A: Copy> View<'a, A> {
         args.reverse();
         (self, args)
     }
+}
+
+#[test]
+fn function_types_are_distinct_from_applications() {
+    let f = Expression::atom(1).pi(Expression::atom(2)).unwrap();
+    let outer = f.clone().pi(Expression::atom(3)).unwrap();
+    assert!(outer.view().split_application().is_none());
+    assert_eq!(outer.view().split_pi().unwrap().0, f.view());
+    assert_eq!(
+        Expression::from_components(outer.view().components().to_vec()).unwrap(),
+        outer
+    );
 }
