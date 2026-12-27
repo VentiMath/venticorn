@@ -280,3 +280,26 @@ fn parameterized_types_keep_constructor_and_ordered_arguments() {
     assert_eq!(arguments.as_ref(), [BOOL, EMPTY]);
     assert_ne!(base, id);
 }
+
+impl TypeStore {
+    /// Consume one arrow. Neither the argument nor the result needs to
+    /// reconstruct a surface type in the middle of a kernel traversal.
+    pub(crate) fn apply_argument(&self, head: TypeId, arg: TypeId) -> Result<TypeId, &'static str> {
+        self.closed_type(head)
+            .ok_or("unregistered function type")?
+            .apply(arg)
+            .ok_or("argument type or arity mismatch")
+    }
+}
+#[test]
+fn check_each_residual_input_and_reject_overapplication() {
+    let mut store = TypeStore::new();
+    let f = store.add_type(&AcornType::functional(
+        vec![AcornType::Bool, AcornType::Empty],
+        AcornType::Bool,
+    ));
+    let partial = store.apply_argument(f, BOOL).unwrap();
+    assert!(store.apply_argument(partial, BOOL).is_err());
+    assert_eq!(store.apply_argument(partial, EMPTY), Ok(BOOL));
+    assert!(store.apply_argument(BOOL, BOOL).is_err());
+}
