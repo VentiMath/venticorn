@@ -694,8 +694,8 @@ impl Environment {
                 let premise_range = match ts.claim.premise() {
                     Some(p) => p.range(),
                     None => {
-                        // I don't think this should happen, but it's awkward for the
-                        // compiler to enforce, so pick a not-too-wrong default.
+                        // Elaboration can expose an implication without a separate
+                        // premise in the syntax. Highlight the entire claim then.
                         ts.claim.range()
                     }
                 };

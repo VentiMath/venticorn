@@ -83,7 +83,7 @@ pub struct Builder<'a> {
     /// Also report top-level declarations without a proof obligation.
     pub(crate) include_declarations: bool,
 
-    /// Report import sites whose dependencies have compilation errors.
+    /// Report import sites whose dependencies have elaboration errors.
     pub log_secondary_errors: bool,
 
     // The current module we are proving. Not set when we are loading.
@@ -408,7 +408,7 @@ impl<'a> Builder<'a> {
         };
         let event = BuildEvent {
             log_message: Some(format!(
-                "{path}, line {}: compilation error: {error}",
+                "{path}, line {}: elaboration error: {error}",
                 diagnostic.range.start.line + 1
             )),
             module: module_ref.clone(),
@@ -928,7 +928,7 @@ impl BuildMetrics {
     ) -> std::io::Result<()> {
         writeln!(writer)?;
         if status.is_error() {
-            return writeln!(writer, "Compilation failed.");
+            return writeln!(writer, "Elaboration failed.");
         }
         self.write_search_stats(writer)?;
         if status.is_good() {

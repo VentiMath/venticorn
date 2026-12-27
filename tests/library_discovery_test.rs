@@ -137,7 +137,7 @@ fn imported_parse_error_has_failure_exit_status() {
         .unwrap();
 
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stdout).contains("Compilation failed."));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Elaboration failed."));
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn whole_library_verification_reports_a_broken_dependency_once() {
             "{text}"
         );
         assert_eq!(
-            text.matches("compilation error:").count(),
+            text.matches("elaboration error:").count(),
             usize::from(args.is_empty()),
             "{text}"
         );
@@ -483,7 +483,7 @@ fn a_cyclic_import_cannot_pass_targeted_verification() {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(output.contains("Compilation failed."), "{output}");
+    assert!(output.contains("Elaboration failed."), "{output}");
     assert!(!output.contains("Verification succeeded."));
     assert!(
         output.contains("other.ac, line 1: circular import of 'main'"),
@@ -695,7 +695,7 @@ fn profile_verify_defaults_to_certificate_replay() {
 }
 
 #[test]
-fn compilation_log_locates_the_failing_source_line() {
+fn elaboration_log_locates_the_failing_source_line() {
     let directory = TestDirectory::new();
     let library = directory.library(
         "acornlib",
@@ -708,7 +708,7 @@ fn compilation_log_locates_the_failing_source_line() {
     let log = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "{log}");
     assert_eq!(
-        log.matches("main.ac, line 2: compilation error:").count(),
+        log.matches("main.ac, line 2: elaboration error:").count(),
         1,
         "{log}"
     );

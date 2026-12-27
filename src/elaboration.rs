@@ -1,11 +1,11 @@
-// Modified for Venticorn: shared source-located compilation diagnostics.
+// Modified for Venticorn: shared source-located elaboration diagnostics.
 use std::fmt;
 
 use tower_lsp::lsp_types::Range;
 
 use crate::token::Token;
 
-// Errors that happen during compilation.
+// Errors that happen during elaboration.
 // We will want to report these along with a location in the source code.
 #[derive(Debug)]
 pub struct ElaborationError {
@@ -15,7 +15,7 @@ pub struct ElaborationError {
 
     message: String,
 
-    // When you try to import a module that itself had a compilation error, that is a "secondary error".
+    // When you try to import a module that itself had a elaboration error, that is a "secondary error".
     // We may or may not want to report these.
     // If the primary location is visible, there's no point in also reporting the secondary.
     // But if the primary location is inaccessible, we should report it at the secondary location.

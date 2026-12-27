@@ -70,7 +70,7 @@ pub struct Verifier {
 }
 
 /// Targets are registered before the builder borrows the project. Retain
-/// load failures so full builds can still emit localized compilation diagnostics.
+/// load failures so full builds can still emit localized elaboration diagnostics.
 /// Execution consumes the run. The event handler borrows the project only
 /// until the builder returns, so owned projects are released on every exit.
 struct PreparedVerification<'p> {
@@ -255,7 +255,7 @@ impl Verifier {
         if targeted {
             if let Some((module, error)) = project.circular_import() {
                 return Err(format!(
-                    "{}, line {}: {error}Compilation failed.",
+                    "{}, line {}: {error}Elaboration failed.",
                     project.display_path(module),
                     error.range().start.line + 1
                 ));
