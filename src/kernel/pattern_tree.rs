@@ -700,3 +700,30 @@ fn a_function_prefix_can_recur_as_a_nested_argument() {
         None
     );
 }
+
+#[test]
+fn boolean_symbols_are_distinct_even_inside_arguments() {
+    let mut k = crate::kernel::kernel_context::KernelContext::new();
+    use crate::acorn_type::AcornType;
+    k.test_symbol(
+        "p",
+        AcornType::functional(vec![AcornType::Bool], AcornType::Bool),
+    );
+    let parse = |s| {
+        Term::parse_with_context(s, &crate::kernel::local_context::LocalContext::empty(), &k)
+            .unwrap()
+    };
+    let mut tree = ApplicationTree::new();
+    for (id, text) in ["true", "false", "c0(true)", "c0(false)"]
+        .into_iter()
+        .enumerate()
+    {
+        tree.insert_term(&parse(text), id);
+    }
+    for (id, text) in ["true", "false", "c0(true)", "c0(false)"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(tree.find_term(&parse(text)), Some(&id));
+    }
+}
