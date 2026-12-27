@@ -5,11 +5,11 @@ use std::collections::HashSet;
 use crate::clause::{Clause, LiteralTrace};
 use crate::kernel::fingerprint::FingerprintUnifier;
 use crate::kernel::pattern_tree::LiteralSet;
+use crate::kernel::term_graph::{StepId, TermGraph, TermId};
 use crate::literal::Literal;
 use crate::proof_step::{DirectDetail, DirectInfo, ProofStep, Rule, Truthiness};
 use crate::saturation::rewrite_tree::{Rewrite, RewriteTree};
 use crate::term::Term;
-use crate::term_graph::{StepId, TermGraph, TermId};
 use crate::unifier::{Scope, Unifier};
 
 /// Indexes activated clauses for resolution, rewriting and simplification.

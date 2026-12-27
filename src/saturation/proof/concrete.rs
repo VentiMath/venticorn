@@ -728,7 +728,7 @@ impl Proof<'_> {
                     let premises = step.rule.premises();
                     // A chain may lift equalities through function applications.
                     // Replay just its cited ground units, without search advice.
-                    let mut graph = crate::term_graph::TermGraph::new();
+                    let mut graph = crate::kernel::term_graph::TermGraph::new();
                     // A rewrite can introduce a parameter absent from the
                     // original term. Give the same typed slot one value across
                     // the chain and validate the resulting equations again.
@@ -752,7 +752,7 @@ impl Proof<'_> {
                                 "expected one disequality followed by ground equalities",
                             ));
                         }
-                        graph.insert_clause(&clause, crate::term_graph::StepId(i));
+                        graph.insert_clause(&clause, crate::kernel::term_graph::StepId(i));
                     }
                     if !graph.has_contradiction_trace() {
                         return Err(CodeGenError::internal(

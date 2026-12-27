@@ -20,13 +20,13 @@ use crate::code_gen_error::CodeGenError;
 use crate::fact::Fact;
 use crate::goal::Goal;
 use crate::interfaces::{ClauseInfo, InfoResult, Location, ProofStepInfo};
+use crate::kernel::term_graph::TermGraphContradiction;
 use crate::literal::Literal;
 use crate::module::ModuleId;
 use crate::normalizer::{NormalizedGoal, Normalizer};
 use crate::project::Project;
 use crate::proof_step::{ProofStep, ProofStepId, Rule, Truthiness};
 use crate::prover::ProverMode;
-use crate::term_graph::TermGraphContradiction;
 
 /// Coordinate normalization, clause search and proof extraction for one scope.
 #[derive(Clone)]
