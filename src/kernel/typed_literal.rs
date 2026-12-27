@@ -3,7 +3,7 @@ use std::cmp::Ordering;
 use std::fmt;
 
 use crate::atom::{Atom, AtomId};
-use crate::term::{Term, TypeId};
+use crate::term::Term;
 
 // Literals are always boolean-valued.
 // In normalized form, left is the "larger" term.
@@ -191,10 +191,6 @@ impl Literal {
         self.left
             .least_unused_variable()
             .max(self.right.least_unused_variable())
-    }
-
-    pub fn var_type(&self, i: AtomId) -> Option<TypeId> {
-        self.left.var_type(i).or_else(|| self.right.var_type(i))
     }
 
     pub fn map(&self, f: &mut impl FnMut(&Term) -> Term) -> Literal {

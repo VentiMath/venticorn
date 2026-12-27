@@ -733,13 +733,6 @@ impl ThinTerm {
             .map(|i| Ok((i, local.get_var_type(i.into()).ok_or("unbound variable")?)))
             .collect()
     }
-    pub fn var_type(&self, id: AtomId, local: &LocalContext) -> Option<TypeId> {
-        if self.has_variable(id) {
-            local.get_var_type(id.into())
-        } else {
-            None
-        }
-    }
 
     pub fn with_variable_prefix(
         &self,
