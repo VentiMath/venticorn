@@ -18,11 +18,26 @@ pub struct ThinLiteral {
 
 impl ThinLiteral {
     pub fn new(positive: bool, left: ThinTerm, right: ThinTerm) -> ThinLiteral {
-        ThinLiteral {
+        Self::new_with_flip(positive, left, right).0
+    }
+
+    /// Preserve side positions from unnormalized proof traces.
+    pub fn oriented(positive: bool, left: ThinTerm, right: ThinTerm) -> Self {
+        Self {
             positive,
             left,
             right,
         }
+    }
+
+    /// Construct an ordered equality and report the change of direction.
+    pub fn new_with_flip(positive: bool, left: ThinTerm, right: ThinTerm) -> (Self, bool) {
+        let mut result = Self::oriented(positive, left, right);
+        let flipped = !result.is_normalized();
+        if flipped {
+            result.flip();
+        }
+        (result, flipped)
     }
 
     /// Create a positive literal from a single term (term = true).
@@ -215,7 +230,7 @@ impl Ord for ThinLiteral {
 impl ThinLiteral {
     pub fn try_parse(s: &str) -> Result<Self, &'static str> {
         let s = s.trim();
-        let mut lit = if let Some((a, b)) = s.split_once(" != ") {
+        let lit = if let Some((a, b)) = s.split_once(" != ") {
             Self::not_equals(ThinTerm::try_parse(a)?, ThinTerm::try_parse(b)?)
         } else if let Some((a, b)) = s.split_once(" = ") {
             Self::equals(ThinTerm::try_parse(a)?, ThinTerm::try_parse(b)?)
@@ -224,9 +239,6 @@ impl ThinLiteral {
         } else {
             Self::positive(ThinTerm::try_parse(s)?)
         };
-        if !lit.is_normalized() {
-            lit.flip();
-        }
         Ok(lit)
     }
     pub fn parse(s: &str) -> Self {
@@ -299,7 +311,7 @@ impl ThinLiteral {
 #[test]
 fn reverse_compact_literal_preserves_shared_function_slot() {
     let local = LocalContext::new(vec![crate::term::BOOL, crate::term::EMPTY]);
-    let l = ThinLiteral::equals(ThinTerm::parse("x1(x0)"), ThinTerm::parse("x1(c0)"));
+    let l = ThinLiteral::oriented(true, ThinTerm::parse("x1(x0)"), ThinTerm::parse("x1(c0)"));
     assert!(l.has_any_applied_variable());
     let (a, b, slots) = l.normalized_reversed_in(&local).unwrap();
     assert_eq!(a, ThinTerm::parse("x0(c0)"));
@@ -316,5 +328,17 @@ impl ThinLiteral {
         let lit = Self::try_parse(s)?;
         lit.validate_in(local, kernel)?;
         Ok(lit)
+    }
+}
+
+#[test]
+fn order_both_polarities_and_record_direction_once() {
+    for sign in [true, false] {
+        let x = ThinTerm::new_variable(0);
+        let t = ThinTerm::new_true();
+        let (lit, flipped) = ThinLiteral::new_with_flip(sign, t.clone(), x.clone());
+        assert!(flipped);
+        assert_eq!(lit, ThinLiteral::new(sign, t.clone(), x.clone()));
+        assert_eq!((lit, false), ThinLiteral::new_with_flip(sign, x, t));
     }
 }
