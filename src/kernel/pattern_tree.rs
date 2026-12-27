@@ -174,9 +174,10 @@ impl<T> ApplicationTree<T> {
                 return found;
             }
         }
+        let args = term.args();
         let edge = match task {
-            Task::Term(t) if !t.is_atomic() => {
-                Edge::Application(t.get_term_type(), t.get_head_type(), t.num_args())
+            Task::Term(t) if !args.is_empty() => {
+                Edge::Application(ty, t.get_head_type(), args.len())
             }
             // A nonempty prefix is eligible only for a slot binding.
             Task::Prefix(_, n, _) if n > 0 => {
@@ -187,7 +188,7 @@ impl<T> ApplicationTree<T> {
         };
         let mut found = node.children.get(&edge).and_then(|&next| {
             if matches!(edge, Edge::Application(..)) {
-                tasks.extend(term.args().iter().rev().map(Task::Term));
+                tasks.extend(args.iter().rev().map(Task::Term));
                 tasks.push(Task::Prefix(term, 0, term.get_head_type()));
             }
             self.walk(next, tasks, slots, remaining - 1, select)
@@ -196,13 +197,13 @@ impl<T> ApplicationTree<T> {
         if found.is_none() && matches!(edge, Edge::Application(..)) {
             if let Some(entries) = &node.applied {
                 for &(result, head, arity, next) in entries.iter() {
-                    if result != ty || arity >= term.num_args() {
+                    if result != ty || arity >= args.len() {
                         continue;
                     }
                     // The result and every trailing argument must match.
                     // Together they determine the type of the prefix.
-                    let split = term.num_args() - arity;
-                    tasks.extend(term.args()[split..].iter().rev().map(Task::Term));
+                    let split = args.len() - arity;
+                    tasks.extend(args[split..].iter().rev().map(Task::Term));
                     tasks.push(Task::Prefix(term, split, head));
                     found = self.walk(next, tasks, slots, remaining - 1, select);
                     tasks.truncate(len);
