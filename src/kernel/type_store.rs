@@ -1,5 +1,5 @@
 // Modified for Venticorn.
-use super::closed_type::{ClosedType, GroundTypeId};
+use super::closed_type::{ClosedTypeKind, GroundTypeId};
 use std::collections::HashMap;
 
 use crate::acorn_type::{AcornType, Typeclass};
@@ -28,7 +28,7 @@ pub struct TypeStore {
 
     // type_id_to_type[type_id] is the AcornType
     type_id_to_type: Vec<AcornType>,
-    closed: Vec<ClosedType>,
+    closed: Vec<ClosedTypeKind>,
     classes: Vec<Typeclass>,
     class_ids: HashMap<Typeclass, TypeclassId>,
     scope: ProofScope,
@@ -72,7 +72,7 @@ impl TypeStore {
                 let arguments = args.iter().map(|arg| self.add_type(arg)).collect();
                 let base = self.add_type(&AcornType::Data(data.clone(), vec![]));
                 let constructor = self.get_ground_type_id(base).expect("bare constructor");
-                Some(ClosedType::Application {
+                Some(ClosedTypeKind::Application {
                     constructor,
                     arguments,
                 })
@@ -85,14 +85,14 @@ impl TypeStore {
             }
             self.add_type(&f.return_type);
             let output = self.add_type(&f.applied_type(1));
-            Some(ClosedType::Pi { input, output })
+            Some(ClosedTypeKind::Pi { input, output })
         } else {
             None
         };
         let id =
             TypeId::new(u16::try_from(self.type_id_to_type.len()).expect("type store exhausted"));
         self.closed
-            .push(arrow.unwrap_or(ClosedType::Ground(GroundTypeId(id))));
+            .push(arrow.unwrap_or(ClosedTypeKind::Ground(GroundTypeId(id))));
         self.type_id_to_type.push(acorn_type.clone());
         self.type_to_type_id.insert(acorn_type.clone(), id);
         id
@@ -227,7 +227,7 @@ impl TypeStore {
 }
 
 impl TypeStore {
-    pub fn closed_type(&self, id: TypeId) -> Option<&ClosedType> {
+    pub fn closed_type(&self, id: TypeId) -> Option<&ClosedTypeKind> {
         self.closed.get(usize::from(id))
     }
     /// Applications and arrows cannot be used as a constructor atom.
@@ -237,8 +237,10 @@ impl TypeStore {
     /// Return the bare constructor, independent of its arguments.
     pub fn get_constructor_id(&self, id: TypeId) -> Option<GroundTypeId> {
         match self.closed_type(id)? {
-            ClosedType::Application { constructor, .. } => Some(*constructor),
-            ClosedType::Ground(g) if matches!(self.get_type(id), AcornType::Data(..)) => Some(*g),
+            ClosedTypeKind::Application { constructor, .. } => Some(*constructor),
+            ClosedTypeKind::Ground(g) if matches!(self.get_type(id), AcornType::Data(..)) => {
+                Some(*g)
+            }
             _ => None,
         }
     }
@@ -270,7 +272,7 @@ fn parameterized_types_keep_constructor_and_ordered_arguments() {
     let pair = AcornType::Data(data.clone(), vec![AcornType::Bool, AcornType::Empty]);
     let id = types.add_type(&pair);
     let base = types.add_type(&AcornType::Data(data, vec![]));
-    let Some(ClosedType::Application {
+    let Some(ClosedTypeKind::Application {
         constructor,
         arguments,
     }) = types.closed_type(id)
@@ -339,7 +341,7 @@ fn nested_applications_keep_each_child_identity() {
     for (parent, child) in [(outer, inner), (inner, BOOL)] {
         assert_eq!(
             store.closed_type(parent),
-            Some(&ClosedType::Application {
+            Some(&ClosedTypeKind::Application {
                 constructor: head,
                 arguments: Box::new([child])
             })
@@ -357,7 +359,7 @@ fn a_function_argument_is_a_single_child_of_its_constructor() {
     let arrow = AcornType::functional(vec![inner.clone()], AcornType::Bool);
     let outer = store.add_type(&list(arrow.clone()));
     let child = store.type_id(&arrow).unwrap();
-    let Some(ClosedType::Application { arguments, .. }) = store.closed_type(outer) else {
+    let Some(ClosedTypeKind::Application { arguments, .. }) = store.closed_type(outer) else {
         panic!()
     };
     assert_eq!(arguments.as_ref(), [child]);

@@ -1,7 +1,7 @@
 // Modified for Venticorn.
 use crate::cnf::Cnf;
 use crate::literal::Literal;
-use crate::term::{Term, TypeId};
+use crate::term::{ClosedType, Term};
 
 /// A conditional can occur in either argument of another application.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +75,7 @@ impl ExtendedTerm {
     }
 
     /// The caller has resolved a nonempty argument list against the signature.
-    pub(crate) fn apply(self, args: &[Term], result: TypeId) -> Self {
+    pub(crate) fn apply(self, args: &[Term], result: ClosedType) -> Self {
         debug_assert!(!args.is_empty());
         match self {
             Self::Plain(head) => Self::Plain(head.apply_args(args.iter().cloned(), result)),
@@ -95,7 +95,7 @@ impl ExtendedTerm {
     pub(crate) fn apply_branches(
         self,
         args: impl ExactSizeIterator<Item = Result<Self, String>>,
-        ty: TypeId,
+        ty: ClosedType,
     ) -> Result<Self, String> {
         let mut parts = Branching::Plain(Vec::with_capacity(1 + args.len())).append(self);
         for arg in args {

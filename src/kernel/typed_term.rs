@@ -4,48 +4,8 @@ use std::fmt;
 
 use crate::atom::{Atom, AtomId};
 
-/// Index into the type store. The on-disk representation remains a 16-bit integer.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    Eq,
-    PartialEq,
-    Ord,
-    PartialOrd,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-#[serde(transparent)]
-#[repr(transparent)]
-pub struct TypeId(u16);
-
-impl TypeId {
-    pub const MAX: Self = Self(u16::MAX);
-    pub const fn new(id: u16) -> Self {
-        Self(id)
-    }
-    pub const fn as_u16(self) -> u16 {
-        self.0
-    }
-}
-
-impl From<TypeId> for usize {
-    fn from(id: TypeId) -> Self {
-        usize::from(id.0)
-    }
-}
-
-impl fmt::Display for TypeId {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-pub const EMPTY: TypeId = TypeId::new(0);
-pub const BOOL: TypeId = TypeId::new(1);
+pub use super::closed_type::{ClosedType, BOOL, EMPTY};
+pub type TypeId = ClosedType;
 
 #[test]
 fn type_id_wire_format_and_bounds() {

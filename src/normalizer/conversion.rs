@@ -314,11 +314,12 @@ impl<'a> Conversion<'a> {
         let start = self.stack.len();
         let result = (|| {
             for (arg, param) in app.args.iter().zip(params) {
+                let expected = self.symbols.get().map.get_type_id(param)?;
                 let term = self
                     .symbols
                     .get()
                     .bound_term(arg, Some(&self.stack[..start]))?;
-                if term.get_term_type() != self.symbols.get().map.get_type_id(param)? {
+                if term.get_term_type() != expected {
                     return Err("wrong lambda argument type".into());
                 }
                 self.stack.push(term);
