@@ -608,20 +608,35 @@ fn prepared_queries_keep_ground_order_and_reject_unknown_symbols() {
 
 #[test]
 fn shared_predicates_preserve_polarity_after_substitution() {
+    use crate::{acorn_type::AcornType, kernel::kernel_context::KernelContext};
+    let mut k = KernelContext::new();
+    let b = AcornType::Bool;
+    let pred = AcornType::functional(vec![b.clone()], b.clone());
+    k.test_symbol(
+        "relation",
+        AcornType::functional(vec![pred.clone(), b.clone()], b.clone()),
+    );
+    k.test_symbol(
+        "witness",
+        AcornType::functional(vec![pred.clone()], b.clone()),
+    );
+    k.test_symbols(&["first", "second"], &pred);
+    let vars = [pred, b];
     let mut set = GeneralizationSet::new();
-    set.insert(Clause::parse("g10(x0, x1) or x0(x1)"), 1);
+    set.insert(k.test_clause("c0(x0, x1) or x0(x1)", &vars).unwrap(), 1);
+    let negative = "not c0(c2, c1(c2)) or c2(c1(c2))";
     assert_eq!(
-        set.find_generalization(Clause::parse("not g10(c1, c5) or c1(c5)")),
+        set.find_generalization(k.test_clause(negative, &[]).unwrap()),
         None
     );
-    set.insert(Clause::parse("not g10(x0, x1) or x0(x1)"), 2);
+    set.insert(k.test_clause("not c0(x0, x1) or x0(x1)", &vars).unwrap(), 2);
     for (query, expected) in [
-        ("not g10(c1, g11(c1)) or c1(g11(c1))", Some(2)),
-        ("g10(c1, g11(c1)) or c1(g11(c1))", Some(1)),
-        ("not g10(c1, g11(c1)) or c1(g11(c2))", None),
+        (negative, Some(2)),
+        ("c0(c2, c1(c2)) or c2(c1(c2))", Some(1)),
+        ("not c0(c2, c1(c2)) or c2(c1(c3))", None),
     ] {
         assert_eq!(
-            set.find_generalization(Clause::parse(query)),
+            set.find_generalization(k.test_clause(query, &[]).unwrap()),
             expected,
             "{query}"
         );
