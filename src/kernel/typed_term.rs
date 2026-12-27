@@ -699,6 +699,16 @@ impl Term {
     }
 
     /// Check every argument before trusting the cached result, including partial applications.
+    /// Expand the type only after validating every annotation in this scope.
+    pub fn type_expression(
+        &self,
+        local: &super::local_context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<super::type_expression::TypeExpression, &'static str> {
+        kernel
+            .type_store()
+            .type_expression(self.get_term_type_with_context(local, kernel)?)
+    }
     pub fn get_term_type_with_context(
         &self,
         local: &super::local_context::LocalContext,
@@ -722,6 +732,13 @@ fn check_variable_annotations_against_their_scope() {
     let local = super::local_context::LocalContext::new(vec![BOOL]);
     let t = Term::atom(BOOL, Atom::Variable(0));
     assert_eq!(t.get_term_type_with_context(&local, &kernel), Ok(BOOL));
+    assert_eq!(
+        t.type_expression(&local, &kernel),
+        Ok(super::type_expression::TypeExpression::boolean())
+    );
+    assert!(Term::atom(EMPTY, Atom::Variable(0))
+        .type_expression(&local, &kernel)
+        .is_err());
     assert!(Term::atom(EMPTY, Atom::Variable(0))
         .get_head_type_with_context(&local, &kernel)
         .is_err());
