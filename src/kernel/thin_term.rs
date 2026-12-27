@@ -655,3 +655,36 @@ impl ThinTerm {
         self.get_term_type(local, kernel)
     }
 }
+
+impl ThinTerm {
+    /// Encode a typed tree after its annotations have been checked by the caller.
+    pub(super) fn encode(term: &crate::term::Term) -> Result<Self, &'static str> {
+        fn append(
+            out: &mut Vec<ThinTermComponent>,
+            t: &crate::term::Term,
+            depth: usize,
+        ) -> Result<(), &'static str> {
+            if depth > 256 {
+                return Err("application nesting limit");
+            }
+            out.push(Leaf(t.head()));
+            for arg in t.iter_args() {
+                let start = out.len();
+                if !arg.is_atomic() {
+                    out.push(Composite { span: 0 });
+                }
+                append(out, arg, depth + 1)?;
+                if !arg.is_atomic() {
+                    out[start] = Composite {
+                        span: u16::try_from(out.len() - start)
+                            .map_err(|_| "application too large")?,
+                    };
+                }
+            }
+            Ok(())
+        }
+        let mut components = Vec::new();
+        append(&mut components, term, 0)?;
+        Self::new(components)
+    }
+}

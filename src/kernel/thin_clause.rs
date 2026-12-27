@@ -291,3 +291,44 @@ impl ThinClause {
         &self.context
     }
 }
+
+impl ThinClause {
+    /// Retain unused declarations as well as occurrence order until normalization.
+    pub fn from_typed(
+        clause: &crate::clause::Clause,
+        context: LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        clause.validate_in(&context, kernel)?;
+        use super::thin_term::ThinTerm;
+        let mut literals = Vec::with_capacity(clause.len());
+        for l in &clause.literals {
+            literals.push(ThinLiteral {
+                positive: l.positive,
+                left: ThinTerm::encode(&l.left)?,
+                right: ThinTerm::encode(&l.right)?,
+            });
+        }
+        Ok(Self { context, literals })
+    }
+}
+#[test]
+fn compact_storage_keeps_raw_trace_positions() {
+    use crate::term::{Term, BOOL};
+    let kernel = super::kernel_context::KernelContext::new();
+    let context = LocalContext::new(vec![BOOL, BOOL]);
+    let l = crate::literal::Literal {
+        positive: false,
+        left: Term::new_true(),
+        right: Term::atom(BOOL, Atom::Variable(1)),
+    };
+    let c =
+        crate::clause::Clause::from_literals_unnormalized(vec![l.clone(), l], &context, &kernel)
+            .unwrap();
+    assert!(ThinClause::from_typed(&c, LocalContext::empty(), &kernel).is_err());
+    let encoded = ThinClause::from_typed(&c, context, &kernel).unwrap();
+    assert_eq!(encoded.len(), 2);
+    assert_eq!(encoded.literals[0].right.atomic_variable(), Some(1));
+    #[cfg(feature = "thin")]
+    assert_eq!(encoded.materialize(&kernel).unwrap(), c);
+}
