@@ -849,3 +849,31 @@ impl ThinTerm {
         Ok(term)
     }
 }
+
+#[test]
+fn nested_argument_heads_and_order_agree_with_typed_trees() {
+    use crate::term::Term;
+    let a = "c0(c1(c2), c4(x0, c5(c6)), c7)";
+    let b = "c0(c1(c3), c4(x0, c5(c6)), c7)";
+    let left = ThinTerm::parse(a);
+    let right = ThinTerm::parse(b);
+    let args: Vec<_> = left.iter_args().map(|a| a.to_owned()).collect();
+    assert_eq!(
+        args,
+        ["c1(c2)", "c4(x0, c5(c6))", "c7"].map(ThinTerm::parse)
+    );
+    assert_eq!(
+        left.get_arg(1)
+            .unwrap()
+            .iter_args()
+            .nth(1)
+            .unwrap()
+            .get_head_atom(),
+        ThinTerm::parse("c5").get_head_atom()
+    );
+    assert_eq!(
+        left.extended_kbo_cmp(&right),
+        Term::parse(a).extended_kbo_cmp(&Term::parse(b))
+    );
+    assert_ne!(left.extended_kbo_cmp(&right), std::cmp::Ordering::Equal);
+}
