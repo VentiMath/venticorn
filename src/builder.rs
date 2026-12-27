@@ -928,7 +928,7 @@ impl BuildMetrics {
     ) -> std::io::Result<()> {
         writeln!(writer)?;
         if status.is_error() {
-            return writeln!(writer, "Elaboration failed.");
+            return writeln!(writer, "Build failed.");
         }
         self.write_search_stats(writer)?;
         if status.is_good() {
