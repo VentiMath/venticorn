@@ -8,11 +8,11 @@ pub use super::closed_type::{ClosedType, BOOL, EMPTY};
 pub type TypeId = ClosedType;
 
 #[test]
-fn type_id_wire_format_and_bounds() {
-    assert_eq!(std::mem::size_of::<TypeId>(), 2);
-    assert_eq!(serde_json::to_string(&TypeId::MAX).unwrap(), "65535");
-    assert_eq!(serde_json::from_str::<TypeId>("1").unwrap(), BOOL);
-    assert!(serde_json::from_str::<TypeId>("65536").is_err());
+fn closed_type_wire_format_and_bounds() {
+    assert_eq!(std::mem::size_of::<ClosedType>(), 2);
+    assert_eq!(serde_json::to_string(&ClosedType::MAX).unwrap(), "65535");
+    assert_eq!(serde_json::from_str::<ClosedType>("1").unwrap(), BOOL);
+    assert!(serde_json::from_str::<ClosedType>("65536").is_err());
 }
 
 // A term with no args is a plain atom.
@@ -20,11 +20,11 @@ fn type_id_wire_format_and_bounds() {
 pub struct Term {
     // The term type is the type of the entire term.
     // For example "2 < 3" has type "Bool".
-    term_type: TypeId,
+    term_type: ClosedType,
 
     // The head type is the type of just the head atom.
     // For example the head type of "2 < 3" is "(int, int) -> bool".
-    head_type: TypeId,
+    head_type: ClosedType,
 
     head: Atom,
     args: Vec<Term>,
@@ -74,7 +74,7 @@ impl fmt::Display for TermFormatter<'_> {
 }
 
 impl Term {
-    pub fn new(term_type: TypeId, head_type: TypeId, head: Atom, args: Vec<Term>) -> Term {
+    pub fn new(term_type: ClosedType, head_type: ClosedType, head: Atom, args: Vec<Term>) -> Term {
         Term {
             term_type,
             head_type,
@@ -84,7 +84,7 @@ impl Term {
     }
 
     /// Rebuild an application, appending arguments to any existing partial application.
-    pub fn from_spine(spine: Vec<Term>, result: TypeId) -> Result<Term, String> {
+    pub fn from_spine(spine: Vec<Term>, result: ClosedType) -> Result<Term, String> {
         let mut parts = spine.into_iter();
         let head = parts.next().ok_or("missing application head")?;
         if parts.len() == 0 && head.term_type != result {
@@ -94,17 +94,21 @@ impl Term {
     }
 
     /// Append to a typed partial application without copying its existing arguments.
-    pub(crate) fn apply_args(mut self, parts: impl Iterator<Item = Term>, result: TypeId) -> Self {
+    pub(crate) fn apply_args(
+        mut self,
+        parts: impl Iterator<Item = Term>,
+        result: ClosedType,
+    ) -> Self {
         self.args.extend(parts);
         self.term_type = result;
         self
     }
 
-    pub fn get_term_type(&self) -> TypeId {
+    pub fn get_term_type(&self) -> ClosedType {
         self.term_type
     }
 
-    pub fn get_head_type(&self) -> TypeId {
+    pub fn get_head_type(&self) -> ClosedType {
         self.head_type
     }
 
@@ -191,10 +195,10 @@ impl Term {
         }
     }
 
-    pub fn atom(type_id: TypeId, atom: Atom) -> Term {
+    pub fn atom(ty: ClosedType, atom: Atom) -> Term {
         Term {
-            term_type: type_id,
-            head_type: type_id,
+            term_type: ty,
+            head_type: ty,
             head: atom,
             args: vec![],
         }
@@ -297,7 +301,7 @@ impl Term {
         self.atomic_variable().is_some()
     }
 
-    pub fn var_type(&self, index: AtomId) -> Option<TypeId> {
+    pub fn var_type(&self, index: AtomId) -> Option<ClosedType> {
         if self.head == Atom::Variable(index) {
             return Some(self.head_type);
         }
@@ -328,7 +332,7 @@ impl Term {
         self.subterms().map(|t| &t.head)
     }
     /// Include applied variable heads at their original function type.
-    pub(crate) fn iter_vars(&self) -> impl Iterator<Item = (AtomId, TypeId)> + '_ {
+    pub(crate) fn iter_vars(&self) -> impl Iterator<Item = (AtomId, ClosedType)> + '_ {
         self.subterms().filter_map(|t| match t.head {
             Atom::Variable(i) => Some((i, t.head_type)),
             _ => None,
@@ -337,7 +341,7 @@ impl Term {
 
     // value should have no instances of this variable.
     pub fn replace_variable(&self, id: AtomId, value: &Term) -> Term {
-        // Start with just the head (but keep the type_id correct for the answer)
+        // Start with just the head (but keep the ty correct for the answer)
         let mut answer = if self.head == Atom::Variable(id) {
             Term {
                 term_type: self.term_type,
@@ -645,15 +649,15 @@ impl Term {
 #[test]
 fn rebuild_partial_spines_in_order() {
     let mut head = Term::parse("c0(c1)");
-    head.term_type = TypeId::new(4);
-    let app = Term::from_spine(vec![head.clone(), Term::parse("c2")], TypeId::new(2)).unwrap();
+    head.term_type = ClosedType::new(4);
+    let app = Term::from_spine(vec![head.clone(), Term::parse("c2")], ClosedType::new(2)).unwrap();
     assert_eq!(app.args, vec![Term::parse("c1"), Term::parse("c2")]);
     assert_eq!(
         (app.head_type, app.term_type),
-        (head.head_type, TypeId::new(2))
+        (head.head_type, ClosedType::new(2))
     );
-    assert!(Term::from_spine(vec![head], TypeId::new(3)).is_err());
-    assert!(Term::from_spine(vec![], TypeId::new(3)).is_err());
+    assert!(Term::from_spine(vec![head], ClosedType::new(3)).is_err());
+    assert!(Term::from_spine(vec![], ClosedType::new(3)).is_err());
 }
 
 /// The fully typed representation used in search and certificate checking.
@@ -664,7 +668,7 @@ impl Term {
         &self,
         local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
-    ) -> Result<TypeId, &'static str> {
+    ) -> Result<ClosedType, &'static str> {
         let declared = super::compact_term::ThinTerm::head_type(self.head(), local, kernel)?;
         if declared != self.get_head_type() {
             return Err("head annotation disagrees with declaration");
@@ -677,7 +681,7 @@ impl Term {
         &self,
         local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
-    ) -> Result<TypeId, &'static str> {
+    ) -> Result<ClosedType, &'static str> {
         let head = self.get_head_type_with_context(local, kernel)?;
         let mut result = head;
         for arg in self.iter_args() {
@@ -768,7 +772,7 @@ impl Term {
     pub fn collect_vars(
         &self,
         local: &super::local_context::LocalContext,
-    ) -> Result<Vec<(AtomId, TypeId)>, &'static str> {
+    ) -> Result<Vec<(AtomId, ClosedType)>, &'static str> {
         self.iter_vars()
             .map(|(id, ty)| {
                 if local.get_var_type(id.into()) != Some(ty) {
