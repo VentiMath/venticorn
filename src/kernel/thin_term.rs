@@ -140,15 +140,7 @@ impl ThinTerm {
         })
     }
     pub fn num_args(&self) -> usize {
-        let (mut pos, mut count) = (1, 0);
-        while pos < self.components.len() {
-            count += 1;
-            pos += match self.components[pos] {
-                Composite { span } => usize::from(span),
-                _ => 1,
-            };
-        }
-        count
+        self.iter_args().count()
     }
     pub fn max_variable(&self) -> Option<AtomId> {
         self.iter_atoms()
@@ -462,4 +454,79 @@ fn repeated_variables_keep_exact_multiplicities() {
         typed.kbo_cmp(&crate::term::Term::parse("x0")),
         Ordering::Greater
     );
+}
+
+/// Borrow a validated term without copying its descendants.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct ThinTermRef<'a> {
+    components: &'a [ThinTermComponent],
+}
+impl ThinTerm {
+    pub fn as_ref(&self) -> ThinTermRef<'_> {
+        ThinTermRef {
+            components: &self.components,
+        }
+    }
+    pub fn iter_args(&self) -> ThinTermRefArgsIterator<'_> {
+        self.as_ref().iter_args()
+    }
+    pub fn get_arg(&self, index: usize) -> Option<ThinTermRef<'_>> {
+        self.iter_args().nth(index)
+    }
+}
+impl<'a> ThinTermRef<'a> {
+    pub fn get_head_atom(self) -> &'a Atom {
+        let Leaf(a) = &self.components[0] else {
+            unreachable!("validated head")
+        };
+        a
+    }
+    pub fn iter_args(self) -> ThinTermRefArgsIterator<'a> {
+        ThinTermRefArgsIterator(&self.components[1..])
+    }
+    pub fn iter_atoms(self) -> impl Iterator<Item = &'a Atom> {
+        self.components
+            .iter()
+            .filter_map(|c| if let Leaf(a) = c { Some(a) } else { None })
+    }
+    pub fn to_owned(self) -> ThinTerm {
+        ThinTerm {
+            components: self.components.to_vec(),
+        }
+    }
+}
+pub struct ThinTermRefArgsIterator<'a>(&'a [ThinTermComponent]);
+impl<'a> Iterator for ThinTermRefArgsIterator<'a> {
+    type Item = ThinTermRef<'a>;
+    fn next(&mut self) -> Option<Self::Item> {
+        let (skip, len) = match self.0.first()? {
+            Composite { span } => (1, usize::from(*span)),
+            Leaf(_) => (0, 1),
+        };
+        let (child, rest) = self.0.split_at(len);
+        self.0 = rest;
+        Some(ThinTermRef {
+            components: &child[skip..],
+        })
+    }
+}
+#[test]
+fn arguments_share_the_original_buffer() {
+    let t = ThinTerm::new(vec![
+        Leaf(Atom::new("g0")),
+        Composite { span: 3 },
+        Leaf(Atom::new("c1")),
+        Leaf(Atom::True),
+    ])
+    .unwrap();
+    let nested = t.get_arg(0).unwrap();
+    assert!(std::ptr::eq(
+        nested.components.as_ptr(),
+        t.components[2..].as_ptr()
+    ));
+    assert_eq!(
+        nested.iter_args().next().unwrap().get_head_atom(),
+        &Atom::True
+    );
+    assert!(t.get_arg(1).is_none());
 }
