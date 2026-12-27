@@ -548,3 +548,19 @@ fn even_an_unbound_slot_needs_a_registered_type() {
     assert!(map.validate_in(&unknown, &empty, &kernel).is_err());
     assert!(map.validate_in(&empty, &unknown, &kernel).is_err());
 }
+
+#[test]
+fn sparse_replacements_keep_their_explicit_scope_until_projection() {
+    use super::{kernel_context::KernelContext, local_context::LocalContext};
+    use crate::term::{BOOL, EMPTY};
+    let kernel = KernelContext::new();
+    let source = LocalContext::new(vec![BOOL, EMPTY]);
+    let output = LocalContext::new(vec![BOOL, EMPTY, EMPTY, BOOL]);
+    let mut map = VariableMap::new();
+    map.set(0, Term::atom(BOOL, Atom::Variable(3)));
+    map.set(1, Term::atom(EMPTY, Atom::Variable(1)));
+    assert!(map.build_output_context().is_err());
+    map.validate_in(&source, &output, &kernel).unwrap();
+    assert_eq!(output.project(&[3, 1]).unwrap(), source);
+    assert!(map.validate_in(&source, &source, &kernel).is_err());
+}
