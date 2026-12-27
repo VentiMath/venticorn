@@ -1048,3 +1048,14 @@ impl Clause {
         Ok(Self::new(literals))
     }
 }
+
+impl Clause {
+    /// Derive the scope from the current literals so edits cannot leave a stale cache.
+    pub fn get_local_context(&self) -> Result<super::context::LocalContext, &'static str> {
+        super::context::LocalContext::from_variables(
+            self.literals
+                .iter()
+                .flat_map(|lit| lit.left.iter_vars().chain(lit.right.iter_vars())),
+        )
+    }
+}

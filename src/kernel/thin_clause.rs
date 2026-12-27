@@ -285,3 +285,9 @@ impl ThinClause {
         Ok(clause)
     }
 }
+
+impl ThinClause {
+    pub fn get_local_context(&self) -> &LocalContext {
+        &self.context
+    }
+}
