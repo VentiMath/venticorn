@@ -47,6 +47,10 @@ pub struct ActiveSet {
 
     // A data structure to do the mechanical rewriting of subterms.
     rewrite_tree: RewriteTree,
+    // Subterm, occurrence and rule positions are append-only. Retain only
+    // these handles while trying more specific deductions first.
+    pending_expansions: Vec<(usize, usize, usize)>,
+    delay_expansions: bool,
 }
 
 /// A ResolutionTarget represents a literal that we could do resolution with.
@@ -111,9 +115,44 @@ impl ActiveSet {
             subterm_map: HashMap::default(),
             subterm_unifier: FingerprintUnifier::new(),
             rewrite_tree: RewriteTree::new(),
+            pending_expansions: Vec::new(),
+            delay_expansions: false,
         }
     }
 
+    pub(super) fn expansions_pending(&self) -> bool {
+        self.delay_expansions
+    }
+    pub(super) fn for_search() -> Self {
+        Self {
+            delay_expansions: true,
+            ..Self::new()
+        }
+    }
+
+    /// Rehydrate each saved inference exactly once. Both proofs now have
+    /// stable active IDs regardless of which one arrived first.
+    pub(super) fn resume_expansions(&mut self) -> Vec<ProofStep> {
+        self.delay_expansions = false;
+        std::mem::take(&mut self.pending_expansions)
+            .into_iter()
+            .map(|(id, loc, rule)| {
+                let entry = &self.subterms[id];
+                let target = &entry.locations[loc];
+                let rewrite = &entry.rewrites[rule];
+                ProofStep::directed_rewrite(
+                    rewrite.pattern_id,
+                    self.get_step(rewrite.pattern_id),
+                    target.target_id,
+                    self.get_step(target.target_id),
+                    target.left,
+                    &target.path,
+                    rewrite.forwards,
+                    &rewrite.term,
+                )
+            })
+            .collect()
+    }
     pub fn len(&self) -> usize {
         self.steps.len()
     }
@@ -348,7 +387,7 @@ impl ActiveSet {
                 };
 
                 // Apply all the ways to rewrite u_subterm.
-                for rewrite in &self.subterms[u_subterm_id].rewrites {
+                for (rule, rewrite) in self.subterms[u_subterm_id].rewrites.iter().enumerate() {
                     if target_id == rewrite.pattern_id {
                         // Don't rewrite a literal with itself
                         continue;
@@ -362,6 +401,17 @@ impl ActiveSet {
                         continue;
                     }
 
+                    if self.delay_expansions
+                        && !rewrite.forwards
+                        && pattern_step.clause.literals[0].right.is_variable()
+                    {
+                        self.pending_expansions.push((
+                            u_subterm_id,
+                            self.subterms[u_subterm_id].locations.len(),
+                            rule,
+                        ));
+                        continue;
+                    }
                     let ps = ProofStep::directed_rewrite(
                         rewrite.pattern_id,
                         &pattern_step,
@@ -421,7 +471,7 @@ impl ActiveSet {
                 }
                 let new_subterm = unifier.apply(Scope::LEFT, t);
 
-                for location in &subterm_info.locations {
+                for (index, location) in subterm_info.locations.iter().enumerate() {
                     if location.target_id == pattern_id {
                         // Don't rewrite a literal with itself
                         continue;
@@ -436,6 +486,14 @@ impl ActiveSet {
                         continue;
                     }
 
+                    if self.delay_expansions && !forwards && s.is_variable() {
+                        self.pending_expansions.push((
+                            subterm_id,
+                            index,
+                            subterm_info.rewrites.len(),
+                        ));
+                        continue;
+                    }
                     let ps = ProofStep::directed_rewrite(
                         pattern_id,
                         pattern_step,
@@ -1284,6 +1342,36 @@ mod tests {
         );
     }
 
+    #[test]
+    fn broad_expansions_resume_exactly_once_in_either_arrival_order() {
+        for target_first in [false, true] {
+            let rule = ProofStep::mock("c1(x0) = x0");
+            let mut target = ProofStep::mock("c2 != c3");
+            target.truthiness = Truthiness::Hypothetical;
+            let steps = if target_first {
+                [target, rule]
+            } else {
+                [rule, target]
+            };
+            let mut eager = ActiveSet::new();
+            let mut delayed = ActiveSet::for_search();
+            let mut expected = vec![];
+            let mut actual = vec![];
+            for step in steps {
+                expected.extend(eager.activate(step.clone()).1);
+                actual.extend(delayed.activate(step).1);
+            }
+            assert_eq!(expected.len(), actual.len() + 2);
+            actual.extend(delayed.resume_expansions());
+            assert!(delayed.resume_expansions().is_empty());
+            assert_eq!(actual.len(), expected.len());
+            for (got, want) in actual.iter().zip(expected.iter()) {
+                assert_eq!(got.clause, want.clause);
+                assert_eq!(got.truthiness, want.truthiness);
+                assert_eq!(format!("{:?}", got.rule), format!("{:?}", want.rule));
+            }
+        }
+    }
     #[test]
     fn test_activate_rewrite_pattern() {
         // Create an active set that knows c0(c3) = c2
