@@ -3,7 +3,7 @@
 //! function signatures and symbols. A variable consumes a whole borrowed term.
 use crate::{
     atom::{Atom, AtomId},
-    term::{Term, TypeId},
+    term::{ClosedType, Term},
 };
 use crate::{clause::Clause, literal::Literal};
 use fxhash::FxHashMap;
@@ -11,9 +11,9 @@ use fxhash::FxHashMap;
 enum Edge {
     Clause(usize),
     Polarity(bool),
-    Application(TypeId, TypeId, usize),
-    Symbol(Atom, TypeId),
-    Slot(AtomId, TypeId),
+    Application(ClosedType, ClosedType, usize),
+    Symbol(Atom, ClosedType),
+    Slot(AtomId, ClosedType),
 }
 // Disjoint entry points keep categories separate without a marker per key.
 const CLAUSES: usize = 0;
@@ -24,7 +24,7 @@ struct Node {
     children: FxHashMap<Edge, usize>,
     // Only variable-headed patterns can accept a longer application.
     // Keep these few alternatives in insertion order, off the common path.
-    applied: Option<Vec<(TypeId, TypeId, usize, usize)>>,
+    applied: Option<Vec<(ClosedType, ClosedType, usize, usize)>>,
     value: Option<usize>,
 }
 #[derive(Clone)]
@@ -35,7 +35,7 @@ pub struct ApplicationTree<T> {
 #[derive(Clone, Copy)]
 pub(crate) enum Task<'a> {
     Term(&'a Term),
-    Prefix(&'a Term, usize, TypeId),
+    Prefix(&'a Term, usize, ClosedType),
 }
 impl<T> Default for ApplicationTree<T> {
     fn default() -> Self {
@@ -214,7 +214,7 @@ impl<T> ApplicationTree<T> {
     }
 }
 impl<'a> Task<'a> {
-    fn parts(self) -> (Atom, TypeId, TypeId, &'a [Term]) {
+    fn parts(self) -> (Atom, ClosedType, ClosedType, &'a [Term]) {
         match self {
             Self::Term(t) => (t.head(), t.get_head_type(), t.get_term_type(), t.args()),
             Self::Prefix(t, n, result) => (t.head(), t.get_head_type(), result, &t.args()[..n]),
@@ -481,8 +481,8 @@ mod tests {
             let mut term = Term::parse("c1");
             for _ in 0..levels {
                 term = Term::new(
-                    crate::term::TypeId::new(0),
-                    crate::term::TypeId::new(0),
+                    crate::term::ClosedType::new(0),
+                    crate::term::ClosedType::new(0),
                     Term::parse("c2").head(),
                     vec![term],
                 );
@@ -523,14 +523,14 @@ mod tests {
         query.literals[1].positive = false;
         let t = &query.literals[1].left;
         query.literals[1].left = Term::new(
-            crate::term::TypeId::new(2),
+            crate::term::ClosedType::new(2),
             t.get_head_type(),
             t.head(),
             t.args().to_vec(),
         );
         let t = &query.literals[1].right;
         query.literals[1].right = Term::new(
-            crate::term::TypeId::new(2),
+            crate::term::ClosedType::new(2),
             t.get_head_type(),
             t.head(),
             t.args().to_vec(),
