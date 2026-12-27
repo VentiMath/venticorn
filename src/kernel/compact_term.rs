@@ -711,11 +711,9 @@ impl ThinTerm {
     pub fn get_head_term(&self) -> Self {
         Self::atom(*self.get_head_atom())
     }
-    pub fn is_higher_order(&self) -> bool {
-        self.get_head_atom().is_variable()
-    }
+
     pub fn has_any_applied_variable(&self) -> bool {
-        (!self.is_atomic() && self.is_higher_order())
+        (!self.is_atomic() && self.get_head_atom().is_variable())
             || self
                 .components
                 .windows(2)

@@ -183,10 +183,6 @@ impl Literal {
         self.right.is_true()
     }
 
-    pub fn is_higher_order(&self) -> bool {
-        self.left.is_higher_order() || self.right.is_higher_order()
-    }
-
     pub fn num_quantifiers(&self) -> AtomId {
         self.left
             .least_unused_variable()
