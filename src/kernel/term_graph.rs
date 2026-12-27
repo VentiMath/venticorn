@@ -112,13 +112,15 @@ enum Decomposition {
     // The term is just equal to an atom
     Atomic(Atom),
 
-    // Head and args
-    Compound(TermId, Vec<TermId>),
+    // A partially applied function and one argument.
+    Compound(TermId, TermId),
 }
 
 #[derive(Clone)]
 struct TermInfo {
-    term: Term,
+    // An internal prefix has no supplied result type. Preserve only the
+    // structure until a caller presents a typed spelling of that prefix.
+    term: Option<Term>,
     group: GroupId,
     decomp: Decomposition,
 
@@ -189,52 +191,29 @@ impl fmt::Display for CompoundId {
 
 #[derive(Debug, Eq, Hash, PartialEq, Clone)]
 struct CompoundKey {
-    head: GroupId,
-    args: Vec<GroupId>,
+    function: GroupId,
+    argument: GroupId,
 }
-
 impl CompoundKey {
-    fn remap_group(&mut self, small_group: GroupId, large_group: GroupId) {
-        if self.head == small_group {
-            self.head = large_group;
+    fn remap_group(&mut self, from: GroupId, to: GroupId) {
+        if self.function == from {
+            self.function = to;
         }
-        for arg in &mut self.args {
-            if *arg == small_group {
-                *arg = large_group;
-            }
+        if self.argument == from {
+            self.argument = to;
         }
     }
-
-    fn groups(&self) -> Vec<GroupId> {
-        let mut answer = vec![self.head];
-        answer.extend(self.args.iter().copied());
-        answer.sort();
-        answer.dedup();
-        answer
+    fn groups(&self) -> impl Iterator<Item = GroupId> {
+        std::iter::once(self.function)
+            .chain((self.function != self.argument).then_some(self.argument))
     }
-
     fn touches_group(&self, group: GroupId) -> bool {
-        if self.head == group {
-            return true;
-        }
-        self.args.contains(&group)
+        self.function == group || self.argument == group
     }
 }
-
 impl fmt::Display for CompoundKey {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}", self.head)?;
-        if !self.args.is_empty() {
-            write!(f, "(")?;
-            for (i, arg) in self.args.iter().enumerate() {
-                if i > 0 {
-                    write!(f, ", ")?;
-                }
-                write!(f, "{}", arg)?;
-            }
-            write!(f, ")")?;
-        }
-        Ok(())
+        write!(f, "{}({})", self.function, self.argument)
     }
 }
 
@@ -373,26 +352,21 @@ impl TermGraph {
     /// Returns None if this term isn't in the graph.
     #[cfg(test)]
     fn get_term_id(&self, term: &Term) -> Option<TermId> {
-        // Look up the head
-        let head_key = Decomposition::Atomic(term.head());
-        let head_id = *self.decompositions.get(&head_key)?;
-
-        if term.args().is_empty() {
-            return Some(head_id);
-        }
-
-        // Look up the args
-        let mut arg_ids = Vec::new();
+        let mut current = *self
+            .decompositions
+            .get(&Decomposition::Atomic(term.head()))?;
         for arg in term.args() {
-            arg_ids.push(self.get_term_id(arg)?);
+            current = *self
+                .decompositions
+                .get(&Decomposition::Compound(current, self.get_term_id(arg)?))?;
         }
-
-        let compound_key = Decomposition::Compound(head_id, arg_ids);
-        self.decompositions.get(&compound_key).copied()
+        Some(current)
     }
-
     fn get_term(&self, term_id: TermId) -> &Term {
-        &self.terms[term_id.get() as usize].term
+        self.terms[term_id.get() as usize]
+            .term
+            .as_ref()
+            .expect("a proof endpoint needs its typed spelling")
     }
 
     fn get_group_id(&self, term_id: TermId) -> GroupId {
@@ -480,7 +454,7 @@ impl TermGraph {
 
         let head = Term::atom(term.get_head_type(), term.head());
         let term_info = TermInfo {
-            term: head,
+            term: Some(head),
             group: group_id,
             decomp: key.clone(),
             adjacent: vec![],
@@ -499,17 +473,25 @@ impl TermGraph {
     // Inserts a term composition relationship.
     // If it's already in the graph, return the existing term id.
     // Otherwise, make a new term and group.
-    fn insert_term_compound(&mut self, term: &Term, head: TermId, args: Vec<TermId>) -> TermId {
-        let key = Decomposition::Compound(head, args);
+    fn insert_term_compound(
+        &mut self,
+        term: Option<&Term>,
+        function: TermId,
+        argument: TermId,
+    ) -> TermId {
+        let key = Decomposition::Compound(function, argument);
         if let Some(&id) = self.decompositions.get(&key) {
+            let entry = &mut self.terms[id.get() as usize];
+            if entry.term.is_none() {
+                entry.term = term.cloned();
+            }
             return id;
         }
-
         // Make a new term and group
         let term_id = TermId(u32::try_from(self.terms.len()).expect("graph ID capacity"));
         let group_id = GroupId(u32::try_from(self.groups.len()).expect("graph ID capacity"));
         let term_info = TermInfo {
-            term: term.clone(),
+            term: term.cloned(),
             group: group_id,
             decomp: key.clone(),
             adjacent: vec![],
@@ -527,9 +509,9 @@ impl TermGraph {
 
     // Adds a group composition relationship.
     // If we should combine groups, add them to the pending list.
-    fn insert_group_compound(&mut self, head: GroupId, args: Vec<GroupId>, result_term: TermId) {
+    fn insert_group_compound(&mut self, function: GroupId, argument: GroupId, result_term: TermId) {
         let result_group = self.get_group_id(result_term);
-        let key = CompoundKey { head, args };
+        let key = CompoundKey { function, argument };
         if let Some(&existing_result_term) = self.compound_map.get(&key) {
             let existing_result_group = self.get_group_id(existing_result_term);
             if existing_result_group != result_group {
@@ -542,7 +524,7 @@ impl TermGraph {
             return;
         }
 
-        // We need to make a new relatinoship
+        // Watch both argument and function for future merges.
         let compound_info = CompoundInfo {
             key: key.clone(),
             result_term,
@@ -563,28 +545,25 @@ impl TermGraph {
     /// Inserts a term.
     /// Makes a new term, group, and compound if necessary.
     pub fn insert_term(&mut self, term: &Term) -> TermId {
-        let head_term_id = self.insert_head(term);
-        if term.args().is_empty() {
-            return head_term_id;
+        let mut current = self.insert_head(term);
+        for (i, arg) in term.args().iter().enumerate() {
+            let argument = self.insert_term(arg);
+            let result = self.insert_term_compound(
+                (i + 1 == term.args().len()).then_some(term),
+                current,
+                argument,
+            );
+            // Recursive insertions may have merged either class.
+            self.insert_group_compound(
+                self.get_group_id(current),
+                self.get_group_id(argument),
+                result,
+            );
+            self.process_pending();
+            current = result;
         }
-        // Inserting a later argument can trigger congruence closure. Resolve
-        // representatives after all recursive insertions have finished.
-        let arg_term_ids: Vec<_> = term
-            .args()
-            .iter()
-            .map(|arg| self.insert_term(arg))
-            .collect();
-        let head_group_id = self.get_group_id(head_term_id);
-        let arg_group_ids = arg_term_ids
-            .iter()
-            .map(|&id| self.get_group_id(id))
-            .collect();
-        let result_term_id = self.insert_term_compound(term, head_term_id, arg_term_ids);
-        self.insert_group_compound(head_group_id, arg_group_ids, result_term_id);
-        self.process_pending();
-        result_term_id
+        current
     }
-
     fn representative(&self, group: GroupId) -> TermId {
         // Keep Boolean literals in predicate form when another member
         // of this class happened to be interned before true.
@@ -593,7 +572,12 @@ impl TermGraph {
                 return truth;
             }
         }
-        self.get_group_info(group).terms[0]
+        *self
+            .get_group_info(group)
+            .terms
+            .iter()
+            .find(|id| self.terms[id.get() as usize].term.is_some())
+            .expect("a clause refers to a typed term")
     }
     fn requeue(&mut self, detached: BTreeSet<ClauseId>) {
         for c in detached {
@@ -747,23 +731,17 @@ impl TermGraph {
     /// belong to a known compound. Follow equivalence classes recursively
     /// without assigning a new term or changing the graph's proof history.
     fn congruent_term_id(&self, term: &Term) -> Option<TermId> {
-        let head = *self
+        let mut current = *self
             .decompositions
             .get(&Decomposition::Atomic(term.head()))?;
-        if term.args().is_empty() {
-            return Some(head);
+        for arg in term.args() {
+            let id = self.congruent_term_id(arg)?;
+            current = *self.compound_map.get(&CompoundKey {
+                function: self.get_group_id(current),
+                argument: self.get_group_id(id),
+            })?;
         }
-        let args = term
-            .args()
-            .iter()
-            .map(|arg| self.congruent_term_id(arg).map(|id| self.get_group_id(id)))
-            .collect::<Option<Vec<_>>>()?;
-        self.compound_map
-            .get(&CompoundKey {
-                head: self.get_group_id(head),
-                args,
-            })
-            .copied()
+        Some(current)
     }
 
     /// Evaluate a relation using known term identities, without extending the graph.
@@ -1005,9 +983,9 @@ impl TermGraph {
         self.revisit_inequality(group1, group2);
     }
 
-    fn as_compound(&self, term: TermId) -> (TermId, &Vec<TermId>) {
+    fn as_compound(&self, term: TermId) -> (TermId, TermId) {
         match &self.terms[term.get() as usize].decomp {
-            Decomposition::Compound(head, args) => (*head, args),
+            Decomposition::Compound(function, argument) => (*function, *argument),
             _ => panic!("not a compound"),
         }
     }
@@ -1072,11 +1050,8 @@ impl TermGraph {
                 // We have a compound relationship between a_id and b_id
                 let (head_a, args_a) = self.as_compound(a_id);
                 let (head_b, args_b) = self.as_compound(b_id);
-                assert_eq!(args_a.len(), args_b.len());
                 self.expand_steps(head_a, head_b, output);
-                for (arg_a, arg_b) in args_a.iter().zip(args_b.iter()) {
-                    self.expand_steps(*arg_a, *arg_b, output);
-                }
+                self.expand_steps(args_a, args_b, output);
             }
 
             if let Some(source) = step {
@@ -1101,11 +1076,8 @@ impl TermGraph {
                 None => {
                     let (head_a, args_a) = self.as_compound(term_a);
                     let (head_b, args_b) = self.as_compound(term_b);
-                    assert_eq!(args_a.len(), args_b.len());
                     self.get_step_ids_helper(head_a, head_b, output);
-                    for (arg_a, arg_b) in args_a.iter().zip(args_b.iter()) {
-                        self.get_step_ids_helper(*arg_a, *arg_b, output);
-                    }
+                    self.get_step_ids_helper(args_a, args_b, output);
                 }
             }
         }
@@ -2052,12 +2024,31 @@ fn compact_graph_admission_checks_every_literal_before_mutation() {
 }
 
 #[test]
-fn a_flat_compound_does_not_track_its_intermediate_function() {
-    let mut g = TermGraph::new();
-    let x = g.insert_str("c1(c2,c3)");
-    let y = g.insert_str("c4(c5,c3)");
-    let f = g.insert_str("c1(c2)");
-    let h = g.insert_str("c4(c5)");
-    g.set_eq(f, h, StepId(0));
-    g.assert_ne(x, y);
+fn merging_prefixes_explains_later_congruence() {
+    for early in [true, false] {
+        let mut g = TermGraph::new();
+        if early {
+            g.insert_str("c1(c2,c3)");
+            g.insert_str("c4(c5,c3)");
+        }
+        let f = g.insert_str("c1(c2)");
+        let m = g.insert_str("c6");
+        let h = g.insert_str("c4(c5)");
+        g.set_eq(f, m, StepId(3));
+        g.set_eq(m, h, StepId(5));
+        let x = g.insert_str("c1(c2,c3)");
+        let y = g.insert_str("c4(c5,c3)");
+        let z = g.insert_str("c4(c5,c7)");
+        g.assert_eq(x, y);
+        g.assert_ne(x, z);
+        assert_eq!(g.get_step_ids(x, y), vec![3, 5]);
+        let a = g.get_str("c3");
+        let b = g.get_str("c7");
+        g.set_eq(a, b, StepId(8));
+        assert_eq!(g.get_step_ids(x, z), vec![3, 5, 8]);
+        g.set_terms_not_equal(x, z, StepId(9));
+        let c = g.get_contradiction().unwrap();
+        assert_eq!(c.rewrite_chain.len(), 3);
+        g.validate();
+    }
 }
