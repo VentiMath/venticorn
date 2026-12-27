@@ -2059,3 +2059,17 @@ fn merging_prefixes_explains_later_congruence() {
         g.validate();
     }
 }
+
+#[test]
+fn a_later_prefix_reuses_the_application_and_supplies_its_spelling() {
+    let mut graph = TermGraph::new();
+    let whole = Term::parse("c1(c2,c3)");
+    let prefix = Term::parse("c1(c2)");
+    let original = graph.insert_term(&whole);
+    let partial = graph.get_term_id(&prefix).unwrap();
+    let count = graph.terms.len();
+    assert_eq!(graph.insert_term(&prefix), partial);
+    assert_eq!(graph.get_term(partial), &prefix);
+    assert_eq!(graph.insert_term(&whole), original);
+    assert_eq!(graph.terms.len(), count);
+}
