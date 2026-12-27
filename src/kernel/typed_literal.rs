@@ -154,6 +154,8 @@ impl Literal {
         }
     }
 
+    /// Parse a structural literal fixture without checking declarations.
+    /// Use parse_with_context for type-checked input.
     pub fn parse(s: &str) -> Literal {
         if s.contains(" != ") {
             let mut parts = s.split(" != ");

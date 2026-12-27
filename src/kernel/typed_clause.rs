@@ -244,6 +244,8 @@ impl Clause {
         Clause::new(vec![])
     }
 
+    /// Parse a structural clause fixture without checking declarations.
+    /// Use parse_with_context for type-checked input.
     pub fn parse(s: &str) -> Clause {
         Clause::new(
             s.split(" or ")
