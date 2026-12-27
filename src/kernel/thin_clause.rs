@@ -537,3 +537,32 @@ fn extensionality_requires_distinct_functions_and_a_shared_argument() {
     assert!(reduce("c0(x0) = c0(x1)").is_none());
     assert!(reduce("c0 = c1").is_none());
 }
+
+#[test]
+fn factoring_projects_the_unifier_output_instead_of_the_input_prefix() {
+    use crate::{
+        acorn_type::AcornType,
+        term::{BOOL, EMPTY},
+    };
+    let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let (k, _) = super::kernel_context::KernelContext::test_constants(
+        &[f, AcornType::Bool, AcornType::Bool],
+        true,
+    );
+    let local = LocalContext::new(vec![EMPTY, BOOL, BOOL]);
+    let c = ThinClause::from_literals_unnormalized(
+        vec![
+            ThinLiteral::parse("c0(x1) = c1"),
+            ThinLiteral::parse("c0(x2) = c2"),
+        ],
+        local,
+        &k,
+    )
+    .unwrap();
+    let outputs = c.equality_factorings(&k).unwrap();
+    assert!(!outputs.is_empty());
+    for result in outputs {
+        assert_eq!(result.get_local_context().var_types, [BOOL]);
+        result.materialize(&k).unwrap();
+    }
+}
