@@ -30,3 +30,5 @@ pub mod thin_literal;
 pub mod thin_clause;
 
 pub mod thin_term;
+
+pub mod trace;
