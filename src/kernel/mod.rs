@@ -54,3 +54,6 @@ pub mod display;
 pub mod closed_type;
 
 pub mod pattern_tree;
+
+#[cfg(test)]
+mod application_fingerprint;
