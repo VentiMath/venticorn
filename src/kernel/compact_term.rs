@@ -893,19 +893,7 @@ impl ThinTerm {
         &mut self,
         local: &LocalContext,
     ) -> Result<LocalContext, &'static str> {
-        let mut ids = Vec::new();
-        let mut remap = vec![None; self.least_unused_variable()];
-        for atom in self.iter_atoms() {
-            if let Atom::Variable(id) = atom {
-                let slot = &mut remap[usize::from(*id)];
-                if slot.is_none() {
-                    *slot = Some(AtomId::try_from(ids.len()).map_err(|_| "variable overflow")?);
-                    ids.push(*id);
-                }
-            }
-        }
-        let out = local.project(&ids)?;
-        let slots: Vec<_> = remap.into_iter().map(Option::unwrap_or_default).collect();
+        let (slots, out) = local.variable_projection(self.iter_atoms())?;
         *self = self.remap_variables(&slots)?;
         Ok(out)
     }

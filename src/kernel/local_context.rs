@@ -188,3 +188,30 @@ fn a_projected_function_keeps_its_signature() {
         .validate_in(&super::type_store::TypeStore::new())
         .is_err());
 }
+
+impl LocalContext {
+    /// Assign a dense slot to each observed variable in first-use order.
+    /// Check every reference before any term is rewritten.
+    pub(super) fn variable_projection<'a>(
+        &self,
+        atoms: impl Iterator<Item = &'a crate::atom::Atom>,
+    ) -> Result<(Vec<crate::atom::AtomId>, Self), &'static str> {
+        use crate::atom::{Atom, AtomId};
+        let mut slots = vec![None; self.len()];
+        let mut types = vec![];
+        for a in atoms {
+            if let Atom::Variable(id) = *a {
+                let index = usize::from(id);
+                let slot = slots.get_mut(index).ok_or("unbound variable")?;
+                if slot.is_none() {
+                    *slot = Some(AtomId::try_from(types.len()).map_err(|_| "variable overflow")?);
+                    types.push(self.var_types[index]);
+                }
+            }
+        }
+        Ok((
+            slots.into_iter().map(Option::unwrap_or_default).collect(),
+            Self::new(types),
+        ))
+    }
+}
