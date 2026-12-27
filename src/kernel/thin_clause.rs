@@ -274,3 +274,14 @@ fn normalization_preserves_slots_and_rejects_missing_variables() {
     c.normalize().unwrap();
     assert_eq!(c, once);
 }
+
+impl ThinClause {
+    pub fn with_context(
+        literals: Vec<ThinLiteral>,
+        context: &LocalContext,
+    ) -> Result<Self, &'static str> {
+        let mut clause = Self::new(literals, context.clone());
+        clause.normalize()?;
+        Ok(clause)
+    }
+}
