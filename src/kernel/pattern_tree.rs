@@ -337,11 +337,12 @@ impl<T> ApplicationTree<Vec<T>> {
             None => Some(vec![value]),
         });
     }
-    /// Each match sees just its own bindings. Return true to stop early.
+    /// A callback can stop enumeration once it has a usable binding.
+    /// Borrow the alternatives in insertion order without exposing storage.
     pub(crate) fn select_matches<'a>(
         &self,
         t: &'a Term,
-        mut select: impl FnMut(&Vec<T>, &[Task<'a>]) -> bool,
+        mut select: impl FnMut(&[T], &[Task<'a>]) -> bool,
     ) {
         if let Some(&root) = self.nodes[0].children.get(&Edge::Term(t.get_term_type())) {
             self.walk(
@@ -349,7 +350,7 @@ impl<T> ApplicationTree<Vec<T>> {
                 &mut vec![Task::Term(t)],
                 &mut vec![],
                 100,
-                &mut select,
+                &mut |rules, bindings| select(rules.as_slice(), bindings),
             );
         }
     }

@@ -1,6 +1,6 @@
 // Modified for Venticorn.
-// The RewriteTree stores a set of potential rewrites.
-// A given pattern can be rewritten to multiple different output terms.
+//! Each pattern can yield several rewrites. The input term determines the
+//! result type for lookup. Only output instantiation needs a fresh slot range.
 
 use crate::atom::AtomId;
 use crate::kernel::pattern_tree::{ApplicationTree as PatternTree, Task};
