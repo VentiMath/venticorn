@@ -1,5 +1,6 @@
 // Modified for Venticorn.
 //! Differential checks use insertion positions so duplicate payloads remain distinct.
+use super::unifier::{Scope, Unifier};
 use super::{application_fingerprint as new, argument_fingerprint as old};
 use crate::{literal::Literal, term::Term};
 
@@ -26,11 +27,13 @@ impl<T> FingerprintUnifier<T> {
     pub fn find_unifying(&self, term: &Term) -> Vec<&T> {
         let old = self.old.find_unifying(term);
         let new = self.new.find_unifying(term);
-        for id in old {
-            if !new.contains(&id) {
-                eprintln!(
-                    "Candidate omitted by application filter: {:?}",
-                    self.entries[*id].0
+        let seen: fxhash::FxHashSet<_> = new.iter().copied().copied().collect();
+        for &id in old {
+            if !seen.contains(&id) {
+                let other = &self.entries[id].0;
+                assert!(
+                    !Unifier::new().unify(Scope::LEFT, term, Scope::RIGHT, other),
+                    "lost unifier match {term:?} against {other:?}"
                 );
             }
         }
@@ -107,5 +110,35 @@ impl<T> FingerprintUnifier<T> {
     ) -> Result<Vec<&T>, &'static str> {
         t.get_term_type_with_context(local, kernel)?;
         Ok(self.find_unifying(t))
+    }
+}
+
+#[test]
+fn all_real_unifiers_survive_binary_filtering() {
+    let mut index = FingerprintUnifier::new();
+    let terms = [
+        "c1",
+        "x0",
+        "c1(x0)",
+        "x0(c1)",
+        "x1(c1,c2)",
+        "c2(c3,c1)",
+        "c4(c1,c2,c3)",
+        "c1(c2(c3))",
+        "x0(x1,x1)",
+        "c2(x1,x1)",
+        "c2(x0(c1))",
+    ]
+    .map(Term::parse);
+    for (i, t) in terms.iter().enumerate() {
+        index.insert(t, i)
+    }
+    for x in &terms {
+        let found = index.find_unifying(x);
+        for (i, y) in terms.iter().enumerate() {
+            if Unifier::new().unify(Scope::LEFT, x, Scope::RIGHT, y) {
+                assert!(found.contains(&&i), "{x:?} vs {y:?}");
+            }
+        }
     }
 }
