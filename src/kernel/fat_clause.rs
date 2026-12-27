@@ -1077,11 +1077,7 @@ impl Clause {
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<(), &'static str> {
         for lit in &self.literals {
-            if lit.left.get_term_type_with_context(local, kernel)?
-                != lit.right.get_term_type_with_context(local, kernel)?
-            {
-                return Err("incompatible literal types");
-            }
+            lit.validate_in(local, kernel)?;
         }
         Ok(())
     }

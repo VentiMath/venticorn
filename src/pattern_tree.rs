@@ -942,3 +942,48 @@ mod tests {
         assert!(set.find_generalization(&lit).unwrap().0);
     }
 }
+
+impl<T> PatternTree<T> {
+    /// Validate both sides before constructing the type and polarity prefix.
+    pub fn insert_clause_in(
+        &mut self,
+        clause: Clause,
+        value: T,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        clause.validate_in(local, kernel)?;
+        self.insert_clause(clause, value);
+        Ok(())
+    }
+    pub fn find_clause_in(
+        &self,
+        clause: &Clause,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<Option<&T>, &'static str> {
+        clause.validate_in(local, kernel)?;
+        Ok(self.find_clause(clause))
+    }
+}
+#[test]
+fn invalid_types_never_enter_pattern_keys() {
+    use crate::kernel::{kernel_context::KernelContext, local_context::LocalContext};
+    let k = KernelContext::new();
+    let local = LocalContext::new(vec![crate::term::BOOL]);
+    let x = Term::atom(crate::term::BOOL, Atom::Variable(0));
+    let c = Clause {
+        literals: vec![Literal::positive(x)],
+    };
+    let mut tree = PatternTree::new();
+    assert!(tree
+        .insert_clause_in(c.clone(), 1, &LocalContext::empty(), &k)
+        .is_err());
+    assert!(tree.values.is_empty());
+    tree.insert_clause_in(c.clone(), 2, &local, &k).unwrap();
+    assert!(tree.find_clause_in(&c, &LocalContext::empty(), &k).is_err());
+    let g = Clause {
+        literals: vec![Literal::positive(Term::new_true())],
+    };
+    assert_eq!(tree.find_clause_in(&g, &local, &k).unwrap(), Some(&2));
+}
