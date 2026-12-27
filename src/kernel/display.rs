@@ -1,25 +1,26 @@
+// Modified for Venticorn.
 use std::fmt;
 
+use super::kernel_context::KernelContext;
 use crate::atom::Atom;
 use crate::clause::Clause;
 use crate::literal::Literal;
-use crate::normalizer::Normalizer;
 use crate::term::Term;
 
 struct DisplayAtom<'a> {
     atom: Atom,
-    normalizer: &'a Normalizer,
+    context: &'a KernelContext,
 }
 
 impl fmt::Display for DisplayAtom<'_> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}", self.normalizer.atom_str(&self.atom))
+        write!(f, "{}", self.context.atom_str(&self.atom))
     }
 }
 
 pub struct DisplayTerm<'a> {
     pub term: &'a Term,
-    pub normalizer: &'a Normalizer,
+    pub context: &'a KernelContext,
 }
 
 impl fmt::Display for DisplayTerm<'_> {
@@ -29,7 +30,7 @@ impl fmt::Display for DisplayTerm<'_> {
             "{}",
             DisplayAtom {
                 atom: self.term.head(),
-                normalizer: self.normalizer
+                context: self.context
             }
         )?;
         if self.term.args().len() > 0 {
@@ -43,7 +44,7 @@ impl fmt::Display for DisplayTerm<'_> {
                     "{}",
                     DisplayTerm {
                         term: arg,
-                        normalizer: self.normalizer
+                        context: self.context
                     }
                 )?;
             }
@@ -55,14 +56,14 @@ impl fmt::Display for DisplayTerm<'_> {
 
 struct DisplayLiteral<'a> {
     literal: &'a Literal,
-    normalizer: &'a Normalizer,
+    context: &'a KernelContext,
 }
 
 impl DisplayLiteral<'_> {
     fn term<'a>(&'a self, term: &'a Term) -> DisplayTerm<'a> {
         DisplayTerm {
             term,
-            normalizer: self.normalizer,
+            context: self.context,
         }
     }
 }
@@ -97,7 +98,7 @@ impl fmt::Display for DisplayLiteral<'_> {
 
 pub struct DisplayClause<'a> {
     pub clause: &'a Clause,
-    pub normalizer: &'a Normalizer,
+    pub context: &'a KernelContext,
 }
 
 impl fmt::Display for DisplayClause<'_> {
@@ -114,7 +115,7 @@ impl fmt::Display for DisplayClause<'_> {
                 "{}",
                 DisplayLiteral {
                     literal,
-                    normalizer: self.normalizer
+                    context: self.context
                 }
             )?;
         }

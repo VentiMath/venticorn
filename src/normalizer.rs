@@ -266,7 +266,7 @@ impl Normalizer {
     pub(crate) fn display_clause<'a>(&'a self, clause: &'a Clause) -> DisplayClause<'a> {
         DisplayClause {
             clause,
-            normalizer: self,
+            context: self.kernel_context(),
         }
     }
 
@@ -1191,20 +1191,7 @@ impl Normalizer {
     }
 
     pub fn atom_str(&self, atom: &Atom) -> String {
-        match atom {
-            Atom::True => "true".to_string(),
-            Atom::Symbol(crate::atom::Symbol::GlobalConstant(i)) => {
-                self.map.name_for_global_id(*i).to_string()
-            }
-            Atom::Symbol(crate::atom::Symbol::ScopedConstant(i)) => {
-                self.map.name_for_local_id(*i).to_string()
-            }
-            Atom::Symbol(crate::atom::Symbol::Monomorph(i)) => {
-                self.map.get_monomorph(*i).to_string()
-            }
-            Atom::Variable(i) => format!("x{}", i),
-            Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => format!("s{}", i),
-        }
+        self.map.atom_str(atom)
     }
 
     /// When you denormalize and renormalize a clause, you should get the same thing.
@@ -1256,7 +1243,7 @@ impl Normalizer {
             self.check_denormalize_renormalize(clause);
             let c = DisplayClause {
                 clause,
-                normalizer: self,
+                context: self.kernel_context(),
             };
             let a = c.to_string();
             if a != expected[i] {
@@ -1816,7 +1803,7 @@ mod prepared_instance_normalization_tests {
                 "{}",
                 DisplayClause {
                     clause: &clause,
-                    normalizer: &normalizer
+                    context: normalizer.kernel_context()
                 }
             ),
             "Foo.mul(x0, x0) = Foo.mul(x0, x0)"
