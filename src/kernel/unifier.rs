@@ -1011,7 +1011,14 @@ impl ScopedUnifier<'_> {
             .maps
             .iter()
             .flat_map(|m| m.iter().flat_map(|(_, t)| t.iter_vars()));
-        let local = LocalContext::from_variables(assigned.chain(vars))?;
+        let declared = self
+            .output_context()
+            .var_types
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, t)| (i as AtomId, t));
+        let local = LocalContext::from_variables(declared.chain(assigned).chain(vars))?;
         if local.var_types.len() != engine.maps[0].len() {
             return Err("incomplete output context");
         }
@@ -1133,4 +1140,56 @@ fn compact_unification_does_not_publish_a_failed_binding() {
     assert!(u.output_context().var_types.is_empty());
     assert!(u.unify_compact(a, &x, b, &ThinTerm::new_true()).unwrap());
     assert!(u.apply_compact(a, &x).unwrap().is_true());
+}
+
+impl<'k> ScopedUnifier<'k> {
+    /// Seeded output terms may refer to slots absent from the input clause.
+    /// Reserve the complete output scope, including trailing unused declarations.
+    pub fn with_map(
+        kernel: &'k KernelContext,
+        source: LocalContext,
+        output: LocalContext,
+        map: VariableMap,
+    ) -> Result<(Self, Scope), &'static str> {
+        if output.var_types.len() > usize::from(AtomId::MAX) + 1 {
+            return Err("too many output variables");
+        }
+        for ty in source.var_types.iter().chain(&output.var_types) {
+            kernel.try_get_type(*ty).ok_or("unknown type")?;
+        }
+        map.validate_in(&source, &output, kernel)?;
+        let (mut engine, scope) = Unifier::with_map(map);
+        while engine.maps[0].len() < output.var_types.len() {
+            engine.maps[0].push_none();
+        }
+        Ok((
+            Self {
+                kernel,
+                scopes: vec![output, source],
+                engine,
+            },
+            scope,
+        ))
+    }
+}
+#[test]
+fn a_seeded_map_reserves_unused_output_slots() {
+    use crate::term::BOOL;
+    let k = KernelContext::new();
+    let mut map = VariableMap::new();
+    let x = |id| Term::atom(BOOL, Atom::Variable(id));
+    map.set(0, x(1));
+    let source = LocalContext::new(vec![BOOL; 2]);
+    assert!(ScopedUnifier::with_map(
+        &k,
+        source.clone(),
+        LocalContext::new(vec![BOOL]),
+        map.clone()
+    )
+    .is_err());
+    let (mut u, s) =
+        ScopedUnifier::with_map(&k, source, LocalContext::new(vec![BOOL; 3]), map).unwrap();
+    assert_eq!(u.apply(s, &x(0)).unwrap(), x(1));
+    assert_eq!(u.apply(s, &x(1)).unwrap(), x(3));
+    assert_eq!(u.output_context().var_types, vec![BOOL; 4]);
 }
