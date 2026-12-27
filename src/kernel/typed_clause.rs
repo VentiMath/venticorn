@@ -860,3 +860,26 @@ impl Clause {
         Ok(clause)
     }
 }
+
+#[test]
+fn checked_clause_parsing_rejects_bad_signatures_before_normalizing() {
+    use crate::{
+        acorn_type::AcornType,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+    };
+    let b = AcornType::Bool;
+    let f = AcornType::functional(vec![b.clone()], b.clone());
+    let (k, _) = KernelContext::test_constants(&[b.clone(), b, f], true);
+    let parse = |s: &str| Clause::parse_with_context(s, &LocalContext::empty(), &k);
+    for text in [
+        "c0(c1)",
+        "c2 = c0",
+        "c2(c2)",
+        "x0 = c0",
+        "c2(c1,c0)",
+        "c0(c1) = c0(c1)",
+    ] {
+        assert!(parse(text).is_err(), "{text}");
+    }
+    assert_eq!(parse("c2(c0) = c1").unwrap().len(), 1);
+}
