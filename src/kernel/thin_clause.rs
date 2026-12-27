@@ -228,27 +228,12 @@ impl ThinClause {
         self.literals.sort_unstable();
         self.literals.dedup();
         loop {
-            let mut remap = vec![None; self.least_unused_variable()];
-            let mut types = Vec::new();
-            for atom in self.iter_atoms() {
-                if let Atom::Variable(id) = atom {
-                    let i = usize::from(*id);
-                    if remap[i].is_none() {
-                        let slot = u16::try_from(types.len()).map_err(|_| "variable overflow")?;
-                        remap[i] = Some(slot);
-                        types.push(self.context.var_types[i]);
-                    }
-                }
-            }
-            let indices: Vec<_> = remap.into_iter().map(Option::unwrap_or_default).collect();
+            self.normalize_var_ids_no_flip()?;
             for lit in &mut self.literals {
-                lit.left = lit.left.remap_variables(&indices)?;
-                lit.right = lit.right.remap_variables(&indices)?;
                 if !lit.is_normalized() {
                     lit.flip();
                 }
             }
-            self.context = LocalContext::new(types);
             if self.literals.windows(2).all(|w| w[0] <= w[1]) {
                 return Ok(());
             }
@@ -331,4 +316,86 @@ fn compact_storage_keeps_raw_trace_positions() {
     assert_eq!(encoded.literals[0].right.atomic_variable(), Some(1));
     #[cfg(feature = "thin")]
     assert_eq!(encoded.materialize(&kernel).unwrap(), c);
+}
+
+impl ThinClause {
+    /// Compact the declarations without moving or reversing a trace position.
+    pub fn normalize_var_ids_no_flip(&mut self) -> Result<(), &'static str> {
+        if self.least_unused_variable() > self.context.var_types.len() {
+            return Err("unbound variable");
+        }
+        let mut remap = vec![None; self.least_unused_variable()];
+        let mut types = Vec::new();
+        for atom in self.iter_atoms() {
+            if let Atom::Variable(id) = atom {
+                let i = usize::from(*id);
+                if remap[i].is_none() {
+                    let slot = u16::try_from(types.len()).map_err(|_| "variable overflow")?;
+                    remap[i] = Some(slot);
+                    types.push(self.context.var_types[i]);
+                }
+            }
+        }
+        let indices: Vec<_> = remap.into_iter().map(Option::unwrap_or_default).collect();
+        for lit in &mut self.literals {
+            lit.left = lit.left.remap_variables(&indices)?;
+            lit.right = lit.right.remap_variables(&indices)?;
+        }
+        self.context = LocalContext::new(types);
+        Ok(())
+    }
+    pub fn has_any_applied_variable(&self) -> bool {
+        self.literals
+            .iter()
+            .any(ThinLiteral::has_any_applied_variable)
+    }
+    pub fn validate_in(
+        &self,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        for ty in &self.context.var_types {
+            kernel
+                .try_get_type(*ty)
+                .ok_or("invalid variable declaration")?;
+        }
+        for literal in &self.literals {
+            literal.validate_in(&self.context, kernel)?;
+        }
+        Ok(())
+    }
+    pub fn from_literals_unnormalized(
+        literals: Vec<ThinLiteral>,
+        context: LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        let c = Self { literals, context };
+        c.validate_in(kernel)?;
+        Ok(c)
+    }
+    pub fn from_literal(
+        literal: ThinLiteral,
+        context: LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        let mut c = Self::from_literals_unnormalized(vec![literal], context, kernel)?;
+        c.normalize()?;
+        Ok(c)
+    }
+}
+#[test]
+fn compact_trace_remapping_keeps_direction_and_multiplicity() {
+    use super::thin_term::ThinTerm;
+    use crate::term::BOOL;
+    let k = super::kernel_context::KernelContext::new();
+    let lit = ThinLiteral::equals(ThinTerm::new_true(), ThinTerm::new_variable(2));
+    let mut c = ThinClause::from_literals_unnormalized(
+        vec![lit.clone(), lit],
+        LocalContext::new(vec![BOOL; 3]),
+        &k,
+    )
+    .unwrap();
+    c.normalize_var_ids_no_flip().unwrap();
+    assert!(c.literals[0].left.is_true());
+    assert_eq!(c.literals[1].right.atomic_variable(), Some(0));
+    assert_eq!(c.context.var_types, vec![BOOL]);
 }
