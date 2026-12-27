@@ -52,6 +52,7 @@ fn closed_handles_expand_through_the_declaring_store() {
     ));
     let e = k.type_expression(f).unwrap();
     let b = k.type_expression(BOOL).unwrap();
+    assert_eq!(k.resolve_expression(e.view()), Ok(f));
     assert_eq!(e.view().split_pi(), Some((b.view(), b.view())));
     assert!(k.type_expression(ClosedType::MAX).is_err());
 }
@@ -79,10 +80,55 @@ fn constructor_arguments_include_arrows_and_nested_types() {
     let inner = AcornType::Data(pair.clone(), vec![AcornType::Bool, f]);
     let ty = k.add_type(&AcornType::Data(pair.clone(), vec![inner, AcornType::Bool]));
     let e = k.type_expression(ty).unwrap();
+    assert_eq!(k.resolve_expression(e.view()), Ok(ty));
     let (head, args) = e.view().as_application().unwrap();
     assert_eq!(Some(head), k.datatype_to_ground_id(&pair));
     assert_eq!(args[1], k.type_expression(BOOL).unwrap().view());
     let (nested, children) = args[0].as_application().unwrap();
     assert_eq!(head, nested);
     assert!(children[1].split_pi().is_some());
+}
+
+impl TypeStore {
+    /// Resolve a checked expression without registering a missing declaration.
+    pub fn resolve_expression(&self, view: TypeView<'_>) -> Result<ClosedType, &'static str> {
+        fn resolve(
+            store: &TypeStore,
+            v: TypeView<'_>,
+            depth: usize,
+        ) -> Result<ClosedType, &'static str> {
+            use crate::acorn_type::AcornType;
+            if depth > 256 {
+                return Err("type nesting limit");
+            }
+            if let Some(TypeAtom::Ground(g)) = v.atom() {
+                return store
+                    .get_ground_type_id(g.to_closed_type())
+                    .filter(|id| *id == g)
+                    .map(GroundTypeId::to_closed_type)
+                    .ok_or("unknown ground type");
+            }
+            let child = |c| resolve(store, c, depth + 1).map(|t| store.get_type(t).clone());
+            let ty = if let Some((input, output)) = v.split_pi() {
+                AcornType::functional(vec![child(input)?], child(output)?)
+            } else {
+                let (head, args) = v.as_application().ok_or("invalid type constructor")?;
+                let Some(AcornType::Data(data, empty)) = store.try_get_type(head.to_closed_type())
+                else {
+                    return Err("unknown type constructor");
+                };
+                if !empty.is_empty() {
+                    return Err("expected bare constructor");
+                }
+                AcornType::Data(
+                    data.clone(),
+                    args.into_iter().map(child).collect::<Result<_, _>>()?,
+                )
+            };
+            store
+                .get_closed_type(&ty)
+                .map_err(|_| "unregistered type expression")
+        }
+        resolve(self, view, 0)
+    }
 }
