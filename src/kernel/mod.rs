@@ -45,7 +45,7 @@ pub mod kernel_context;
 
 mod ordering;
 
-pub mod aliases;
+pub(crate) mod stored_definition;
 
 mod inference;
 

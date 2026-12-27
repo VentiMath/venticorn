@@ -1,5 +1,5 @@
 // Modified for Venticorn.
-use super::aliases::typed::{Clause, Literal, Term};
+use super::{typed_clause::Clause, typed_literal::Literal, typed_term::Term};
 use crate::atom::{Atom, AtomId};
 use crate::term::TypeId;
 
@@ -11,7 +11,7 @@ pub struct Bindings<T> {
 }
 
 pub type VariableMap = Bindings<Term>;
-pub type KernelVariableMap = Bindings<super::aliases::Term>;
+pub type KernelVariableMap = Bindings<super::compact_term::ThinTerm>;
 
 impl<T> Default for Bindings<T> {
     fn default() -> Self {
@@ -451,10 +451,10 @@ fn partial_instantiation_preserves_missing_heads_and_output_slots() {
 #[test]
 fn selected_bindings_preserve_holes_and_repeated_variables() {
     let mut map = KernelVariableMap::new();
-    let term = super::aliases::Term::parse("c0(x0)");
+    let term = super::compact_term::ThinTerm::parse("c0(x0)");
     assert!(map.match_var(2, &term));
     assert!(map.match_var(2, &term));
-    assert!(!map.match_var(2, &super::aliases::Term::parse("c1")));
+    assert!(!map.match_var(2, &super::compact_term::ThinTerm::parse("c1")));
     assert_eq!(map.get(0), None);
     assert_eq!(map.get_mapping(2), Some(&term));
 }
