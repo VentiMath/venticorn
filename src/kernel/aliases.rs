@@ -1,0 +1,26 @@
+// Modified for Venticorn.
+//! Type aliases that switch between Fat and Thin implementations based on feature flags.
+
+#[cfg(not(feature = "thin"))]
+pub use crate::kernel::fat_clause::FatClause as Clause;
+#[cfg(not(feature = "thin"))]
+pub use crate::kernel::fat_literal::FatLiteral as Literal;
+#[cfg(not(feature = "thin"))]
+pub use crate::kernel::fat_term::FatTerm as Term;
+
+#[cfg(feature = "thin")]
+pub use crate::kernel::thin_clause::ThinClause as Clause;
+#[cfg(feature = "thin")]
+pub use crate::kernel::thin_literal::ThinLiteral as Literal;
+#[cfg(feature = "thin")]
+pub use crate::kernel::thin_term::ThinTerm as Term;
+
+/// Public compatibility types keep typed clients independent of the storage feature.
+pub mod typed {
+    pub use crate::kernel::{fat_clause::Clause, fat_literal::Literal, fat_term::Term};
+}
+#[test]
+fn common_literal_notation() {
+    let lit = Literal::parse("not c0(x0)");
+    assert_eq!(lit.to_string(), "not c0(x0)");
+}
