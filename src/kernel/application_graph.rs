@@ -2022,3 +2022,33 @@ fn compact_graph_admission_checks_every_literal_before_mutation() {
     g.insert_compact(&c, StepId(0), &k).unwrap();
     assert!(g.has_contradiction());
 }
+
+#[test]
+fn merging_prefixes_explains_later_congruence() {
+    for early in [true, false] {
+        let mut g = TermGraph::new();
+        if early {
+            g.insert_str("c1(c2,c3)");
+            g.insert_str("c4(c5,c3)");
+        }
+        let f = g.insert_str("c1(c2)");
+        let m = g.insert_str("c6");
+        let h = g.insert_str("c4(c5)");
+        g.set_eq(f, m, StepId(3));
+        g.set_eq(m, h, StepId(5));
+        let x = g.insert_str("c1(c2,c3)");
+        let y = g.insert_str("c4(c5,c3)");
+        let z = g.insert_str("c4(c5,c7)");
+        g.assert_eq(x, y);
+        g.assert_ne(x, z);
+        assert_eq!(g.get_step_ids(x, y), vec![3, 5]);
+        let a = g.get_str("c3");
+        let b = g.get_str("c7");
+        g.set_eq(a, b, StepId(8));
+        assert_eq!(g.get_step_ids(x, z), vec![3, 5, 8]);
+        g.set_terms_not_equal(x, z, StepId(9));
+        let c = g.get_contradiction().unwrap();
+        assert_eq!(c.rewrite_chain.len(), 3);
+        g.validate();
+    }
+}

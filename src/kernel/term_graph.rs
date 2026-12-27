@@ -2050,3 +2050,14 @@ fn compact_graph_admission_checks_every_literal_before_mutation() {
     g.insert_compact(&c, StepId(0), &k).unwrap();
     assert!(g.has_contradiction());
 }
+
+#[test]
+fn a_flat_compound_does_not_track_its_intermediate_function() {
+    let mut g = TermGraph::new();
+    let x = g.insert_str("c1(c2,c3)");
+    let y = g.insert_str("c4(c5,c3)");
+    let f = g.insert_str("c1(c2)");
+    let h = g.insert_str("c4(c5)");
+    g.set_eq(f, h, StepId(0));
+    g.assert_ne(x, y);
+}
