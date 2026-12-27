@@ -9,7 +9,7 @@ use crate::constant_map::ConstantMap;
 use crate::literal::Literal;
 use crate::names::GlobalName;
 use crate::term::{Term, TypeId};
-use crate::type_map::TypeMap;
+use crate::type_map::TypeStore;
 
 // Check the first-order type boundary before assigning prover type IDs.
 pub(crate) fn check_normalized_type(acorn_type: &AcornType) -> Result<(), String> {
@@ -70,7 +70,12 @@ impl From<bool> for NewConstantType {
 #[derive(Clone)]
 pub struct NormalizationMap {
     constants: ConstantMap,
-    types: TypeMap,
+    types: TypeStore,
+    // Complete instances map to their atom and effective type ID.
+    monomorph_to_id: HashMap<ConstantInstance, (Atom, TypeId)>,
+
+    // Reverse entries retain every ordered actual and the canonical owner.
+    id_to_monomorph: Vec<ConstantInstance>,
     constant_types: HashMap<GlobalName, TypeId>,
 }
 
@@ -78,7 +83,9 @@ impl NormalizationMap {
     pub fn new() -> Self {
         Self {
             constants: ConstantMap::new(),
-            types: TypeMap::new(),
+            types: TypeStore::new(),
+            id_to_monomorph: vec![],
+            monomorph_to_id: HashMap::new(),
             constant_types: HashMap::new(),
         }
     }
@@ -140,7 +147,7 @@ impl NormalizationMap {
         if c.params.is_empty() {
             self.term_from_constant(c, policy == NewConstantType::Local)?;
         } else {
-            self.types.register_monomorph(c)?;
+            self.register_monomorph(c)?;
         }
         Ok(())
     }
@@ -231,7 +238,7 @@ impl NormalizationMap {
         if self.get_type(type_id) != constant_type {
             return Err("alias target has a different type".into());
         }
-        self.types.alias_monomorph(instance, atom, type_id)
+        self.record_alias(instance, atom, type_id)
     }
 
     fn check_alias_metadata(
@@ -262,7 +269,7 @@ impl NormalizationMap {
         if !target.params.is_empty() {
             return Err("alias target must be a non-parameterized constant".into());
         }
-        if let Some((atom, type_id)) = self.types.monomorph_mapping(&instance) {
+        if let Some((atom, type_id)) = self.monomorph_mapping(&instance) {
             if self.constants.atom_for_name(target.global_name()) != Some(atom)
                 || self.get_type(type_id) != &target.instance_type
             {
@@ -318,19 +325,58 @@ impl NormalizationMap {
     }
 
     pub(crate) fn known_monomorph(&self, instance: &ConstantInstance) -> Option<Term> {
-        self.types
-            .monomorph_mapping(instance)
+        self.monomorph_mapping(instance)
             .map(|(atom, ty)| Term::atom(ty, atom))
     }
 
-    /// Intern a fully monomorphic instance, retaining every ordered actual.
-    /// The normalizer validates the effective type and all actuals first.
+    // The supplied instance must be fully monomorphic.
     pub fn term_from_monomorph(&mut self, instance: &ConstantInstance) -> Term {
-        self.types.term_from_monomorph(instance)
+        let (atom, ty) = self
+            .register_monomorph(instance)
+            .expect("too many monomorphic instances");
+        Term::atom(ty, atom)
+    }
+
+    /// Reuse explicit aliases and retain the complete parameter list in the key.
+    pub(crate) fn register_monomorph(
+        &mut self,
+        instance: &ConstantInstance,
+    ) -> Result<(Atom, TypeId), String> {
+        if let Some(mapping) = self.monomorph_mapping(instance) {
+            return Ok(mapping);
+        }
+        let id = AtomId::try_from(self.id_to_monomorph.len())
+            .map_err(|_| "too many monomorphic instances")?;
+        let mapping = (Atom::Monomorph(id), self.add_type(&instance.instance_type));
+        self.id_to_monomorph.push(instance.clone());
+        self.monomorph_to_id.insert(instance.clone(), mapping);
+        Ok(mapping)
+    }
+
+    pub(crate) fn monomorph_mapping(&self, instance: &ConstantInstance) -> Option<(Atom, TypeId)> {
+        self.monomorph_to_id.get(instance).copied()
+    }
+
+    fn record_alias(
+        &mut self,
+        instance: ConstantInstance,
+        atom: Atom,
+        type_id: TypeId,
+    ) -> Result<(), String> {
+        let mapping = (atom, type_id);
+        if let Some(existing) = self.monomorph_to_id.get(&instance) {
+            return if *existing == mapping {
+                Ok(())
+            } else {
+                Err("instantiated constant already has a different atom".into())
+            };
+        }
+        self.monomorph_to_id.insert(instance, mapping);
+        Ok(())
     }
 
     pub fn get_monomorph(&self, id: AtomId) -> &ConstantInstance {
-        self.types.get_monomorph(id)
+        &self.id_to_monomorph[id as usize]
     }
 }
 
