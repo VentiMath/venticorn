@@ -50,3 +50,50 @@ fn context_clones_do_not_publish_witnesses() {
     );
     assert_eq!(base.symbol_type(symbol), None);
 }
+
+#[cfg(test)]
+impl KernelContext {
+    /// Use the same registration path as a normalized constant, including its signature.
+    pub(crate) fn test_constants(
+        types: &[crate::acorn_type::AcornType],
+        local: bool,
+    ) -> (Self, Vec<crate::term::Term>) {
+        use crate::names::{GlobalName, LocalName};
+        let mut k = Self::new();
+        let terms = types
+            .iter()
+            .enumerate()
+            .map(|(i, ty)| {
+                let c = crate::acorn_value::ConstantInstance {
+                    name: GlobalName::new(
+                        crate::module::ModuleId(8),
+                        LocalName::unqualified(&format!("constant{i}")),
+                    ),
+                    params: vec![],
+                    instance_type: ty.clone(),
+                };
+                k.term_from_constant(&c, local).unwrap()
+            })
+            .collect();
+        (k, terms)
+    }
+}
+#[test]
+fn context_checks_composite_applications() {
+    use crate::{
+        acorn_type::AcornType,
+        term::{Term, BOOL},
+    };
+    let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let (kernel, terms) = KernelContext::test_constants(&[f, AcornType::Bool], true);
+    let scope = super::local_context::LocalContext::empty();
+    let apply = |arg| Term::new(BOOL, terms[0].get_head_type(), terms[0].head(), vec![arg]);
+    let arg = apply(terms[1].clone());
+    assert_eq!(
+        apply(arg).get_term_type_with_context(&scope, &kernel),
+        Ok(BOOL)
+    );
+    assert!(apply(terms[0].clone())
+        .get_term_type_with_context(&scope, &kernel)
+        .is_err());
+}
