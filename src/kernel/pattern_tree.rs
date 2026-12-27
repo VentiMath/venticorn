@@ -26,6 +26,7 @@ struct Node {
     // Keep these few alternatives in insertion order, off the common path.
     applied: Option<Vec<(ClosedType, ClosedType, usize, usize)>>,
     value: Option<usize>,
+    has_slots: bool,
 }
 #[derive(Clone)]
 pub struct ApplicationTree<T> {
@@ -55,6 +56,7 @@ impl<T> ApplicationTree<T> {
         }
         let next = self.nodes.len();
         self.nodes.push(Node::default());
+        self.nodes[id].has_slots |= matches!(e, Edge::Slot(..));
         self.nodes[id].children.insert(e, next);
         next
     }
@@ -150,24 +152,27 @@ impl<T> ApplicationTree<T> {
             Task::Term(t) => (t, t.get_term_type()),
             Task::Prefix(t, _, ty) => (t, ty),
         };
-        for i in 0..=slots.len() {
-            let Ok(v) = AtomId::try_from(i) else { break };
-            let Some(&next) = node.children.get(&Edge::Slot(v, ty)) else {
-                continue;
-            };
-            let fresh = i == slots.len();
-            if fresh {
-                slots.push(task);
-            } else if !slots[i].same(task) {
-                continue;
-            }
-            let found = self.walk(next, tasks, slots, remaining - 1, select);
-            if fresh {
-                slots.pop();
-            }
-            if found.is_some() {
-                tasks.push(task);
-                return found;
+        // Concrete function edges cannot introduce or reuse a binding.
+        if node.has_slots {
+            for i in 0..=slots.len() {
+                let Ok(v) = AtomId::try_from(i) else { break };
+                let Some(&next) = node.children.get(&Edge::Slot(v, ty)) else {
+                    continue;
+                };
+                let fresh = i == slots.len();
+                if fresh {
+                    slots.push(task);
+                } else if !slots[i].same(task) {
+                    continue;
+                }
+                let found = self.walk(next, tasks, slots, remaining - 1, select);
+                if fresh {
+                    slots.pop();
+                }
+                if found.is_some() {
+                    tasks.push(task);
+                    return found;
+                }
             }
         }
         let args = term.args();
@@ -184,8 +189,7 @@ impl<T> ApplicationTree<T> {
         };
         let mut found = node.children.get(&edge).and_then(|&next| {
             if matches!(edge, Edge::Application(..)) {
-                tasks.extend(args.iter().rev().map(Task::Term));
-                tasks.push(Task::Prefix(term, 0, term.get_head_type()));
+                Task::push_application(tasks, term, 0, term.get_head_type());
             }
             self.walk(next, tasks, slots, remaining - 1, select)
         });
@@ -199,8 +203,7 @@ impl<T> ApplicationTree<T> {
                     // The result and every trailing argument must match.
                     // Together they determine the type of the prefix.
                     let split = args.len() - arity;
-                    tasks.extend(args[split..].iter().rev().map(Task::Term));
-                    tasks.push(Task::Prefix(term, split, head));
+                    Task::push_application(tasks, term, split, head);
                     found = self.walk(next, tasks, slots, remaining - 1, select);
                     tasks.truncate(len);
                     if found.is_some() {
@@ -214,6 +217,12 @@ impl<T> ApplicationTree<T> {
     }
 }
 impl<'a> Task<'a> {
+    // Push the final arguments in reverse so the borrowed function part
+    // is matched first, including any reference to an earlier binding.
+    fn push_application(tasks: &mut Vec<Self>, term: &'a Term, split: usize, ty: ClosedType) {
+        tasks.extend(term.args()[split..].iter().rev().map(Self::Term));
+        tasks.push(Self::Prefix(term, split, ty));
+    }
     fn parts(self) -> (Atom, ClosedType, ClosedType, &'a [Term]) {
         match self {
             Self::Term(t) => (t.head(), t.get_head_type(), t.get_term_type(), t.args()),
