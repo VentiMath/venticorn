@@ -1081,7 +1081,7 @@ fn registered_signatures_include_nested_argument_and_result_types() {
     let ty = AcornType::functional(vec![list.clone()], elem.clone());
     let mut n = Normalizer::new();
     let id = n.declare_synthetic_atom(ty.clone()).unwrap();
-    let tid = n.map.get_type_id(&ty).unwrap();
+    let tid = n.map.get_closed_type(&ty).unwrap();
     assert_eq!(
         n.bound_term(&Normalizer::synthetic_value(id, ty), None)
             .unwrap()
@@ -1089,7 +1089,7 @@ fn registered_signatures_include_nested_argument_and_result_types() {
         tid
     );
     for t in [elem, list] {
-        assert_eq!(n.map.get_type(n.map.get_type_id(&t).unwrap()), &t);
+        assert_eq!(n.map.get_type(n.map.get_closed_type(&t).unwrap()), &t);
     }
 }
 #[test]
@@ -1098,21 +1098,21 @@ fn unregistered_variable_type_is_rejected_during_decoding() {
     let var = AcornValue::Variable(0, ty.clone());
     let mut n = Normalizer::new();
     assert!(n.bound_term(&var, None).is_err());
-    assert!(n.map.get_type_id(&ty).is_err());
+    assert!(n.map.get_closed_type(&ty).is_err());
     n.register_value(&var, NewConstantType::Local).unwrap();
     assert_eq!(
         n.bound_term(&var, None).unwrap().get_term_type(),
-        n.map.get_type_id(&ty).unwrap()
+        n.map.get_closed_type(&ty).unwrap()
     );
 }
 #[test]
 fn type_lookup_never_reserves_an_identity() {
     let mut n = Normalizer::new();
     let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
-    assert!(n.map.get_type_id(&ty).is_err());
-    assert!(n.map.get_type_id(&ty).is_err());
+    assert!(n.map.get_closed_type(&ty).is_err());
+    assert!(n.map.get_closed_type(&ty).is_err());
     let id = n.map.add_type(&ty);
-    assert_eq!(n.map.get_type_id(&ty).unwrap(), id);
+    assert_eq!(n.map.get_closed_type(&ty).unwrap(), id);
     assert_eq!(n.denormalize_type(id).unwrap(), &ty);
 }
 #[test]

@@ -572,7 +572,7 @@ impl Normalizer {
     ) -> Result<Term, String> {
         let application_type = application.get_type();
         check_normalized_type(&application_type)?;
-        let term_type = self.map.get_type_id(&application_type)?;
+        let term_type = self.map.get_closed_type(&application_type)?;
         let parts = application
             .iter_spine()
             .map(|part| self.bound_term(part, bindings))
@@ -598,7 +598,7 @@ impl Normalizer {
         match value {
             AcornValue::Variable(i, var_type) => {
                 check_normalized_type(var_type)?;
-                let declared = self.map.get_type_id(var_type)?;
+                let declared = self.map.get_closed_type(var_type)?;
                 match bindings {
                     None => Ok(Term::atom(declared, Atom::Variable(*i))),
                     Some(stack) => {

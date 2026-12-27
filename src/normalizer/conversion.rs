@@ -136,7 +136,11 @@ impl<'a> Conversion<'a> {
     ) -> Result<Cnf, String> {
         let a = self.comparison_operand(left)?;
         let b = self.comparison_operand(right)?;
-        let ty = self.symbols.get().map.get_type_id(&signature.return_type)?;
+        let ty = self
+            .symbols
+            .get()
+            .map
+            .get_closed_type(&signature.return_type)?;
         let start = self.stack.len();
         let bind = if different {
             self.push_witnesses(&signature.arg_types)
@@ -314,7 +318,7 @@ impl<'a> Conversion<'a> {
         let start = self.stack.len();
         let result = (|| {
             for (arg, param) in app.args.iter().zip(params) {
-                let expected = self.symbols.get().map.get_type_id(param)?;
+                let expected = self.symbols.get().map.get_closed_type(param)?;
                 let term = self
                     .symbols
                     .get()
@@ -345,7 +349,7 @@ impl<'a> Conversion<'a> {
         }
         let result = signature.applied_type(app.args.len());
         check_normalized_type(&result)?;
-        let ty = self.symbols.get().map.get_type_id(&result)?;
+        let ty = self.symbols.get().map.get_closed_type(&result)?;
         if matches!(app.function.as_ref(), AcornValue::IfThenElse(..))
             && app.args.iter().all(AcornValue::is_term)
         {
@@ -528,7 +532,7 @@ impl<'a> Conversion<'a> {
         let definition = (|| -> Result<Cnf, String> {
             self.push_universals(params)?;
             let output = body.get_type();
-            let result = self.symbols.get().map.get_type_id(&output)?;
+            let result = self.symbols.get().map.get_closed_type(&output)?;
             let applied = Branching::Plain(function.clone()).apply(&self.stack[start..], result);
             if output == AcornType::Bool {
                 let positive = self.signed_cnf(body, false)?;
@@ -739,7 +743,7 @@ impl<'a> Conversion<'a> {
         for ty in types {
             let id = AtomId::try_from(self.external_width + self.declared.len())
                 .map_err(|_| "too many bound variables")?;
-            let ty = self.symbols.get().map.get_type_id(ty)?;
+            let ty = self.symbols.get().map.get_closed_type(ty)?;
             self.declared.push_var_type(ty)?;
             self.universals.push(self.stack.len());
             self.stack.push(Term::atom(ty, Atom::Variable(id)));
@@ -792,8 +796,8 @@ impl<'a> Conversion<'a> {
     ) -> Result<Term, String> {
         let signature = AcornType::functional(params.to_vec(), ty.clone());
         let atom = self.symbols.declare(signature.clone())?;
-        let head = self.symbols.get().map.get_type_id(&signature)?;
-        let result = self.symbols.get().map.get_type_id(ty)?;
+        let head = self.symbols.get().map.get_closed_type(&signature)?;
+        let result = self.symbols.get().map.get_closed_type(ty)?;
         Ok(Term::new(
             result,
             head,
