@@ -206,7 +206,7 @@ impl ThinTerm {
         Self::new(out)
     }
 
-    fn head_type(
+    pub(super) fn head_type(
         head: Atom,
         context: &LocalContext,
         table: &SymbolTable,
@@ -636,5 +636,22 @@ fn parse_nested_applications_without_ambiguous_suffixes() {
         "", "g0(", "c1()", "x0(x0,)", "x0, x1", "x1(c2))", "g1(g2)g3", "λ",
     ] {
         assert!(ThinTerm::try_parse(bad).is_err(), "{bad}");
+    }
+}
+
+impl ThinTerm {
+    pub fn get_head_type_with_context(
+        &self,
+        local: &super::context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<TypeId, &'static str> {
+        self.get_head_type(local, kernel)
+    }
+    pub fn get_term_type_with_context(
+        &self,
+        local: &super::context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<TypeId, &'static str> {
+        self.get_term_type(local, kernel)
     }
 }
