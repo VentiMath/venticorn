@@ -228,12 +228,13 @@ impl Normalizer {
     }
 
     pub(crate) fn with_scope(scope: ProofScope) -> Self {
+        let map = KernelContext::with_scope(&scope);
         Normalizer {
             monomorphizer: Monomorphizer::with_scope(scope),
             witnesses: WitnessIndex::default(),
             closed_lambdas: Vec::new(),
             lifted_lambdas: Vec::new(),
-            map: KernelContext::new(),
+            map,
         }
     }
 
@@ -2100,4 +2101,34 @@ fn sparse_bindings_reuse_slots_across_the_dense_prefix() {
     let ids = [0, 1, u16::MAX, 2, 0, u16::MAX].map(|id| vars.bind(id, &AcornType::Bool));
     assert_eq!(ids, [0, 1, 2, 3, 0, 2]);
     assert_eq!(vars.types.len(), 4);
+}
+
+#[test]
+fn the_kernel_sees_only_memberships_in_the_captured_scope() {
+    use crate::acorn_type::{Datatype, Typeclass};
+    let m = ModuleId(9);
+    let a = Typeclass {
+        module_id: m,
+        name: "Base".into(),
+    };
+    let b = Typeclass {
+        module_id: m,
+        name: "Derived".into(),
+    };
+    let mut scope = ProofScope::default();
+    scope.record_bases(&b, &[a.clone()].into_iter().collect());
+    scope.record_instance(m, "Item", &b);
+    let mut yes = Normalizer::with_scope(scope.clone());
+    scope.deny_instance(m, "Item", &b);
+    let mut no = Normalizer::with_scope(scope);
+    for (n, expected) in [(&mut yes, true), (&mut no, false)] {
+        let ty = n
+            .map
+            .add_type(&AcornType::Data(Datatype::new(m, "Item".into()), vec![]));
+        let types = n.kernel_context().type_store();
+        let base = types.get_typeclass_id(&a).unwrap();
+        let derived = types.get_typeclass_id(&b).unwrap();
+        assert!(types.typeclass_extends(derived, base));
+        assert_eq!(types.is_instance_of(ty, derived), expected);
+    }
 }

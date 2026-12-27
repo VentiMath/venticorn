@@ -97,3 +97,11 @@ fn context_checks_composite_applications() {
         .get_term_type_with_context(&scope, &kernel)
         .is_err());
 }
+
+impl KernelContext {
+    pub(crate) fn with_scope(scope: &crate::proof_scope::ProofScope) -> Self {
+        let mut k = Self::new();
+        k.symbols.capture_scope(scope);
+        k
+    }
+}
