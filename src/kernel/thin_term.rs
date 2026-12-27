@@ -96,7 +96,7 @@ fn validate_nested_spans_on_input() {
 }
 
 use super::atom::AtomId;
-use super::context::Context;
+use super::context::LocalContext;
 use super::symbol::Symbol;
 use super::symbol_table::SymbolTable;
 use crate::term::{TypeId, BOOL};
@@ -216,7 +216,7 @@ impl ThinTerm {
 
     fn head_type(
         head: Atom,
-        context: &Context,
+        context: &LocalContext,
         table: &SymbolTable,
     ) -> Result<TypeId, &'static str> {
         let id = match head {
@@ -232,7 +232,7 @@ impl ThinTerm {
 
     pub fn get_head_type(
         &self,
-        context: &Context,
+        context: &LocalContext,
         table: &SymbolTable,
     ) -> Result<TypeId, &'static str> {
         Self::head_type(*self.get_head_atom(), context, table)
@@ -242,7 +242,7 @@ impl ThinTerm {
     #[cfg(feature = "thin")]
     pub(super) fn materialize(
         &self,
-        context: &Context,
+        context: &LocalContext,
         table: &SymbolTable,
     ) -> Result<crate::term::Term, &'static str> {
         use crate::term::Term;
@@ -258,14 +258,14 @@ impl ThinTerm {
     /// The result of a partial application must already exist in this store.
     pub fn get_term_type(
         &self,
-        context: &Context,
+        context: &LocalContext,
         table: &SymbolTable,
     ) -> Result<TypeId, &'static str> {
         self.resolve(context, table, |_, _, _, _| {})
     }
     fn resolve(
         &self,
-        context: &Context,
+        context: &LocalContext,
         table: &SymbolTable,
         mut visit: impl FnMut(Atom, TypeId, TypeId, usize),
     ) -> Result<TypeId, &'static str> {
@@ -373,10 +373,12 @@ mod tests {
         let f = Leaf(Atom::Symbol(table.declare_synthetic(ty).unwrap()));
         let a = Leaf(Atom::True);
         let v = Leaf(Atom::Variable(0));
-        let ctx = Context::new(vec![ty]);
+        let ctx = LocalContext::new(vec![ty]);
         let nested = ThinTerm::new(vec![f, Composite { span: 3 }, v, a]).unwrap();
         assert_eq!(nested.get_term_type(&ctx, &table), Ok(BOOL));
-        assert!(nested.get_term_type(&Context::empty(), &table).is_err());
+        assert!(nested
+            .get_term_type(&LocalContext::empty(), &table)
+            .is_err());
         for parts in [
             vec![a, a],
             vec![f, v],
