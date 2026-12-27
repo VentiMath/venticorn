@@ -336,6 +336,14 @@ impl SymbolTable {
     }
 
     /// Assign a type ID, preserving the normalized-type check and reserved IDs.
+    pub fn declare_constructor(
+        &mut self,
+        data: crate::acorn_type::Datatype,
+        arity: usize,
+    ) -> Result<super::closed_type::GroundTypeId, &'static str> {
+        self.types.declare_constructor(data, arity)
+    }
+
     pub fn add_type(&mut self, acorn_type: &AcornType) -> ClosedType {
         self.types.add_type(acorn_type)
     }

@@ -9,6 +9,7 @@ use super::{
 pub enum TypeAtom {
     Ground(GroundTypeId),
     Universe,
+    Variable(u16),
 }
 pub type TypeExpression = Expression<TypeAtom>;
 pub type TypeView<'a> = View<'a, TypeAtom>;
@@ -182,6 +183,9 @@ impl TypeStore {
                 work.push(b);
                 continue;
             }
+            if let Some(TypeAtom::Variable(_)) = t.atom() {
+                continue;
+            }
             let (head, args) = t.spine();
             let Some(TypeAtom::Ground(g)) = head.atom() else {
                 return Err("expected type constructor");
@@ -211,5 +215,30 @@ fn check_kinds_before_and_after_saturation() {
     assert!(k.check_type_expression(pair.view()).is_ok());
     assert!(k
         .check_type_expression(pair.apply(t()).unwrap().view())
+        .is_err());
+}
+
+impl TypeExpression {
+    /// Type variables range over types, not constructors.
+    pub fn variable(index: u16) -> Self {
+        Self::atom(TypeAtom::Variable(index))
+    }
+}
+#[test]
+fn open_arguments_are_types_but_not_closed_handles() {
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut kernel = super::kernel_context::KernelContext::new();
+    let list = kernel
+        .declare_constructor(Datatype::new(ModuleId(2), "List".into()), 1)
+        .unwrap();
+    let x = TypeExpression::variable(0);
+    let open = TypeExpression::atom(TypeAtom::Ground(list))
+        .apply(x.clone())
+        .unwrap();
+    let k = kernel.type_store();
+    assert!(k.check_type_expression(open.view()).is_ok());
+    assert!(k.resolve_expression(open.view()).is_err());
+    assert!(k
+        .check_type_expression(x.apply(TypeExpression::empty()).unwrap().view())
         .is_err());
 }
