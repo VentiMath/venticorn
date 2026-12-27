@@ -8,6 +8,7 @@ use super::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum TypeAtom {
     Ground(GroundTypeId),
+    Universe,
 }
 pub type TypeExpression = Expression<TypeAtom>;
 pub type TypeView<'a> = View<'a, TypeAtom>;
@@ -64,6 +65,7 @@ impl<'a> TypeView<'a> {
         let (head, args) = self.spine();
         match head.atom()? {
             TypeAtom::Ground(id) => Some((id, args)),
+            _ => None,
         }
     }
 }
@@ -152,4 +154,62 @@ fn builtin_expressions_use_standard_declarations() {
         store.resolve_expression(TypeExpression::empty().view()),
         Ok(ClosedType::empty())
     );
+}
+
+impl TypeExpression {
+    pub fn universe() -> Self {
+        Self::atom(TypeAtom::Universe)
+    }
+}
+impl TypeStore {
+    pub fn constructor_kind(&self, id: GroundTypeId) -> Result<TypeExpression, &'static str> {
+        let arity = self.constructor_arity(id).ok_or("unknown constructor")?;
+        if arity > u8::MAX as usize {
+            return Err("constructor arity too large");
+        }
+        let mut result = TypeExpression::universe();
+        for _ in 0..arity {
+            result = TypeExpression::universe().pi(result)?;
+        }
+        Ok(result)
+    }
+    /// Require a fully applied type in a term annotation.
+    pub fn check_type_expression(&self, v: TypeView<'_>) -> Result<(), &'static str> {
+        let mut work = vec![v];
+        while let Some(t) = work.pop() {
+            if let Some((a, b)) = t.split_pi() {
+                work.push(a);
+                work.push(b);
+                continue;
+            }
+            let (head, args) = t.spine();
+            let Some(TypeAtom::Ground(g)) = head.atom() else {
+                return Err("expected type constructor");
+            };
+            if self.constructor_arity(g) != Some(args.len()) {
+                return Err("unknown type or incorrect arity");
+            }
+            work.extend(args);
+        }
+        Ok(())
+    }
+}
+#[test]
+fn check_kinds_before_and_after_saturation() {
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut k = TypeStore::new();
+    let pair = Datatype::new(ModuleId(12), "Pair".into());
+    let id = k.declare_constructor(pair.clone(), 2).unwrap();
+    assert!(k.declare_constructor(pair, 1).is_err());
+    let t = TypeExpression::universe;
+    assert_eq!(k.constructor_kind(id), t().pi(t().pi(t()).unwrap()));
+    let first = TypeExpression::atom(TypeAtom::Ground(id))
+        .apply(TypeExpression::boolean())
+        .unwrap();
+    assert!(k.check_type_expression(first.view()).is_err());
+    let pair = first.apply(TypeExpression::empty()).unwrap();
+    assert!(k.check_type_expression(pair.view()).is_ok());
+    assert!(k
+        .check_type_expression(pair.apply(t()).unwrap().view())
+        .is_err());
 }
