@@ -1199,10 +1199,11 @@ impl Checker {
     }
 
     fn generalization(&self, clause: &Clause) -> Option<usize> {
+        let query = GeneralizationSet::prepare_query(clause)?;
         self.inherited
             .as_ref()
-            .and_then(|(tree, _)| tree.find_generalization(clause.clone()))
-            .or_else(|| self.generalizations.find_generalization(clause.clone()))
+            .and_then(|(tree, _)| tree.find_ordered(&query))
+            .or_else(|| self.generalizations.find_ordered(&query))
     }
 
     /// Unknown is distinct from false, including for unsupported generic clauses.
@@ -2554,4 +2555,36 @@ fn a_witness_explanation_uses_its_existential_premise() {
     assert!(
         matches!(&history[0].reason,StepReason::Skolemization(source) if source.range.start.line==2)
     );
+}
+
+impl Checker {
+    /// Checked ingress for kernel clauses supplied with a separate declaration environment.
+    pub fn insert_clause_in(
+        &mut self,
+        c: &Clause,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<bool, &'static str> {
+        c.validate_in(local, kernel)?;
+        Ok(self.insert_clause(c))
+    }
+    pub fn check_clause_in(
+        &self,
+        c: &Clause,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<bool, &'static str> {
+        c.validate_in(local, kernel)?;
+        Ok(self.check_clause(c))
+    }
+}
+#[test]
+fn invalid_declarations_cannot_add_checker_evidence() {
+    let mut checker = Checker::new();
+    let k = crate::kernel::kernel_context::KernelContext::new();
+    let l = crate::kernel::local_context::LocalContext::empty();
+    let q = Clause::parse("c0 = c1");
+    assert!(checker.insert_clause_in(&q, &l, &k).is_err());
+    assert!(checker.check_clause_in(&q, &l, &k).is_err());
+    assert!(!checker.check_clause(&q));
 }
