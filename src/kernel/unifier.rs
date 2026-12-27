@@ -1067,3 +1067,70 @@ fn output_declarations_survive_remapping() {
     assert_eq!(u.apply(b, &y).unwrap(), Term::new_true());
     assert_eq!(u.output_context().var_types, vec![BOOL]);
 }
+
+impl ScopedUnifier<'_> {
+    pub fn unify_compact(
+        &mut self,
+        a: Scope,
+        x: &super::thin_term::ThinTerm,
+        b: Scope,
+        y: &super::thin_term::ThinTerm,
+    ) -> Result<bool, &'static str> {
+        let x = x.materialize(self.input(a)?, self.kernel)?;
+        let y = y.materialize(self.input(b)?, self.kernel)?;
+        self.unify(a, &x, b, &y)
+    }
+    pub fn apply_compact(
+        &mut self,
+        scope: Scope,
+        term: &super::thin_term::ThinTerm,
+    ) -> Result<super::thin_term::ThinTerm, &'static str> {
+        let t = term.materialize(self.input(scope)?, self.kernel)?;
+        super::thin_term::ThinTerm::encode(&self.apply(scope, &t)?)
+    }
+
+    /// Match corresponding signed equations in order, committing only a complete match.
+    pub fn unify_clauses(
+        &mut self,
+        a: Scope,
+        left: &Clause,
+        b: Scope,
+        right: &Clause,
+    ) -> Result<bool, &'static str> {
+        if left.len() != right.len() {
+            return Ok(false);
+        }
+        left.validate_in(self.input(a)?, self.kernel)?;
+        right.validate_in(self.input(b)?, self.kernel)?;
+        let mut trial = self.engine.clone();
+        let mut remaining = usize::from(AtomId::MAX) + 1 - trial.maps[0].len();
+        for (x, y) in left.literals.iter().zip(&right.literals) {
+            let count = [&x.left, &x.right, &y.left, &y.right]
+                .into_iter()
+                .map(|t| t.iter_vars().count())
+                .sum();
+            remaining = remaining
+                .checked_sub(count)
+                .ok_or("too many output variables")?;
+            if x.positive != y.positive || !trial.unify_literals(a, x, b, y, false) {
+                return Ok(false);
+            }
+        }
+        self.commit(trial)?;
+        Ok(true)
+    }
+}
+#[test]
+fn compact_unification_does_not_publish_a_failed_binding() {
+    use super::thin_term::ThinTerm;
+    use crate::term::BOOL;
+    let k = KernelContext::new();
+    let mut u = ScopedUnifier::new(&k);
+    let a = u.add_input(LocalContext::new(vec![BOOL]));
+    let b = u.add_input(LocalContext::empty());
+    let x = ThinTerm::new_variable(0);
+    assert!(u.unify_compact(a, &x, b, &x).is_err());
+    assert!(u.output_context().var_types.is_empty());
+    assert!(u.unify_compact(a, &x, b, &ThinTerm::new_true()).unwrap());
+    assert!(u.apply_compact(a, &x).unwrap().is_true());
+}
