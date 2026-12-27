@@ -3,10 +3,10 @@ use fxhash::FxHashMap as HashMap;
 use std::collections::HashSet;
 
 use crate::clause::{Clause, LiteralTrace};
+use crate::kernel::fingerprint::FingerprintUnifier;
 use crate::kernel::pattern_tree::LiteralSet;
 use crate::literal::Literal;
 use crate::proof_step::{DirectDetail, DirectInfo, ProofStep, Rule, Truthiness};
-use crate::saturation::fingerprint::FingerprintUnifier;
 use crate::saturation::rewrite_tree::{Rewrite, RewriteTree};
 use crate::term::Term;
 use crate::term_graph::{StepId, TermGraph, TermId};
