@@ -663,3 +663,18 @@ fn repeated_function_slot_must_agree_across_literals() {
     assert_eq!(tree.find_clause(&clause("not c1(c5)", "c1(c6)")), Some(&42));
     assert_eq!(tree.find_clause(&clause("not c1(c5)", "c2(c6)")), None);
 }
+
+#[test]
+fn a_function_prefix_can_recur_as_a_nested_argument() {
+    let mut tree = ApplicationTree::new();
+    let rhs = Term::parse("c5");
+    tree.insert_pair(&Term::parse("x0(c1(x0))"), &rhs, 42);
+    assert_eq!(
+        tree.find_pair(&Term::parse("c0(c6, c1(c0(c6)))"), &rhs),
+        Some(&42)
+    );
+    assert_eq!(
+        tree.find_pair(&Term::parse("c0(c6, c1(c0(c7)))"), &rhs),
+        None
+    );
+}
