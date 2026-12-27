@@ -195,3 +195,16 @@ fn whole_terms_and_pairs_use_independent_namespaces() {
     assert_eq!(tree.find_pair(&c, &Term::parse("c0(c2)")), None);
     assert_eq!(tree.find_term(&Term::new_true()), None);
 }
+
+#[test]
+fn a_failed_variable_branch_restores_the_nested_query() {
+    let mut tree = ApplicationTree::new();
+    let pattern = Term::parse("c1(x0)");
+    let query = Term::parse("c1(c2(c3))");
+    let other = Term::parse("c5");
+    tree.insert_pair(&Term::parse("x0"), &Term::parse("x0"), 1);
+    tree.insert_pair(&pattern, &other, 42);
+    assert_eq!(tree.find_pair(&query, &other), Some(&42));
+    assert_eq!(tree.find_pair(&query, &query), Some(&1));
+    assert_eq!(tree.find_pair(&query, &Term::parse("c6")), None);
+}
