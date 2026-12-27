@@ -76,7 +76,10 @@ pub struct SymbolTable {
 
     // Reverse entries retain every ordered actual and the canonical owner.
     id_to_monomorph: Vec<ConstantInstance>,
-    constant_types: HashMap<GlobalName, TypeId>,
+    // A declared name can precede its first typed occurrence.
+    global_types: Vec<Option<TypeId>>,
+    local_types: Vec<Option<TypeId>>,
+    synthetic_types: Vec<TypeId>,
 }
 
 impl SymbolTable {
@@ -86,12 +89,35 @@ impl SymbolTable {
             types: TypeStore::new(),
             id_to_monomorph: vec![],
             monomorph_to_id: HashMap::new(),
-            constant_types: HashMap::new(),
+            global_types: vec![],
+            local_types: vec![],
+            synthetic_types: vec![],
         }
     }
 
     pub fn get_symbol(&self, name: &GlobalName) -> Option<Symbol> {
         self.constants.symbol_for_name(name)
+    }
+
+    /// Look up a head in its own namespace. Untyped declarations and
+    /// indices outside the current table have no usable signature.
+    pub fn symbol_type(&self, symbol: Symbol) -> Option<TypeId> {
+        match symbol {
+            Symbol::GlobalConstant(i) => self.global_types.get(usize::from(i)).copied().flatten(),
+            Symbol::LocalConstant(i) => self.local_types.get(usize::from(i)).copied().flatten(),
+            Symbol::Monomorph(i) => self
+                .types
+                .type_id(&self.id_to_monomorph.get(usize::from(i))?.instance_type),
+            Symbol::Synthetic(i) => self.synthetic_types.get(usize::from(i)).copied(),
+        }
+    }
+
+    pub fn declare_synthetic(&mut self, ty: TypeId) -> Result<Symbol, String> {
+        let id = AtomId::try_from(self.synthetic_types.len())
+            .map_err(|_| "too many skolem constants")?;
+        self.try_get_type(ty).ok_or("unknown synthetic type")?;
+        self.synthetic_types.push(ty);
+        Ok(Symbol::Synthetic(id))
     }
 
     /// Intern the complete canonical identity with the existing locality rule.
@@ -188,9 +214,8 @@ impl SymbolTable {
             .constants
             .symbol_for_name(name)
             .ok_or_else(|| format!("unrecognized constant: {name}"))?;
-        let ty = *self
-            .constant_types
-            .get(name)
+        let ty = self
+            .symbol_type(atom)
             .ok_or_else(|| format!("missing type for {name}"))?;
         if self.get_type(ty) != &constant.instance_type {
             return Err("constant identity already has a different type".into());
@@ -210,14 +235,23 @@ impl SymbolTable {
         if !constant.instance_type.is_normalized() {
             return Err("constant type is not normalized".into());
         }
-        if let Some(id) = self.constant_types.get(constant.global_name()) {
-            if self.get_type(*id) != &constant.instance_type {
+        let atom = self.constants.intern(constant.key(), local);
+        if let Some(id) = self.symbol_type(atom) {
+            if self.get_type(id) != &constant.instance_type {
                 return Err("constant identity already has a different type".into());
             }
+            return Ok(Term::atom(id, Atom::Symbol(atom)));
         }
         let type_id = self.add_type(&constant.instance_type);
-        let atom = self.constants.intern(constant.key(), local);
-        self.constant_types.insert(constant.key(), type_id);
+        let (table, i) = match atom {
+            Symbol::GlobalConstant(i) => (&mut self.global_types, usize::from(i)),
+            Symbol::LocalConstant(i) => (&mut self.local_types, usize::from(i)),
+            _ => return Err("expected an ordinary symbol".into()),
+        };
+        if table.len() <= i {
+            table.resize(i + 1, None);
+        }
+        table[i] = Some(type_id);
         Ok(Term::atom(type_id, Atom::Symbol(atom)))
     }
 
@@ -235,9 +269,8 @@ impl SymbolTable {
             .constants
             .symbol_for_name(target)
             .ok_or("alias target is not registered")?;
-        let type_id = *self
-            .constant_types
-            .get(target)
+        let type_id = self
+            .symbol_type(atom)
             .ok_or("alias target has no recorded type")?;
         if self.get_type(type_id) != constant_type {
             return Err("alias target has a different type".into());
@@ -472,6 +505,29 @@ mod alias_tests {
             params,
             instance_type,
         }
+    }
+
+    #[test]
+    fn signatures_are_scoped_and_indices_may_have_holes() {
+        use crate::term::{BOOL, EMPTY};
+        let mut table = SymbolTable::new();
+        let bare = constant("bare", vec![], AcornType::Bool);
+        table.add_constant(bare.key(), false);
+        let global = constant("global", vec![], AcornType::Bool);
+        let local = constant("local", vec![], AcornType::Empty);
+        table.term_from_constant(&global, false).unwrap();
+        table.term_from_constant(&local, true).unwrap();
+        assert_eq!(table.symbol_type(Symbol::GlobalConstant(0)), None);
+        assert_eq!(table.symbol_type(Symbol::GlobalConstant(1)), Some(BOOL));
+        assert_eq!(table.symbol_type(Symbol::LocalConstant(0)), Some(EMPTY));
+        assert_eq!(table.symbol_type(Symbol::Monomorph(0)), None);
+        assert!(table.declare_synthetic(TypeId::MAX).is_err());
+        assert_eq!(table.declare_synthetic(BOOL).unwrap(), Symbol::Synthetic(0));
+        assert_eq!(table.symbol_type(Symbol::Synthetic(0)), Some(BOOL));
+        assert_eq!(table.symbol_type(Symbol::Synthetic(1)), None);
+        table.term_from_constant(&bare, false).unwrap();
+        assert_eq!(table.symbol_type(Symbol::GlobalConstant(0)), Some(BOOL));
+        assert_eq!(table.symbol_type(Symbol::GlobalConstant(1)), Some(BOOL));
     }
 
     #[test]
