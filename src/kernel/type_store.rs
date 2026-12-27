@@ -23,6 +23,7 @@ struct Declaration {
 /// Intern normalized surface declarations and their closed kernel structure.
 #[derive(Clone)]
 pub struct TypeStore {
+    arities: HashMap<GroundTypeId, usize>,
     datatypes: HashMap<Datatype, GroundTypeId>,
     arbitrary: HashMap<TypeParam, GroundTypeId>,
     composite: HashMap<AcornType, ClosedType>,
@@ -42,6 +43,7 @@ impl TypeStore {
     pub fn new() -> TypeStore {
         let mut map = TypeStore {
             arbitrary: HashMap::new(),
+            arities: HashMap::new(),
             datatypes: HashMap::new(),
             composite: HashMap::new(),
             declarations: vec![],
@@ -81,6 +83,7 @@ impl TypeStore {
                     let base = self.add_type(&AcornType::Data(data.clone(), vec![]));
                     self.get_ground_type_id(base).expect("bare constructor")
                 });
+                self.arities.entry(constructor).or_insert(args.len());
                 Some(ClosedTypeKind::Application {
                     constructor,
                     arguments,
@@ -500,5 +503,30 @@ impl TypeStore {
     /// Search needs only the registered arrow edges for typing partial applications.
     pub(crate) fn arrows(&self) -> Vec<Option<(ClosedType, ClosedType)>> {
         self.declarations.iter().map(|d| d.kind.as_pi()).collect()
+    }
+}
+
+impl TypeStore {
+    /// Register the kind even when no instance has been interned yet.
+    pub fn declare_constructor(
+        &mut self,
+        data: Datatype,
+        arity: usize,
+    ) -> Result<GroundTypeId, &'static str> {
+        if arity > u8::MAX as usize {
+            return Err("constructor arity too large");
+        }
+        let base = self.add_type(&AcornType::Data(data, Vec::new()));
+        let id = self
+            .get_ground_type_id(base)
+            .ok_or("expected constructor")?;
+        if *self.arities.entry(id).or_insert(arity) != arity {
+            return Err("conflicting constructor arity");
+        }
+        Ok(id)
+    }
+    pub fn constructor_arity(&self, id: GroundTypeId) -> Option<usize> {
+        (self.get_ground_type_id(id.to_closed_type()) == Some(id))
+            .then(|| self.arities.get(&id).copied().unwrap_or(0))
     }
 }
