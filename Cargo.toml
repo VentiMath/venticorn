@@ -10,6 +10,8 @@ description = "An automated theorem prover and mathematical programming language
 
 [features]
 default = ["onnx"]
+# Enable checked compact input for the typed kernel.
+thin = []
 onnx = ["dep:ort", "dep:rand", "dep:tokenizers"]
 
 [dependencies]

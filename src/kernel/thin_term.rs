@@ -238,6 +238,22 @@ impl ThinTerm {
         Self::head_type(*self.get_head_atom(), context, table)
     }
 
+    /// Reconstruct each typed node for the checked conversion boundary.
+    #[cfg(feature = "thin")]
+    pub(super) fn materialize(
+        &self,
+        context: &Context,
+        table: &SymbolTable,
+    ) -> Result<crate::term::Term, &'static str> {
+        use crate::term::Term;
+        let mut terms = Vec::<Term>::new();
+        self.resolve(context, table, |head, head_type, result, arity| {
+            let args = terms.split_off(terms.len() - arity);
+            terms.push(Term::new(result, head_type, head, args));
+        })?;
+        terms.pop().ok_or("missing root")
+    }
+
     /// Walk from the leaves up, with one stack entry per open application.
     /// The result of a partial application must already exist in this store.
     pub fn get_term_type(
@@ -245,15 +261,24 @@ impl ThinTerm {
         context: &Context,
         table: &SymbolTable,
     ) -> Result<TypeId, &'static str> {
+        self.resolve(context, table, |_, _, _, _| {})
+    }
+    fn resolve(
+        &self,
+        context: &Context,
+        table: &SymbolTable,
+        mut visit: impl FnMut(Atom, TypeId, TypeId, usize),
+    ) -> Result<TypeId, &'static str> {
         use crate::acorn_type::AcornType;
         let mut stack = vec![(
             self.components.len(),
+            *self.get_head_atom(),
             self.get_head_type(context, table)?,
             0usize,
         )];
         let mut i = 1;
         loop {
-            let &(end, head, arity) = stack.last().unwrap();
+            let &(end, atom, head, arity) = stack.last().unwrap();
             let result = if i == end {
                 stack.pop();
                 let ty = if arity == 0 {
@@ -266,6 +291,7 @@ impl ThinTerm {
                         .get_type_id(&func.applied_type(arity))
                         .map_err(|_| "unknown application result")?
                 };
+                visit(atom, head, ty, arity);
                 if stack.is_empty() {
                     return Ok(ty);
                 }
@@ -276,8 +302,13 @@ impl ThinTerm {
                         let Leaf(a) = self.components[i + 1] else {
                             unreachable!("checked head")
                         };
+                        // The typed representation owns nested arguments recursively.
+                        if stack.len() >= 256 {
+                            return Err("application nesting limit");
+                        }
                         stack.push((
                             i + usize::from(span),
+                            a,
                             Self::head_type(a, context, table)?,
                             0,
                         ));
@@ -286,11 +317,13 @@ impl ThinTerm {
                     }
                     Leaf(a) => {
                         i += 1;
-                        Self::head_type(a, context, table)?
+                        let ty = Self::head_type(a, context, table)?;
+                        visit(a, ty, ty, 0);
+                        ty
                     }
                 }
             };
-            let (_, parent, n) = stack.last_mut().unwrap();
+            let (_, _, parent, n) = stack.last_mut().unwrap();
             let AcornType::Function(func) = table.get_type(*parent) else {
                 return Err("non-function head");
             };
