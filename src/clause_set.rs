@@ -5,7 +5,9 @@ use std::fmt;
 use std::sync::Arc;
 
 // Keep the universal index accessible under its previous import path.
-pub use crate::generalization_set::{sub_invariant_term_cmp, GeneralizationSet as ClauseSet};
+pub use crate::kernel::generalization_set::{
+    sub_invariant_term_cmp, GeneralizationSet as ClauseSet,
+};
 
 /// Each term has a unique id.
 /// We never invent new terms. We only make copies of terms that the caller created and find
