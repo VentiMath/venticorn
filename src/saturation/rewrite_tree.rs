@@ -210,3 +210,32 @@ mod tests {
         assert_eq!(rewrites.len(), 0);
     }
 }
+
+#[test]
+fn fingerprint_and_rewrite_indexes_agree_on_scoped_functions() {
+    use crate::{
+        acorn_type::AcornType,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+        saturation::fingerprint::FingerprintUnifier,
+    };
+    let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let (k, _) = KernelContext::test_constants(&[f, AcornType::Bool], true);
+    let local = LocalContext::new(vec![crate::term::BOOL]);
+    let ground = LocalContext::empty();
+    let rule = Literal::parse_with_context("c0(x0) = x0", &local, &k).unwrap();
+    let target = Term::parse_with_context("c0(c1)", &ground, &k).unwrap();
+    let mut index = FingerprintUnifier::new();
+    index.insert_in(&rule.left, 9, &local, &k).unwrap();
+    assert_eq!(
+        index.find_unifying_in(&target, &ground, &k).unwrap(),
+        vec![&9]
+    );
+    assert!(index.find_unifying_in(&rule.left, &ground, &k).is_err());
+    let mut tree = RewriteTree::new();
+    tree.insert_literal(9, &rule);
+    let expected = Term::parse_with_context("c1", &ground, &k).unwrap();
+    assert!(tree
+        .get_rewrites(&target, 0)
+        .iter()
+        .any(|r| r.pattern_id == 9 && r.forwards && r.term == expected));
+}
