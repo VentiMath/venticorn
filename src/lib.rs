@@ -24,7 +24,7 @@ pub mod display;
 pub mod doc_generator;
 pub mod environment;
 pub mod evaluator;
-pub mod expression;
+pub use syntax::expression;
 pub mod fact;
 pub use saturation::features;
 pub use saturation::fingerprint;
@@ -68,11 +68,11 @@ pub mod server;
 pub mod source;
 pub mod specializer;
 pub mod stack;
-pub mod statement;
 pub use kernel::term;
+pub use syntax::statement;
 pub mod term_graph;
 pub mod termination_checker;
-pub mod token;
+pub use syntax::token;
 pub mod token_map;
 pub use generative::training_data_writer;
 pub use kernel::type_store;
@@ -85,3 +85,5 @@ pub mod verifier;
 pub mod build_info;
 
 pub mod kernel;
+
+pub mod syntax;
