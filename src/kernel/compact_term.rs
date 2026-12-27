@@ -708,9 +708,6 @@ impl ThinTerm {
     pub fn new_variable(id: AtomId) -> Self {
         Self::atom(Atom::Variable(id))
     }
-    pub fn get_head_term(&self) -> Self {
-        Self::atom(*self.get_head_atom())
-    }
 
     pub fn has_any_applied_variable(&self) -> bool {
         (!self.is_atomic() && self.get_head_atom().is_variable())
