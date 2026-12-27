@@ -75,7 +75,7 @@ pub mod termination_checker;
 pub mod token;
 pub mod token_map;
 pub use generative::training_data_writer;
-pub mod type_map;
+pub use kernel::type_store;
 mod type_unifier;
 pub mod unifier;
 pub mod unresolved_constant;
@@ -83,3 +83,5 @@ pub mod variable_map;
 pub mod verifier;
 
 pub mod build_info;
+
+pub mod kernel;

@@ -9,7 +9,7 @@ use crate::constant_map::ConstantMap;
 use crate::literal::Literal;
 use crate::names::GlobalName;
 use crate::term::{Term, TypeId};
-use crate::type_map::TypeStore;
+use crate::type_store::TypeStore;
 
 // Check the first-order type boundary before assigning prover type IDs.
 pub(crate) fn check_normalized_type(acorn_type: &AcornType) -> Result<(), String> {
