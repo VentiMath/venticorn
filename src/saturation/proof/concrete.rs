@@ -23,7 +23,7 @@ impl ProofChoices<'_> {
             return Ok(());
         }
         let mut choices = std::collections::BTreeMap::new();
-        for (id, ty) in slots {
+        for (&id, &ty) in &slots {
             let term = normalizer
                 .to_mut()
                 .arbitrary_for_proof(ty)
@@ -31,8 +31,11 @@ impl ProofChoices<'_> {
             choices.insert(id, term);
         }
         for map in maps {
-            map.fill_unresolved(&choices)
-                .map_err(CodeGenError::internal)?;
+            // The output scope was checked across all premises before creating
+            // any choices. A replacement is ground and cannot introduce slots.
+            for (&id, term) in &choices {
+                map.substitute_in_place(id, term);
+            }
         }
         Ok(())
     }
@@ -1252,6 +1255,22 @@ mod tests {
         assert!(matches!(result, Err(CodeGenError::Synthetic(_))));
     }
 
+    #[test]
+    fn conflicting_output_slots_fail_before_a_witness_is_allocated() {
+        use crate::{
+            atom::Atom,
+            term::{Term, BOOL, EMPTY},
+        };
+        let n = Normalizer::new();
+        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
+        let mut maps = [VariableMap::new(), VariableMap::new()];
+        maps[0].set(0, Term::atom(BOOL, Atom::Variable(4)));
+        maps[1].set(0, Term::atom(EMPTY, Atom::Variable(4)));
+        let before = maps.clone();
+        assert!(choices.ground(&mut maps).is_err());
+        assert_eq!(maps, before);
+        assert!(matches!(choices.0, Some(std::borrow::Cow::Borrowed(_))));
+    }
     #[test]
     fn inference_choices_share_an_output_slot_across_premises() {
         use crate::{
