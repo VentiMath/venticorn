@@ -1,6 +1,9 @@
 // Modified for Venticorn.
+#[cfg(feature = "application-tree")]
+use crate::application_tree::ApplicationTree as PatternTree;
 use crate::clause::Clause;
 use crate::literal::Literal;
+#[cfg(not(feature = "application-tree"))]
 use crate::pattern_tree::PatternTree;
 use crate::term::Term;
 use std::cmp::Ordering;
