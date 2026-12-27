@@ -66,3 +66,15 @@ fn recover_definitions_without_changing_premise_order() {
     };
     assert_eq!(recover(store(c.clone(), &k).unwrap(), &k).unwrap(), c);
 }
+
+#[test]
+fn parse_in_the_declared_namespace() {
+    use crate::kernel::{kernel_context::KernelContext, local_context::LocalContext};
+    let local = LocalContext::new(vec![crate::term::BOOL]);
+    let k = KernelContext::new();
+    assert!(Clause::parse_with_context("not x0 or x1", &local, &k).is_err());
+    assert!(Term::parse_with_context("c0(x0)", &local, &k).is_err());
+    assert!(Literal::parse_with_context("x0(true)", &local, &k).is_err());
+    let c = Clause::parse_with_context("not x0 or not x0", &local, &k).unwrap();
+    assert_eq!(c.to_string(), "not x0");
+}

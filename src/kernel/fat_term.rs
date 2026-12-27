@@ -849,3 +849,13 @@ impl Term {
         Ok(self.typed_atoms())
     }
 }
+
+impl Term {
+    pub fn parse_with_context(
+        s: &str,
+        local: &super::local_context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        super::thin_term::ThinTerm::try_parse(s)?.materialize(local, kernel)
+    }
+}

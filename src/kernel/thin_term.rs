@@ -837,3 +837,15 @@ fn path_replacement_resizes_only_enclosing_applications() {
         ThinTerm::parse("c0(c1(c3(c6, c5), c2), c4)")
     );
 }
+
+impl ThinTerm {
+    pub fn parse_with_context(
+        s: &str,
+        local: &LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        let term = Self::try_parse(s)?;
+        term.get_term_type_with_context(local, kernel)?;
+        Ok(term)
+    }
+}
