@@ -582,3 +582,59 @@ fn display_uses_sibling_boundaries() {
     .unwrap();
     assert_eq!(t.to_string(), "g0(c1(true, x0), c2)");
 }
+
+impl ThinTerm {
+    /// Parse the kernel display notation. Names and types are resolved separately.
+    pub fn try_parse(s: &str) -> Result<Self, &'static str> {
+        let mut out = Vec::new();
+        let mut rest = s.trim();
+        let mut frames = Vec::new();
+        loop {
+            let n = rest.find(['(', ')', ',']).unwrap_or(rest.len());
+            let atom = Atom::parse(&rest[..n]).ok_or("invalid atom")?;
+            rest = rest[n..].trim_start();
+            if let Some(tail) = rest.strip_prefix('(') {
+                if !out.is_empty() {
+                    out.push(Composite { span: 0 });
+                }
+                frames.push(out.len());
+                out.push(Leaf(atom));
+                rest = tail.trim_start();
+                continue;
+            }
+            out.push(Leaf(atom));
+            while let Some(tail) = rest.strip_prefix(')') {
+                let start = frames.pop().ok_or("unmatched close")?;
+                if start > 0 {
+                    let span = u16::try_from(out.len() - start + 1)
+                        .map_err(|_| "application span overflow")?;
+                    out[start - 1] = Composite { span };
+                }
+                rest = tail.trim_start();
+            }
+            if rest.is_empty() && frames.is_empty() {
+                return Self::new(out);
+            }
+            if frames.is_empty() {
+                return Err("trailing term");
+            }
+            rest = rest
+                .strip_prefix(',')
+                .ok_or("expected comma or closing parenthesis")?
+                .trim_start();
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        Self::try_parse(s).expect("invalid compact term")
+    }
+}
+#[test]
+fn parse_nested_applications_without_ambiguous_suffixes() {
+    let s = "g5(c0(x1), g9(true, m1(x65535)))";
+    assert_eq!(ThinTerm::try_parse(s).unwrap().to_string(), s);
+    for bad in [
+        "", "g0(", "c1()", "x0(x0,)", "x0, x1", "x1(c2))", "g1(g2)g3", "λ",
+    ] {
+        assert!(ThinTerm::try_parse(bad).is_err(), "{bad}");
+    }
+}
