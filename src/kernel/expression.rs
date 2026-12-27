@@ -62,3 +62,28 @@ fn application_views_share_the_underlying_slice() {
         &f.components()[0]
     ));
 }
+
+impl<A: Copy> Expression<A> {
+    pub fn from_components(data: Vec<Component<A>>) -> Result<Self, &'static str> {
+        let mut sizes = vec![];
+        for c in data.iter().rev() {
+            let size = match *c {
+                Component::Atom(_) => 1usize,
+                Component::Apply { span } => {
+                    let left = sizes.pop().ok_or("missing function")?;
+                    let right = sizes.pop().ok_or("missing argument")?;
+                    let total = 1 + left + right;
+                    if usize::from(span) != total {
+                        return Err("invalid application span");
+                    }
+                    total
+                }
+            };
+            sizes.push(size);
+        }
+        if sizes.len() != 1 {
+            return Err("expected one expression");
+        }
+        Ok(Self(data))
+    }
+}
