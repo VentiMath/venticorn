@@ -1,6 +1,14 @@
 // Modified for Venticorn.
 //! The two candidate filters share the same insertion and lookup interface.
+#[cfg(all(
+    feature = "application-fingerprint",
+    not(feature = "compare-fingerprints")
+))]
+pub use super::application_fingerprint::{FingerprintSpecializer, FingerprintUnifier};
+#[cfg(not(any(feature = "compare-fingerprints", feature = "application-fingerprint")))]
 pub use super::argument_fingerprint::{FingerprintSpecializer, FingerprintUnifier};
+#[cfg(feature = "compare-fingerprints")]
+pub use super::hybrid_fingerprint::{FingerprintSpecializer, FingerprintUnifier};
 #[test]
 fn partial_applications_distinguish_the_filters() {
     use super::{application_fingerprint as binary, argument_fingerprint as flat};
