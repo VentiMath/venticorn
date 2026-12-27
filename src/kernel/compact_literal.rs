@@ -261,22 +261,12 @@ impl ThinLiteral {
         &self,
         local: &LocalContext,
     ) -> Result<(ThinTerm, ThinTerm, LocalContext), &'static str> {
-        let mut slots = vec![None; self.least_unused_variable()];
-        let mut ids = Vec::new();
-        for a in self.right.iter_atoms().chain(self.left.iter_atoms()) {
-            if let Atom::Variable(i) = a {
-                let slot = &mut slots[usize::from(*i)];
-                if slot.is_none() {
-                    *slot = Some(AtomId::try_from(ids.len()).map_err(|_| "variable overflow")?);
-                    ids.push(*i);
-                }
-            }
-        }
-        let remap: Vec<_> = slots.into_iter().map(Option::unwrap_or_default).collect();
+        let (remap, projected) =
+            local.variable_projection(self.right.iter_atoms().chain(self.left.iter_atoms()))?;
         Ok((
             self.right.remap_variables(&remap)?,
             self.left.remap_variables(&remap)?,
-            local.project(&ids)?,
+            projected,
         ))
     }
     pub fn with_variable_prefix(

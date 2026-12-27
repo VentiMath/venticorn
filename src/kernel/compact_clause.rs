@@ -313,23 +313,7 @@ fn compact_storage_keeps_raw_trace_positions() {
 impl ThinClause {
     /// Compact the declarations without moving or reversing a trace position.
     pub fn normalize_var_ids_no_flip(&mut self) -> Result<(), &'static str> {
-        if self.least_unused_variable() > self.context.var_types.len() {
-            return Err("unbound variable");
-        }
-        let mut remap = vec![None; self.least_unused_variable()];
-        let mut ids = Vec::new();
-        for atom in self.iter_atoms() {
-            if let Atom::Variable(id) = atom {
-                let i = usize::from(*id);
-                if remap[i].is_none() {
-                    let slot = u16::try_from(ids.len()).map_err(|_| "variable overflow")?;
-                    remap[i] = Some(slot);
-                    ids.push(*id);
-                }
-            }
-        }
-        let projected = self.context.project(&ids)?;
-        let indices: Vec<_> = remap.into_iter().map(Option::unwrap_or_default).collect();
+        let (indices, projected) = self.context.variable_projection(self.iter_atoms())?;
         for lit in &mut self.literals {
             lit.left = lit.left.remap_variables(&indices)?;
             lit.right = lit.right.remap_variables(&indices)?;
