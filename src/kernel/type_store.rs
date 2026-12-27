@@ -49,12 +49,20 @@ impl TypeStore {
             class_ids: HashMap::new(),
             scope: ProofScope::default(),
         };
-        map.add_type(&AcornType::Empty);
-        map.add_type(&AcornType::Bool);
+        for (surface, ground) in [
+            (AcornType::Empty, super::closed_type::GROUND_EMPTY),
+            (AcornType::Bool, super::closed_type::GROUND_BOOL),
+        ] {
+            assert_eq!(map.declarations.len(), usize::from(ground.to_closed_type()));
+            map.declarations.push(Declaration {
+                surface,
+                kind: ClosedTypeKind::Ground(ground),
+            });
+        }
         map
     }
 
-    // Returns the id for the new type.
+    /// Intern a normalized declaration, reusing the built-ins directly.
     pub fn add_type(&mut self, acorn_type: &AcornType) -> ClosedType {
         if let Some(closed) = self.lookup(acorn_type) {
             return closed;
@@ -131,18 +139,20 @@ impl TypeStore {
             AcornType::Data(data, args) if args.is_empty() => self
                 .datatype_to_ground_id(data)
                 .map(GroundTypeId::to_closed_type),
+            AcornType::Bool => Some(BOOL),
+            AcornType::Empty => Some(EMPTY),
             _ => self.composite.get(ty).copied(),
         }
     }
 
-    pub(crate) fn try_get_type(&self, type_id: ClosedType) -> Option<&AcornType> {
+    pub(crate) fn try_get_type(&self, closed: ClosedType) -> Option<&AcornType> {
         self.declarations
-            .get(usize::from(type_id))
+            .get(usize::from(closed))
             .map(|d| &d.surface)
     }
 
-    pub fn get_type(&self, type_id: ClosedType) -> &AcornType {
-        &self.declarations[usize::from(type_id)].surface
+    pub fn get_type(&self, closed: ClosedType) -> &AcornType {
+        &self.declarations[usize::from(closed)].surface
     }
 
     /// Check the declaration and each residual arrow without cloning a surface type.
@@ -187,6 +197,8 @@ mod tests {
         let map = TypeStore::new();
         assert_eq!(map.get_ground_type_id(BOOL), Some(GROUND_BOOL));
         assert_eq!(map.get_ground_type_id(EMPTY), Some(GROUND_EMPTY));
+        assert!(map.composite.is_empty());
+        assert_eq!(map.get_closed_type(&AcornType::Bool), Ok(BOOL));
         assert_eq!(map.get_type(EMPTY), &AcornType::Empty);
         assert_eq!(map.get_type(BOOL), &AcornType::Bool);
     }
