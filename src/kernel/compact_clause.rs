@@ -327,23 +327,24 @@ impl ThinClause {
             return Err("unbound variable");
         }
         let mut remap = vec![None; self.least_unused_variable()];
-        let mut types = Vec::new();
+        let mut ids = Vec::new();
         for atom in self.iter_atoms() {
             if let Atom::Variable(id) = atom {
                 let i = usize::from(*id);
                 if remap[i].is_none() {
-                    let slot = u16::try_from(types.len()).map_err(|_| "variable overflow")?;
+                    let slot = u16::try_from(ids.len()).map_err(|_| "variable overflow")?;
                     remap[i] = Some(slot);
-                    types.push(self.context.var_types[i]);
+                    ids.push(*id);
                 }
             }
         }
+        let projected = self.context.project(&ids)?;
         let indices: Vec<_> = remap.into_iter().map(Option::unwrap_or_default).collect();
         for lit in &mut self.literals {
             lit.left = lit.left.remap_variables(&indices)?;
             lit.right = lit.right.remap_variables(&indices)?;
         }
-        self.context = LocalContext::new(types);
+        self.context = projected;
         Ok(())
     }
     pub fn has_any_applied_variable(&self) -> bool {

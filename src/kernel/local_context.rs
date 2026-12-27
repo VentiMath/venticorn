@@ -134,3 +134,16 @@ impl LocalContext {
         Ok(())
     }
 }
+
+#[test]
+fn project_mixed_scopes_in_encounter_order() {
+    use crate::term::{TypeId, BOOL, EMPTY};
+    let ctx = LocalContext::new(vec![EMPTY, BOOL, TypeId::new(2)]);
+    assert_eq!(
+        ctx.project(&[2, 0]).unwrap().var_types,
+        [TypeId::new(2), EMPTY]
+    );
+    assert!(ctx.project(&[1, 1]).is_err());
+    assert!(ctx.project(&[3]).is_err());
+    assert!(ctx.project(&[]).unwrap().is_empty());
+}
