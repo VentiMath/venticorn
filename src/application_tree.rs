@@ -1,0 +1,197 @@
+// Modified for Venticorn.
+//! Typed discrimination tree for applications. Edges separate result types,
+//! function signatures and symbols. A variable consumes a whole borrowed term.
+use crate::{
+    atom::{Atom, AtomId},
+    term::{Term, TypeId},
+};
+use fxhash::FxHashMap;
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
+enum Edge {
+    Term(TypeId),
+    Pair(TypeId),
+    Application(TypeId, TypeId, usize),
+    Symbol(Atom),
+    Slot(AtomId),
+}
+#[derive(Clone, Default)]
+struct Node {
+    children: FxHashMap<Edge, usize>,
+    value: Option<usize>,
+}
+#[derive(Clone)]
+pub struct ApplicationTree<T> {
+    nodes: Vec<Node>,
+    values: Vec<T>,
+}
+#[derive(Clone, Copy)]
+enum Task<'a> {
+    Term(&'a Term),
+    Head(&'a Term),
+}
+impl<T> Default for ApplicationTree<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl<T> ApplicationTree<T> {
+    pub fn new() -> Self {
+        Self {
+            nodes: vec![Node::default()],
+            values: Vec::new(),
+        }
+    }
+    fn edge(&mut self, id: usize, e: Edge) -> usize {
+        if let Some(index) = self.nodes[id].children.get(&e) {
+            return *index;
+        }
+        let next = self.nodes.len();
+        self.nodes.push(Node::default());
+        self.nodes[id].children.insert(e, next);
+        next
+    }
+    fn store<'a>(&mut self, category: Edge, terms: impl Iterator<Item = &'a Term>, value: T) {
+        fn encode<T>(
+            tree: &mut ApplicationTree<T>,
+            mut id: usize,
+            t: &Term,
+            slots: &mut FxHashMap<AtomId, AtomId>,
+        ) -> usize {
+            if !t.is_atomic() {
+                id = tree.edge(
+                    id,
+                    Edge::Application(t.get_term_type(), t.get_head_type(), t.num_args()),
+                );
+            }
+            let edge = match t.head() {
+                Atom::Variable(v) => {
+                    let next = slots.len();
+                    Edge::Slot(
+                        *slots
+                            .entry(v)
+                            .or_insert_with(|| AtomId::try_from(next).expect("variable limit")),
+                    )
+                }
+                a => Edge::Symbol(a),
+            };
+            id = tree.edge(id, edge);
+            for arg in t.iter_args() {
+                id = encode(tree, id, arg, slots);
+            }
+            id
+        }
+        let mut id = self.edge(0, category);
+        let mut slots = FxHashMap::default();
+        for t in terms {
+            id = encode(self, id, t, &mut slots);
+        }
+        if let Some(i) = self.nodes[id].value {
+            self.values[i] = value;
+        } else {
+            self.nodes[id].value = Some(self.values.len());
+            self.values.push(value);
+        }
+    }
+    pub fn insert_term(&mut self, t: &Term, value: T) {
+        self.store(Edge::Term(t.get_term_type()), std::iter::once(t), value);
+    }
+    pub fn insert_pair(&mut self, a: &Term, b: &Term, value: T) {
+        self.store(Edge::Pair(a.get_term_type()), [a, b].into_iter(), value);
+    }
+    pub fn find_term(&self, t: &Term) -> Option<&T> {
+        self.find(Edge::Term(t.get_term_type()), vec![Task::Term(t)])
+    }
+    pub fn find_pair(&self, a: &Term, b: &Term) -> Option<&T> {
+        self.find(
+            Edge::Pair(a.get_term_type()),
+            vec![Task::Term(b), Task::Term(a)],
+        )
+    }
+    fn find(&self, category: Edge, mut tasks: Vec<Task<'_>>) -> Option<&T> {
+        let &root = self.nodes[0].children.get(&category)?;
+        self.walk(root, &mut tasks, &mut vec![], 100)
+            .map(|id| &self.values[id])
+    }
+    fn walk<'a>(
+        &self,
+        id: usize,
+        tasks: &mut Vec<Task<'a>>,
+        slots: &mut Vec<Task<'a>>,
+        remaining: usize,
+    ) -> Option<usize> {
+        let node = &self.nodes[id];
+        if tasks.is_empty() {
+            return node.value;
+        }
+        if remaining == 0 {
+            return None;
+        }
+        let task = tasks.pop().unwrap();
+        let len = tasks.len();
+        let term = match task {
+            Task::Term(t) | Task::Head(t) => t,
+        };
+        // A head represents the atomic function before application.
+        for i in 0..=slots.len() {
+            let Ok(v) = AtomId::try_from(i) else { break };
+            let Some(&next) = node.children.get(&Edge::Slot(v)) else {
+                continue;
+            };
+            let fresh = i == slots.len();
+            if fresh {
+                slots.push(task);
+            } else if !slots[i].same(task) {
+                continue;
+            }
+            let found = self.walk(next, tasks, slots, remaining - 1);
+            if fresh {
+                slots.pop();
+            }
+            if found.is_some() {
+                tasks.push(task);
+                return found;
+            }
+        }
+        let edge = match task {
+            Task::Term(t) if !t.is_atomic() => {
+                Edge::Application(t.get_term_type(), t.get_head_type(), t.num_args())
+            }
+            _ => Edge::Symbol(term.head()),
+        };
+        let found = node.children.get(&edge).and_then(|&next| {
+            if matches!(edge, Edge::Application(..)) {
+                tasks.extend(term.args().iter().rev().map(Task::Term));
+                tasks.push(Task::Head(term));
+            }
+            self.walk(next, tasks, slots, remaining - 1)
+        });
+        tasks.truncate(len);
+        tasks.push(task);
+        found
+    }
+}
+impl Task<'_> {
+    fn same(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Term(a), Self::Term(b)) => a == b,
+            (Self::Head(a), Self::Head(b)) => {
+                a.head() == b.head() && a.get_head_type() == b.get_head_type()
+            }
+            (Self::Head(a), Self::Term(b)) | (Self::Term(b), Self::Head(a)) => {
+                b.is_atomic() && a.head() == b.head() && a.get_head_type() == b.get_term_type()
+            }
+        }
+    }
+}
+#[test]
+fn whole_terms_and_pairs_use_independent_namespaces() {
+    let mut tree = ApplicationTree::new();
+    let x = Term::parse("x4");
+    let c = Term::parse("c0(c1)");
+    tree.insert_term(&x, 1);
+    tree.insert_pair(&x, &x, 2);
+    assert_eq!(tree.find_term(&c), Some(&1));
+    assert_eq!(tree.find_pair(&c, &c), Some(&2));
+    assert_eq!(tree.find_pair(&c, &Term::parse("c0(c2)")), None);
+    assert_eq!(tree.find_term(&Term::new_true()), None);
+}
