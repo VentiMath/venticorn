@@ -119,10 +119,6 @@ impl Term {
         self.head
     }
 
-    pub(crate) fn into_arguments(self) -> Vec<Term> {
-        self.args
-    }
-
     pub fn args(&self) -> &[Term] {
         &self.args
     }
