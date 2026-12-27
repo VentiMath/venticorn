@@ -133,3 +133,65 @@ fn complements_are_order_independent_and_variables_have_local_types() {
     assert!(!clause.contains(&ThinClause::new(vec![p], no)));
     assert!(clause.contains(&ThinClause::impossible()));
 }
+
+/// Compact clauses may enter the typed kernel only with a complete,
+/// matching signature for both sides of every literal. This conversion
+/// preserves positions and orientation. It establishes no proof premises.
+#[cfg(feature = "thin")]
+impl ThinClause {
+    pub fn materialize(
+        &self,
+        table: &super::symbol_table::SymbolTable,
+    ) -> Result<crate::clause::Clause, &'static str> {
+        let mut literals = Vec::with_capacity(self.literals.len());
+        for literal in &self.literals {
+            let left = literal.left.materialize(&self.context, table)?;
+            let right = literal.right.materialize(&self.context, table)?;
+            if left.get_term_type() != right.get_term_type() {
+                return Err("incompatible literal types");
+            }
+            literals.push(crate::literal::Literal {
+                positive: literal.positive,
+                left,
+                right,
+            });
+        }
+        Ok(crate::clause::Clause { literals })
+    }
+}
+
+#[cfg(all(test, feature = "thin"))]
+#[test]
+fn materialize_checks_argument_order_signatures_and_orientation() {
+    use super::thin_term::{
+        ThinTerm,
+        ThinTermComponent::{Atom as Leaf, Composite},
+    };
+    use crate::acorn_type::AcornType;
+    use crate::term::{BOOL, EMPTY};
+    let mut table = super::symbol_table::SymbolTable::new();
+    let function = table.add_type(&AcornType::new_functional(
+        vec![AcornType::Bool],
+        AcornType::Bool,
+    ));
+    let f = Leaf(Atom::Variable(0));
+    let a = Leaf(Atom::True);
+    let term = ThinTerm::new(vec![f, Composite { span: 3 }, f, a]).unwrap();
+    let lit = ThinLiteral::not_equals(ThinTerm::atom(Atom::True), term);
+    let valid = ThinClause::new(vec![lit.clone()], Context::new(vec![function]));
+    let clause = valid.materialize(&table).unwrap();
+    let l = &clause.literals[0];
+    assert!(!l.positive);
+    assert!(l.left.is_true());
+    assert_eq!(l.right.get_term_type(), BOOL);
+    assert_eq!(l.right.get_head_type(), function);
+    assert!(l.right.get_arg(0).get_arg(0).is_true());
+    table.check_clause(&clause);
+    assert!(ThinClause::new(vec![lit], Context::new(vec![BOOL]))
+        .materialize(&table)
+        .is_err());
+    let bad = ThinLiteral::positive(ThinTerm::atom(Atom::Variable(0)));
+    assert!(ThinClause::new(vec![bad], Context::new(vec![EMPTY]))
+        .materialize(&table)
+        .is_err());
+}
