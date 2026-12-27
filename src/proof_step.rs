@@ -833,3 +833,32 @@ impl ProofStep {
             .validate_in(&self.clause.get_local_context()?, kernel)
     }
 }
+
+#[test]
+fn a_rewrite_keeps_pattern_only_binders_after_reversing() {
+    use crate::{
+        acorn_type::AcornType,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+        term::BOOL,
+    };
+    let f = AcornType::new_functional(vec![AcornType::Bool; 2], AcornType::Bool);
+    let (k, _) = KernelContext::test_constants(&[f, AcornType::Bool, AcornType::Bool], true);
+    let local = LocalContext::new(vec![BOOL; 2]);
+    let parse = |s| Clause::parse_with_context(s, &local, &k).unwrap();
+    let pattern = ProofStep::mock_from_clause(parse("c0(x0, x1) = x1"));
+    let target = ProofStep::mock_from_clause(parse("c1 != c2"));
+    let left =
+        target.clause.literals[0].left == Term::parse_with_context("c1", &local, &k).unwrap();
+    let new = Term::parse_with_context("c0(x1, c1)", &local, &k).unwrap();
+    let step = ProofStep::directed_rewrite(0, &pattern, 1, &target, left, &[], false, &new);
+    step.validate_conclusion(&k).unwrap();
+    assert_eq!(
+        step.clause.get_local_context().unwrap().var_types,
+        vec![BOOL]
+    );
+    assert_eq!(step.clause, parse("c0(x0, c1) != c2"));
+    let Rule::Rewrite(info) = step.rule else {
+        panic!("missing rewrite")
+    };
+    assert_eq!(*info.replacement, new);
+}
