@@ -56,3 +56,5 @@ pub mod closed_type;
 pub mod pattern_tree;
 
 pub mod fingerprint;
+
+pub mod term_graph;

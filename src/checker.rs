@@ -37,7 +37,7 @@ impl std::fmt::Display for CheckError {
     }
 }
 impl std::error::Error for CheckError {}
-use crate::term_graph::{StepId, TermGraph};
+use crate::kernel::term_graph::{StepId, TermGraph};
 
 /// Borrow generated lines without copying their strings. Only a presentation
 /// proof may finish by directly establishing the goal.
