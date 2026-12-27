@@ -41,13 +41,6 @@ pub struct Unifier {
     maps: Vec<VariableMap>,
 }
 
-// Information for how to replace a subterm
-struct Replacement<'a> {
-    path: &'a [usize],
-    scope: Scope,
-    term: &'a Term,
-}
-
 impl Unifier {
     pub fn new() -> Unifier {
         Self::with_scopes(3)
@@ -140,21 +133,8 @@ impl Unifier {
         }
     }
 
-    // Applies the unification to a term, possibly replacing a subterm with the
-    // unification of the data provided in replacement.
-    // This is weird because the replacement can have a different scope from the main term.
-    fn apply_replace(
-        &mut self,
-        scope: Scope,
-        term: &Term,
-        replacement: Option<Replacement>,
-    ) -> Term {
-        if let Some(ref replacement) = replacement {
-            if replacement.path.is_empty() {
-                return self.apply(replacement.scope, replacement.term);
-            }
-        }
-
+    /// Apply a substitution once, retaining variable identities in the output scope.
+    pub fn apply(&mut self, scope: Scope, term: &Term) -> Term {
         // First apply to the head, flattening its args into this term if it's
         // a variable that expands into a term with its own arguments.
         let (head_type, head, mut args) = match &term.head() {
@@ -196,30 +176,8 @@ impl Unifier {
             ),
         };
 
-        // Recurse on the arguments
-        for (i, arg) in term.args().iter().enumerate() {
-            // Figure out what replacement to pass recursively
-            let new_replacement = if let Some(ref replacement) = replacement {
-                if replacement.path[0] == i {
-                    // We do want to pass this down
-                    Some(Replacement {
-                        path: &replacement.path[1..],
-                        scope: replacement.scope,
-                        term: replacement.term,
-                    })
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            args.push(self.apply_replace(scope, arg, new_replacement));
-        }
+        args.extend(term.args().iter().map(|arg| self.apply(scope, arg)));
         Term::new(term.get_term_type(), head_type, head, args)
-    }
-
-    pub fn apply(&mut self, scope: Scope, term: &Term) -> Term {
-        self.apply_replace(scope, term, None)
     }
 
     pub fn apply_to_literal(&mut self, scope: Scope, literal: &Literal) -> Literal {
@@ -323,43 +281,6 @@ impl Unifier {
         false
     }
 
-    // Match F(x, y) against f(a, x, y) by binding F to f(a).
-    // Preserve the prefix's original scope and unify every trailing argument.
-    fn unify_partial(
-        &mut self,
-        short_scope: Scope,
-        short: &Term,
-        long_scope: Scope,
-        long: &Term,
-    ) -> bool {
-        let Atom::Variable(id) = short.head() else {
-            return false;
-        };
-        let n = short.args().len();
-        if n == 0 || n >= long.args().len() {
-            return false;
-        }
-        let (prefix, suffix) = long
-            .application()
-            .split_suffix(n)
-            .expect("longer application");
-        if short
-            .args()
-            .iter()
-            .zip(suffix)
-            .any(|(a, b)| a.get_term_type() != b.get_term_type())
-        {
-            return false;
-        }
-        let function = prefix.to_term_with_result(short.get_head_type());
-        self.unify_variable(short_scope, id, long_scope, &function)
-            && short
-                .args()
-                .iter()
-                .zip(suffix)
-                .all(|(a, b)| self.unify_internal(short_scope, a, long_scope, b))
-    }
-
     /// Only input scopes may introduce variables into a unification.
     /// Reject an invalid request before allocating or binding any variable.
     pub fn unify(&mut self, scope1: Scope, term1: &Term, scope2: Scope, term2: &Term) -> bool {
@@ -381,32 +302,48 @@ impl Unifier {
             return self.unify_variable(scope2, i, scope1, term1);
         }
 
-        match term1.args().len().cmp(&term2.args().len()) {
-            std::cmp::Ordering::Less => return self.unify_partial(scope1, term1, scope2, term2),
-            std::cmp::Ordering::Greater => return self.unify_partial(scope2, term2, scope1, term1),
-            std::cmp::Ordering::Equal if term1.get_head_type() != term2.get_head_type() => {
-                return false
+        // Peel both applications at the same depth. A longer function
+        // prefix can only match a variable in the shorter spine.
+        let (short, left, long, right) = if term1.num_args() <= term2.num_args() {
+            (term1, scope1, term2, scope2)
+        } else {
+            (term2, scope2, term1, scope1)
+        };
+        let (function, suffix) = long.application().split_suffix(short.num_args()).unwrap();
+        if short.num_args() == long.num_args() {
+            if short.get_head_type() != long.get_head_type()
+                || !self.unify_atoms(
+                    short.get_head_type(),
+                    left,
+                    short.get_head(),
+                    right,
+                    long.get_head(),
+                )
+            {
+                return false;
             }
-            _ => {}
-        }
-
-        if !self.unify_atoms(
-            term1.get_head_type(),
-            scope1,
-            &term1.head(),
-            scope2,
-            &term2.head(),
-        ) {
-            return false;
-        }
-
-        for (a1, a2) in term1.args().iter().zip(term2.args().iter()) {
-            if !self.unify_internal(scope1, a1, scope2, a2) {
+        } else {
+            let Atom::Variable(id) = short.head() else {
+                return false;
+            };
+            if short
+                .args()
+                .iter()
+                .zip(suffix)
+                .any(|(a, b)| a.get_term_type() != b.get_term_type())
+            {
+                return false;
+            }
+            let prefix = function.to_term_with_result(short.get_head_type());
+            if !self.unify_variable(left, id, right, &prefix) {
                 return false;
             }
         }
-
-        true
+        short
+            .args()
+            .iter()
+            .zip(suffix)
+            .all(|(a, b)| self.unify_internal(left, a, right, b))
     }
 
     /// Match terms in the recorded direction. The inference checks polarity.
@@ -444,103 +381,6 @@ impl Unifier {
             "Unification of {} and {} produced different results: {} and {}",
             term1, term2, out1, out2
         );
-    }
-
-    // Handle superposition into either positive or negative literals. The "SP" and "SN" rules.
-    //
-    // The superposition rule is, given:
-    // s = t   (pm_clause, the paramodulator's clause)
-    // u ?= v  (res_clause, the resolver's clause)
-    //
-    // If 'res_forward' is false, the u ?= v literal is swapped to be v ?= u.
-    //
-    // If s matches a subterm of u, superposition lets you replace the s with t to infer that:
-    //
-    // u[s -> t] ?= v
-    // (after the unifier has been applied to the whole thing)
-    //
-    // Sometimes we refer to s = t as the "paramodulator" and u ?= v as the "resolver".
-    // path describes which subterm of u we're replacing.
-    // s/t and u/v must be in the "right" scope.
-    //
-    // If ?= is =, it's "superposition into positive literals".
-    // If ?= is !=, it's "superposition into negative literals".
-    //
-    // Refer to page 3 of "E: A Brainiac Theorem Prover" for more detail.
-    pub fn superpose_literals(
-        &mut self,
-        t: &Term,
-        path: &[usize],
-        res_literal: &Literal,
-        res_forwards: bool,
-    ) -> Literal {
-        let (u, v) = if res_forwards {
-            (&res_literal.left, &res_literal.right)
-        } else {
-            (&res_literal.right, &res_literal.left)
-        };
-        let unified_u = self.apply_replace(
-            Scope::RIGHT,
-            u,
-            Some(Replacement {
-                path: &path,
-                scope: Scope::LEFT,
-                term: t,
-            }),
-        );
-        let unified_v = self.apply(Scope::RIGHT, &v);
-        Literal::new(res_literal.positive, unified_u, unified_v)
-    }
-
-    // Handle superposition between two entire clauses.
-    //
-    // The superposition rule between clauses is, given:
-    // s = t | S   (pm_clause, the paramodulator's clause)
-    // u ?= v | R  (res_clause, the resolver's clause)
-    //
-    // It's like superposition between literals except we add '| S | R' to the result literal.
-    //
-    // pm_clause.literals[pm_literal_index] is the paramodulator.
-    // res_clause.literals[res_literal_index] is the resolver.
-    // These literals both get dropped in favor of the combined one, in the inferred clause.
-    //
-    // Refer to page 3 of "E: A Brainiac Theorem Prover" for more detail.
-    pub fn superpose_clauses(
-        &mut self,
-        t: &Term,
-        pm_clause: &Clause,
-        pm_literal_index: usize,
-        path: &[usize],
-        res_clause: &Clause,
-        res_literal_index: usize,
-        res_forwards: bool,
-    ) -> Vec<Literal> {
-        let resolution_literal = &res_clause.literals[res_literal_index];
-        let new_literal = self.superpose_literals(t, path, resolution_literal, res_forwards);
-
-        // The new clause contains three types of literals.
-        // Type 1: the new literal created by superposition
-        let mut literals = vec![new_literal];
-
-        // Type 2: the literals from unifying "R"
-        for (i, literal) in res_clause.literals.iter().enumerate() {
-            if i == res_literal_index {
-                continue;
-            }
-            let unified_literal = self.apply_to_literal(Scope::RIGHT, literal);
-            literals.push(unified_literal);
-        }
-
-        // Type 3: the literals from unifying "S"
-        for (i, literal) in pm_clause.literals.iter().enumerate() {
-            if i == pm_literal_index {
-                continue;
-            }
-            let unified_literal = self.apply_to_literal(Scope::LEFT, literal);
-            literals.push(unified_literal);
-        }
-
-        literals
     }
 }
 
@@ -888,24 +728,15 @@ mod tests {
     }
 
     #[test]
-    fn test_nested_functional_superpose() {
-        let s = Term::parse("x0(x0(x1))");
-        let u_subterm = Term::parse("c1(x0(x1))");
-        let t = Term::parse("c2(x0, x1, c1(c1(c0)))");
-        let pm_clause = Clause::parse("c2(x0, x1, c1(c1(c0))) = x0(x0(x1))");
-        let target_path = &[0];
-        let resolution_clause =
-            Clause::parse("c1(c1(x0(x1))) != c1(x2(x3)) or c1(x0(x1)) = x2(x3)");
+    fn nested_functional_unification_applies_to_both_scopes() {
         let mut u = Unifier::new();
-        u.assert_unify(Scope::LEFT, &s, Scope::RIGHT, &u_subterm);
-        u.print();
-        let literals =
-            u.superpose_clauses(&t, &pm_clause, 0, target_path, &resolution_clause, 0, true);
-        let new_clause = Clause::new(literals);
-        assert!(
-            new_clause.to_string()
-                == "c1(c2(c1, x0, c1(c1(c0)))) != c1(x1(x2)) or c1(c1(x0)) = x1(x2)"
-        );
+        let left = Term::parse("x0(x0(x1))");
+        let right = Term::parse("c1(x0(x1))");
+        u.assert_unify(Scope::LEFT, &left, Scope::RIGHT, &right);
+        let result = u.apply(Scope::LEFT, &left);
+        assert_eq!(result, u.apply(Scope::RIGHT, &right));
+        // The head bound to c1 already reserved the first output slot.
+        assert_eq!(result, Term::parse("c1(c1(x1))"));
     }
 
     #[test]
