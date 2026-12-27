@@ -123,6 +123,12 @@ impl VariableMap {
         self.match_term(general, special, true)
     }
 
+    /// Match a pattern into a replacement which may contain fresh output variables.
+    /// The original input variable numbers need not survive a reversed rewrite.
+    pub(crate) fn match_replacement(&mut self, pattern: &Term, term: &Term) -> bool {
+        self.match_term(pattern, term, true)
+    }
+
     fn match_term(&mut self, general: &Term, special: &Term, partial: bool) -> bool {
         if general.get_term_type() != special.get_term_type() {
             return false;

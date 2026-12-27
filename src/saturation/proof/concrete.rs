@@ -298,6 +298,26 @@ impl Proof<'_> {
                     "invalid rewrite target or replacement type",
                 ));
             }
+            let pattern_id = ProofStepId::Active(info.pattern_id);
+            let pattern_clause = self.input_clause(pattern_id)?;
+            let [pattern] = pattern_clause.literals.as_slice() else {
+                return Err(CodeGenError::internal("rewrite pattern must be a unit"));
+            };
+            let (from, to) = pattern.oriented_terms(info.forwards);
+            // The replacement may carry fresh slots. Check them in the pattern's
+            // binding before renumbering, even if the literal will disappear.
+            if info.replacement.has_any_variable() {
+                let mut bindings = VariableMap::new();
+                if !bindings.match_ground_instance(from, source)
+                    || !bindings.match_replacement(to, &info.replacement)
+                {
+                    return Err(CodeGenError::internal("invalid rewrite variable scope"));
+                }
+                let mut outputs = std::collections::BTreeMap::new();
+                bindings
+                    .unresolved_types(&mut outputs)
+                    .map_err(CodeGenError::internal)?;
+            }
             // Replay from the unnormalized variable numbers, even for t != t.
             let (literal, _) =
                 target.replace_at_path(info.target_left, &info.path, (*info.replacement).clone());
@@ -309,11 +329,6 @@ impl Proof<'_> {
             let destination = substitution
                 .ground_term(&info.replacement)
                 .ok_or_else(|| CodeGenError::internal("unbound rewrite replacement"))?;
-            let pattern_id = ProofStepId::Active(info.pattern_id);
-            let [pattern] = self.input_clause(pattern_id)?.literals.as_slice() else {
-                return Err(CodeGenError::internal("rewrite pattern must be a unit"));
-            };
-            let (from, to) = pattern.oriented_terms(info.forwards);
             // Both sides must agree on every shared pattern variable.
             let mut map = VariableMap::new();
             if !pattern.positive

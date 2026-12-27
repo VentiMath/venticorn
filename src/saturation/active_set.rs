@@ -321,6 +321,10 @@ impl ActiveSet {
                     // Add these rewrites to the term graph
                     let id1 = self.graph.insert_term(&u_subterm);
                     for rewrite in &rewrites {
+                        // A replacement-only binder is still universally quantified.
+                        if rewrite.term.has_any_variable() {
+                            continue;
+                        }
                         let id2 = self.graph.insert_term(&rewrite.term);
                         self.add_to_term_graph(
                             rewrite.pattern_id,
@@ -447,18 +451,19 @@ impl ActiveSet {
                     output.push(ps);
                 }
 
-                // Add this rewrite to the term graph.
-                let id1 = self.graph.insert_term(&subterm);
-                let id2 = self.graph.insert_term(&new_subterm);
-                self.add_to_term_graph(
-                    pattern_id,
-                    Some(subterm_info.inspiration_id),
-                    id1,
-                    id2,
-                    forwards,
-                    true,
-                );
-
+                // Keep non-ground results for inference, outside ground congruence.
+                if !new_subterm.has_any_variable() {
+                    let id1 = self.graph.insert_term(&subterm);
+                    let id2 = self.graph.insert_term(&new_subterm);
+                    self.add_to_term_graph(
+                        pattern_id,
+                        Some(subterm_info.inspiration_id),
+                        id1,
+                        id2,
+                        forwards,
+                        true,
+                    );
+                }
                 self.subterms[subterm_id].rewrites.push(Rewrite {
                     pattern_id,
                     forwards,
