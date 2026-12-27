@@ -1193,3 +1193,25 @@ fn a_seeded_map_reserves_unused_output_slots() {
     assert_eq!(u.apply(s, &x(1)).unwrap(), x(3));
     assert_eq!(u.output_context().var_types, vec![BOOL; 4]);
 }
+
+#[test]
+fn higher_order_unification_preserves_residual_function_types() {
+    use crate::{acorn_type::AcornType, kernel::thin_term::ThinTerm, term::BOOL};
+    let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let g = AcornType::new_functional(vec![AcornType::Bool; 2], AcornType::Bool);
+    let (k, terms) = KernelContext::test_constants(&[g, f], true);
+    let mut u = ScopedUnifier::new(&k);
+    let a = u.add_input(LocalContext::new(vec![terms[1].get_term_type(), BOOL]));
+    let b = u.add_input(LocalContext::empty());
+    let application = ThinTerm::parse("x0(x1)");
+    let concrete = ThinTerm::parse("c0(true, true)");
+    assert_eq!(u.unify_compact(a, &application, b, &concrete), Ok(true));
+    assert_eq!(u.apply_compact(a, &application).unwrap(), concrete);
+    assert_eq!(
+        u.apply_compact(a, &ThinTerm::new_variable(0)).unwrap(),
+        ThinTerm::parse("c0(true)")
+    );
+    let conflict = ThinTerm::parse("c1(true)");
+    assert_eq!(u.unify_compact(a, &application, b, &conflict), Ok(false));
+    assert_eq!(u.apply_compact(a, &application).unwrap(), concrete);
+}
