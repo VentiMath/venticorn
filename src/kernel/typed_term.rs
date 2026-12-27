@@ -879,6 +879,12 @@ impl<'a> ApplicationRef<'a> {
             Some((f, x)) => Decomposition::Application(f, x),
         }
     }
+    /// Borrow the function before the final n arguments, plus those
+    /// arguments in source order. No intermediate application is built.
+    pub(crate) fn split_suffix(self, n: usize) -> Option<(Self, &'a [Term])> {
+        let (args, suffix) = self.args.split_at(self.args.len().checked_sub(n)?);
+        Some((Self { args, ..self }, suffix))
+    }
     pub(crate) fn split(self) -> Option<(Self, &'a Term)> {
         let (last, args) = self.args.split_last()?;
         Some((Self { args, ..self }, last))
@@ -1034,4 +1040,13 @@ fn registered_arrows_enable_all_curried_rewrite_positions() {
         terms.push(v.to_string());
     });
     assert_eq!(terms, ["c1", "c2", "c1(c2)", "c3", "c1(c2, c3)"]);
+}
+
+#[test]
+fn split_suffix_keeps_the_arguments_in_source_order() {
+    let t = Term::parse("c1(c2,c3,c4)");
+    let (prefix, suffix) = t.application().split_suffix(2).unwrap();
+    assert_eq!(prefix.to_term_with_result(EMPTY), Term::parse("c1(c2)"));
+    assert_eq!(suffix, &t.args()[1..]);
+    assert!(t.application().split_suffix(4).is_none());
 }

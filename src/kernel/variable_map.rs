@@ -142,14 +142,10 @@ impl VariableMap {
         if partial && !general.args().is_empty() && special.args().len() > general.args().len() {
             if let Atom::Variable(i) = general.head() {
                 let (prefix, suffix) = special
-                    .args()
-                    .split_at(special.args().len() - general.args().len());
-                let bound = Term::new(
-                    general.get_head_type(),
-                    special.get_head_type(),
-                    special.head(),
-                    prefix.to_vec(),
-                );
+                    .application()
+                    .split_suffix(general.args().len())
+                    .expect("longer application");
+                let bound = prefix.to_term_with_result(general.get_head_type());
                 return self.match_var(i, &bound)
                     && general
                         .args()
