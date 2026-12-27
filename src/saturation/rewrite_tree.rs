@@ -2,10 +2,16 @@
 // The RewriteTree stores a set of potential rewrites.
 // A given pattern can be rewritten to multiple different output terms.
 
+#[cfg(feature = "application-tree")]
+use crate::application_tree::{ApplicationTree as PatternTree, Task};
 use crate::atom::AtomId;
 use crate::literal::Literal;
-use crate::pattern_tree::{term_key_prefix, PatternTree, TermComponent};
-use crate::term::{Term, TypeId};
+use crate::term::Term;
+#[cfg(not(feature = "application-tree"))]
+use crate::{
+    pattern_tree::{term_key_prefix, PatternTree, TermComponent},
+    term::TypeId,
+};
 
 // Each term can correspond with multiple RewriteValues.
 // This is the internal representation of the pattern, before it has been applied to a term.
@@ -19,7 +25,10 @@ struct RewriteValue {
 
     // The pattern that we are rewriting into.
     // The pattern that we are rewriting *from* is kept in the key.
+    #[cfg(not(feature = "application-tree"))]
     output: Vec<TermComponent>,
+    #[cfg(feature = "application-tree")]
+    output: Term,
 }
 
 // The external representation of a rewrite, after it has been applied to a particular term.
@@ -62,8 +71,14 @@ impl RewriteTree {
         let value = RewriteValue {
             pattern_id,
             forwards,
+            #[cfg(not(feature = "application-tree"))]
             output: TermComponent::flatten_term(output_term),
+            #[cfg(feature = "application-tree")]
+            output: output_term.clone(),
         };
+        #[cfg(feature = "application-tree")]
+        self.tree.insert_or_append(input_term, value);
+        #[cfg(not(feature = "application-tree"))]
         PatternTree::insert_or_append(&mut self.tree, input_term, value);
     }
 
@@ -80,6 +95,7 @@ impl RewriteTree {
     }
 
     // The callback is on (rule id, forwards, new components).
+    #[cfg(not(feature = "application-tree"))]
     fn find_rewrites<F>(
         &self,
         term_type: TypeId,
@@ -115,6 +131,7 @@ impl RewriteTree {
     // When we create new variables, we start numbering from next_var.
     //
     // Returns a list of (pattern_id, forwards, new_term) tuples.
+    #[cfg(not(feature = "application-tree"))]
     pub fn get_rewrites(&self, input_term: &Term, next_var: AtomId) -> Vec<Rewrite> {
         let mut answer = vec![];
         let components = TermComponent::flatten_term(input_term);
@@ -302,4 +319,46 @@ fn substituted_prefix_does_not_reserve_output_slots() {
     let result = tree.get_rewrites(&Term::parse("c1"), 3);
     assert_eq!(result.len(), 1);
     assert_eq!(result[0].term, Term::parse("c0(x3, c1, x4, x3)"));
+}
+
+#[cfg(feature = "application-tree")]
+impl RewriteTree {
+    /// Match on borrowed subterms and allocate only the instantiated result.
+    pub fn get_rewrites(&self, input: &Term, next_var: AtomId) -> Vec<Rewrite> {
+        fn instantiate(t: &Term, bindings: &[Task<'_>], next: AtomId) -> Term {
+            let mut head_type = t.get_head_type();
+            let mut head = t.head();
+            let mut args = Vec::new();
+            if let crate::atom::Atom::Variable(v) = head {
+                if let Some(&bound) = bindings.get(usize::from(v)) {
+                    let prefix = bound.instantiate();
+                    if t.is_atomic() {
+                        return prefix;
+                    }
+                    head = prefix.head();
+                    head_type = prefix.get_head_type();
+                    args = prefix.into_arguments();
+                } else {
+                    let offset = v - bindings.len() as AtomId;
+                    head = crate::atom::Atom::Variable(
+                        next.checked_add(offset).expect("rewrite variable overflow"),
+                    );
+                }
+            }
+            args.extend(t.iter_args().map(|a| instantiate(a, bindings, next)));
+            Term::new(t.get_term_type(), head_type, head, args)
+        }
+        let mut result = vec![];
+        self.tree.select_matches(input, |rules, bindings| {
+            for rule in rules {
+                result.push(Rewrite {
+                    pattern_id: rule.pattern_id,
+                    forwards: rule.forwards,
+                    term: instantiate(&rule.output, bindings, next_var),
+                });
+            }
+            false
+        });
+        result
+    }
 }

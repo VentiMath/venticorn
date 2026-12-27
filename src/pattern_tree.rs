@@ -706,18 +706,23 @@ impl PatternTree<()> {
     }
 }
 
+#[cfg(feature = "application-tree")]
+use crate::application_tree::ApplicationTree as PairTree;
+#[cfg(not(feature = "application-tree"))]
+type PairTree<T> = PatternTree<T>;
+
 /// The LiteralSet stores a bunch of literals in a way that makes it quick to check whether
 /// the set contains a generalization for a new literal.
 #[derive(Clone)]
 pub struct LiteralSet {
     // Sign, step ID and direction relative to the original literal.
-    tree: PatternTree<(bool, usize, bool)>,
+    tree: PairTree<(bool, usize, bool)>,
 }
 
 impl LiteralSet {
     pub fn new() -> LiteralSet {
         LiteralSet {
-            tree: PatternTree::new(),
+            tree: PairTree::new(),
         }
     }
 
