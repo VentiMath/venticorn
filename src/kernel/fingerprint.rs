@@ -26,7 +26,9 @@ impl FingerprintComponent {
     fn new(term: &Term, path: &[Step]) -> Self {
         let mut view = term.application();
         for step in path {
-            let Some((function, argument)) = view.split() else {
+            let super::typed_term::Decomposition::Application(function, argument) =
+                view.decompose()
+            else {
                 return if view.head().is_variable() {
                     Self::Below
                 } else {
