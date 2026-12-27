@@ -57,13 +57,17 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
         self.store.check_type_expression(x.1)?;
         self.store.check_type_expression(y.1)?;
         let mut trial = self.clone();
-        if !trial.solve(x, y) {
+        if !trial.solve(x, y, false) {
             return Ok(false);
         }
         self.bindings = trial.bindings;
         Ok(true)
     }
-    fn solve(&mut self, x: Scoped<'a>, y: Scoped<'a>) -> bool {
+    /// Only variables of the pattern can be assigned in a directional match.
+    pub(crate) fn specializes(&mut self, pattern: TypeView<'a>, target: TypeView<'a>) -> bool {
+        self.solve((Scope::LEFT, pattern), (Scope::RIGHT, target), true)
+    }
+    fn solve(&mut self, x: Scoped<'a>, y: Scoped<'a>, directional: bool) -> bool {
         let mut pending = vec![(x, y)];
         let mut visited = HashSet::new();
         while let Some((x, y)) = pending.pop() {
@@ -72,9 +76,11 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
             if x == y || !visited.insert((x, y)) {
                 continue;
             }
-            if let Some((k, t)) = variable(x)
+            let flexible =
+                |t| variable(t).filter(|(scope, _)| !directional || *scope == Scope::LEFT);
+            if let Some((k, t)) = flexible(x)
                 .map(|k| (k, y))
-                .or_else(|| variable(y).map(|k| (k, x)))
+                .or_else(|| flexible(y).map(|k| (k, x)))
             {
                 if self.occurs(k, t) {
                     return false;
@@ -85,7 +91,7 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
             let (a, l) = x;
             let (b, r) = y;
             if let (Some(left), Some(right)) = (l.atom(), r.atom()) {
-                if left != right {
+                if left != right || matches!(left, TypeAtom::Variable(_)) {
                     return false;
                 }
                 continue;
