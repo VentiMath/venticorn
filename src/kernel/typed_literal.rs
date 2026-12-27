@@ -408,3 +408,18 @@ impl Literal {
         Ok(Self::new(lit.positive, left, right))
     }
 }
+
+#[test]
+fn literal_validation_checks_each_occurrence_in_context() {
+    use crate::{
+        atom::Atom,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+        term::{BOOL, EMPTY},
+    };
+    let k = KernelContext::new();
+    let local = LocalContext::new(vec![BOOL, EMPTY]);
+    let x = Term::atom(BOOL, Atom::Variable(0));
+    let y = Term::atom(BOOL, Atom::Variable(1));
+    let lit = Literal::new(true, x, y);
+    assert!(lit.validate_in(&local, &k).is_err());
+}

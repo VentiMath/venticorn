@@ -124,3 +124,22 @@ fn match_parameterized_arrows_and_reject_indirect_cycles() {
     assert_eq!(m.unify((b, x.view()), (a, y.view())), Ok(true));
     assert_eq!(m.unify((a, y.view()), (b, cycle.view())), Ok(false));
 }
+
+#[test]
+fn identical_syntax_cannot_hide_incompatible_scoped_bindings() {
+    use super::type_expression::TypeExpression as T;
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut k = TypeStore::new();
+    let id = k
+        .declare_constructor(Datatype::new(ModuleId(2), "List".into()), 1)
+        .unwrap();
+    let x = T::variable(0);
+    let list = T::atom(TypeAtom::Ground(id)).apply(x.clone()).unwrap();
+    let (a, b) = (Scope::LEFT, Scope::RIGHT);
+    let boolean = T::boolean();
+    let empty = T::empty();
+    let mut m = TypeMatch::new(&k);
+    assert_eq!(m.unify((a, x.view()), (b, boolean.view())), Ok(true));
+    assert_eq!(m.unify((b, x.view()), (a, empty.view())), Ok(true));
+    assert_eq!(m.unify((a, list.view()), (b, list.view())), Ok(false));
+}
