@@ -347,3 +347,27 @@ fn nested_applications_keep_each_child_identity() {
     }
     assert_eq!(store.add_type(&nested), outer);
 }
+
+#[test]
+fn a_function_argument_is_a_single_child_of_its_constructor() {
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut store = TypeStore::new();
+    let list = |arg| AcornType::Data(Datatype::new(ModuleId(3), "List".into()), vec![arg]);
+    let inner = list(AcornType::Bool);
+    let arrow = AcornType::functional(vec![inner.clone()], AcornType::Bool);
+    let outer = store.add_type(&list(arrow.clone()));
+    let child = store.type_id(&arrow).unwrap();
+    let Some(ClosedType::Application { arguments, .. }) = store.closed_type(outer) else {
+        panic!()
+    };
+    assert_eq!(arguments.as_ref(), [child]);
+    assert_eq!(store.get_constructor_id(child), None);
+    assert_eq!(
+        store.get_function_info(child),
+        Some((store.type_id(&inner).unwrap(), BOOL))
+    );
+    assert_eq!(
+        store.get_constructor_id(outer),
+        store.get_constructor_id(store.type_id(&inner).unwrap())
+    );
+}
