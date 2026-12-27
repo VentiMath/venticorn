@@ -133,25 +133,23 @@ impl TypeStore {
         &self.type_id_to_type[usize::from(type_id)]
     }
 
-    // Panics if the term has an invalid type id, or one that does not match its type.
-    // Checks all type ids in the term, recursively.
+    /// Check the declaration and each residual arrow without cloning a surface type.
     pub fn check_term(&self, term: &Term) {
-        // The head has type (A -> B) when the term has type B, so the term's type should
-        // have been constructed first.
-        assert!(term.get_term_type() <= term.get_head_type());
+        self.validate_term(term).expect("invalid term annotation");
+    }
 
-        // Make sure the type you get when applying the head to its arguments is the
-        // same as the term type
-        let mut calculated_type = self.get_type(term.get_head_type()).clone();
-        for arg in term.args() {
-            calculated_type = calculated_type.apply(self.get_type(arg.get_term_type()));
+    fn validate_term(&self, term: &Term) -> Result<ClosedType, &'static str> {
+        let mut result = term.get_head_type();
+        if result.kind(self).is_none() {
+            return Err("unknown head type");
         }
-        assert_eq!(calculated_type, *self.get_type(term.get_term_type()));
-
-        // Recurse
         for arg in term.args() {
-            self.check_term(arg);
+            result = self.apply_argument(result, self.validate_term(arg)?)?;
         }
+        if result != term.get_term_type() {
+            return Err("wrong result annotation");
+        }
+        Ok(result)
     }
 
     pub fn check_literal(&self, literal: &Literal) {
@@ -270,21 +268,21 @@ impl TypeStore {
             _ => None,
         }
     }
-    pub fn get_function_info(&self, id: ClosedType) -> Option<(ClosedType, ClosedType)> {
-        self.closed_type(id)?.as_pi()
-    }
 }
 #[test]
 fn intern_curried_suffixes_in_the_same_store() {
     let mut types = TypeStore::new();
     let f = AcornType::functional(vec![AcornType::Bool, AcornType::Bool], AcornType::Bool);
     let id = types.add_type(&f);
-    let (a, rest) = types.get_function_info(id).unwrap();
+    let (a, rest) = id.kind(&types).and_then(ClosedTypeKind::as_pi).unwrap();
     assert_eq!(types.get_ground_type_id(a).unwrap().to_closed_type(), BOOL);
     assert_eq!(types.get_ground_type_id(rest), None);
     assert_eq!(types.get_ground_type_id(ClosedType::MAX), None);
     assert_eq!(a, BOOL);
-    assert_eq!(types.get_function_info(rest), Some((BOOL, BOOL)));
+    assert_eq!(
+        rest.kind(&types).and_then(ClosedTypeKind::as_pi),
+        Some((BOOL, BOOL))
+    );
     assert_eq!(types.add_type(&f), id);
     assert_eq!(types.closed.len(), types.type_id_to_type.len());
     assert!(types.closed_type(ClosedType::MAX).is_none());
@@ -400,7 +398,7 @@ fn a_function_argument_is_a_single_child_of_its_constructor() {
     assert_eq!(arguments.as_ref(), [child]);
     assert_eq!(store.get_constructor_id(child), None);
     assert_eq!(
-        store.get_function_info(child),
+        child.kind(&store).and_then(ClosedTypeKind::as_pi),
         Some((store.type_id(&inner).unwrap(), BOOL))
     );
     assert_eq!(
@@ -418,4 +416,28 @@ fn lookup_never_registers_a_missing_arrow() {
     assert_eq!(store.get_closed_type(&ty), Ok(closed));
     assert_eq!(closed.apply(&store, BOOL), Some(EMPTY));
     assert_eq!(closed.apply(&store, EMPTY), None);
+}
+
+#[test]
+fn invalid_wire_annotations_never_validate() {
+    use crate::atom::Atom;
+    let mut store = TypeStore::new();
+    assert!(store
+        .validate_term(&Term::atom(ClosedType::MAX, Atom::Variable(0)))
+        .is_err());
+    let head = store.add_type(&AcornType::functional(
+        vec![AcornType::Bool],
+        AcornType::Empty,
+    ));
+    let app = |result, arg| {
+        Term::new(
+            result,
+            head,
+            Atom::Variable(0),
+            vec![Term::atom(arg, Atom::Variable(1))],
+        )
+    };
+    assert_eq!(store.validate_term(&app(EMPTY, BOOL)), Ok(EMPTY));
+    assert!(store.validate_term(&app(BOOL, BOOL)).is_err());
+    assert!(store.validate_term(&app(EMPTY, EMPTY)).is_err());
 }
