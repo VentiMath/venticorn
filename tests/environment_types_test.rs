@@ -139,3 +139,22 @@ fn specialized_option_exposes_the_payload_type() {
     env.bindings.expect_good_code("foo?");
     env.bad("let bad: Option[Bool] = foo?");
 }
+
+#[test]
+fn composition_accepts_an_explicit_function_as_intermediate_type() {
+    // Until higher-order inference can infer U, supply T -> V explicitly.
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+        define compose[T, U, V](f: U -> V, g: T -> U) -> T -> V {
+            function(t: T) {
+                f(g(t))
+            }
+        }
+
+        theorem goal[T, V](f: (T -> V) -> V, g: T -> (T -> V)) {
+            compose[T, T -> V, V](f, g) = compose[T, T -> V, V](f, g)
+        }
+        "#,
+    );
+}
