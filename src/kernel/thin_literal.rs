@@ -188,3 +188,26 @@ impl fmt::Display for ThinLiteral {
         }
     }
 }
+
+impl ThinLiteral {
+    pub fn flip(&mut self) {
+        std::mem::swap(&mut self.left, &mut self.right)
+    }
+    pub fn extended_kbo_cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.left
+            .extended_kbo_cmp(&other.left)
+            .then_with(|| self.right.extended_kbo_cmp(&other.right))
+    }
+}
+impl PartialOrd for ThinLiteral {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for ThinLiteral {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.positive
+            .cmp(&other.positive)
+            .then_with(|| other.extended_kbo_cmp(self))
+    }
+}
