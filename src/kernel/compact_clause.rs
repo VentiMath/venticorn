@@ -321,11 +321,7 @@ impl ThinClause {
         self.context = projected;
         Ok(())
     }
-    pub fn has_any_applied_variable(&self) -> bool {
-        self.literals
-            .iter()
-            .any(ThinLiteral::has_any_applied_variable)
-    }
+
     pub fn validate_in(
         &self,
         kernel: &super::kernel_context::KernelContext,

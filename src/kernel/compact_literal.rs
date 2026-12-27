@@ -242,9 +242,6 @@ fn parse_signed_literal() {
 }
 
 impl ThinLiteral {
-    pub fn has_any_applied_variable(&self) -> bool {
-        self.left.has_any_applied_variable() || self.right.has_any_applied_variable()
-    }
     pub fn validate_in(
         &self,
         local: &LocalContext,
@@ -284,7 +281,6 @@ impl ThinLiteral {
 fn reverse_compact_literal_preserves_shared_function_slot() {
     let local = LocalContext::new(vec![crate::term::BOOL, crate::term::EMPTY]);
     let l = ThinLiteral::oriented(true, ThinTerm::parse("x1(x0)"), ThinTerm::parse("x1(c0)"));
-    assert!(l.has_any_applied_variable());
     let (a, b, slots) = l.normalized_reversed_in(&local).unwrap();
     assert_eq!(a, ThinTerm::parse("x0(c0)"));
     assert_eq!(b, ThinTerm::parse("x0(x1)"));
