@@ -113,20 +113,6 @@ impl fmt::Display for TermFormatter<'_> {
     }
 }
 
-// Returns true if a[i] >= b[i] for all i, defaulting to zero.
-// Can be assumed the last element of each array is not zero.
-fn dominates(a: &Vec<u8>, b: &Vec<u8>) -> bool {
-    if b.len() > a.len() {
-        return false;
-    }
-    for i in 0..b.len() {
-        if a[i] < b[i] {
-            return false;
-        }
-    }
-    true
-}
-
 impl Term {
     pub fn new(term_type: TypeId, head_type: TypeId, head: Atom, args: Vec<Term>) -> Term {
         Term {
@@ -469,48 +455,19 @@ impl Term {
         answer
     }
 
-    // The first return value is the number of non-variable atoms in the term.
-    // The second return value gives each atom a different weight according to its index.
-    // These are meant to be used in tiebreak fashion, and should distinguish most
-    // distinguishable terms.
-    // refcounts adds up the number of references to each variable.
-    // "true" is weightless.
-    fn multi_weight(&self, refcounts: &mut Vec<u8>) -> (u32, u32) {
-        let mut weight1 = 0;
-        let mut weight2 = 0;
-        match self.head {
-            Atom::True => {}
-            Atom::Variable(i) => {
-                while refcounts.len() <= i as usize {
-                    refcounts.push(0);
-                }
-                refcounts[i as usize] += 1;
-            }
-            Atom::Symbol(crate::atom::Symbol::GlobalConstant(i)) => {
-                weight1 += 1;
-                weight2 += 4 * i as u32;
-            }
-            Atom::Symbol(crate::atom::Symbol::ScopedConstant(i)) => {
-                weight1 += 1;
-                weight2 += 1 + 4 * i as u32;
-            }
-            Atom::Symbol(crate::atom::Symbol::Monomorph(i)) => {
-                weight1 += 1;
-                weight2 += 2 + 4 * i as u32;
-            }
-            Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => {
-                weight1 += 1;
-                weight2 += 3 + 4 * i as u32;
-            }
-        }
+    fn accumulate<const COUNT: bool>(&self, w: &mut super::ordering::Weight) {
+        w.add::<COUNT>(self.head);
         for arg in &self.args {
-            let (w1, w2) = arg.multi_weight(refcounts);
-            weight1 += w1;
-            weight2 += w2;
+            arg.accumulate::<COUNT>(w);
         }
-        (weight1, weight2)
     }
-
+    fn kbo_helper<const COUNT: bool>(&self, other: &Self) -> Ordering {
+        let mut left = super::ordering::Weight::default();
+        let mut right = super::ordering::Weight::default();
+        self.accumulate::<COUNT>(&mut left);
+        other.accumulate::<COUNT>(&mut right);
+        left.compare::<COUNT>(&right)
+    }
     // "true" counts as 0.
     pub fn atom_count(&self) -> u32 {
         let mut answer = if self.head == Atom::True { 0 } else { 1 };
@@ -520,48 +477,19 @@ impl Term {
         answer
     }
 
-    // Lets you extend the KBO ordering to skip the domination check.
-    fn kbo_helper(&self, other: &Term, check_domination: bool) -> Ordering {
-        let mut self_refcounts = vec![];
-        let (self_weight1, self_weight2) = self.multi_weight(&mut self_refcounts);
-
-        let mut other_refcounts = vec![];
-        let (other_weight1, other_weight2) = other.multi_weight(&mut other_refcounts);
-
-        if self_weight1 > other_weight1
-            || self_weight1 == other_weight1 && self_weight2 > other_weight2
-        {
-            if !check_domination || dominates(&self_refcounts, &other_refcounts) {
-                return Ordering::Greater;
-            }
-            return Ordering::Equal;
-        }
-
-        if self_weight1 < other_weight1
-            || self_weight1 == other_weight1 && self_weight2 < other_weight2
-        {
-            if !check_domination || dominates(&other_refcounts, &self_refcounts) {
-                return Ordering::Less;
-            }
-            return Ordering::Equal;
-        }
-
-        Ordering::Equal
-    }
-
     // A "reduction order" is stable under variable substitution.
     // This implements a Knuth-Bendix partial reduction ordering.
     // Returns Greater if self > other.
     // Returns Less if other > self.
     // Returns Equal if they cannot be ordered. (This is not "Equal" in the usual sense.)
     pub fn kbo_cmp(&self, other: &Term) -> Ordering {
-        self.kbo_helper(other, true)
+        self.kbo_helper::<true>(other)
     }
 
     // Extends the kbo comparison to be a total ordering, so that the only equal things
     // are identical terms.
     pub fn extended_kbo_cmp(&self, other: &Term) -> Ordering {
-        let kbo_cmp = self.kbo_helper(other, false);
+        let kbo_cmp = self.kbo_helper::<false>(other);
         if kbo_cmp != Ordering::Equal {
             return kbo_cmp;
         }

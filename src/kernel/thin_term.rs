@@ -392,3 +392,74 @@ mod tests {
         }
     }
 }
+
+use std::cmp::Ordering;
+impl ThinTerm {
+    fn weight<const COUNT: bool>(&self) -> super::ordering::Weight {
+        let mut w = super::ordering::Weight::default();
+        for a in self.iter_atoms() {
+            w.add::<COUNT>(*a);
+        }
+        w
+    }
+    pub fn kbo_cmp(&self, other: &Self) -> Ordering {
+        self.weight::<true>()
+            .compare::<true>(&other.weight::<true>())
+    }
+    pub fn extended_kbo_cmp(&self, other: &Self) -> Ordering {
+        self.weight::<false>()
+            .compare::<false>(&other.weight::<false>())
+            .then_with(|| self.partial_key().cmp(other.partial_key()))
+            .then_with(|| other.iter_atoms().cmp(self.iter_atoms()))
+    }
+    // For equal partial keys only variable indices can differ. Compare those
+    // in reverse preorder, matching the typed term tie break.
+    fn partial_key(&self) -> impl Iterator<Item = (Atom, std::cmp::Reverse<usize>)> + '_ {
+        self.components.iter().enumerate().filter_map(|(i, c)| {
+            let Leaf(mut a) = *c else { return None };
+            if matches!(a, Atom::Variable(_)) {
+                a = Atom::Variable(0);
+            }
+            let end = if i == 0 {
+                self.components.len()
+            } else if let Composite { span } = self.components[i - 1] {
+                i - 1 + usize::from(span)
+            } else {
+                i + 1
+            };
+            let mut arity = 0;
+            let mut next = i + 1;
+            while next < end {
+                arity += 1;
+                next += match self.components[next] {
+                    Composite { span } => usize::from(span),
+                    _ => 1,
+                };
+            }
+            Some((a, std::cmp::Reverse(arity)))
+        })
+    }
+}
+#[test]
+fn repeated_variables_keep_exact_multiplicities() {
+    let x = Leaf(Atom::Variable(0));
+    let mut many = vec![x; 257];
+    let one = ThinTerm::atom(Atom::Variable(0));
+    let repeated = ThinTerm::new(many.clone()).unwrap();
+    many[0] = Leaf(Atom::new("g2"));
+    let heavier = ThinTerm::new(many).unwrap();
+    assert_eq!(heavier.kbo_cmp(&one), Ordering::Greater);
+    assert_eq!(heavier.kbo_cmp(&repeated), Ordering::Equal);
+    assert_eq!(heavier.extended_kbo_cmp(&repeated), Ordering::Greater);
+    let args = vec![crate::term::Term::parse("x0"); 256];
+    let typed = crate::term::Term::new(
+        crate::term::EMPTY,
+        crate::term::EMPTY,
+        Atom::new("g2"),
+        args,
+    );
+    assert_eq!(
+        typed.kbo_cmp(&crate::term::Term::parse("x0")),
+        Ordering::Greater
+    );
+}

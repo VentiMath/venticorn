@@ -34,3 +34,5 @@ pub mod thin_term;
 pub mod trace;
 
 pub mod kernel_context;
+
+mod ordering;
