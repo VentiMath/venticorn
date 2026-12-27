@@ -11,7 +11,7 @@ pub mod score;
 pub mod scorer;
 
 pub mod features;
-pub mod fingerprint;
+pub use crate::kernel::fingerprint;
 pub mod rewrite_tree;
 
 pub mod saturation_prover;

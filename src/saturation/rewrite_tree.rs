@@ -160,8 +160,8 @@ mod tests {
 fn fingerprint_and_rewrite_indexes_agree_on_scoped_functions() {
     use crate::{
         acorn_type::AcornType,
+        kernel::fingerprint::FingerprintUnifier,
         kernel::{kernel_context::KernelContext, local_context::LocalContext},
-        saturation::fingerprint::FingerprintUnifier,
     };
     let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
     let (k, _) = KernelContext::test_constants(&[f, AcornType::Bool], true);

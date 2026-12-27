@@ -1,9 +1,9 @@
 // Modified for Venticorn.
 use crate::clause::{Clause, LiteralTrace};
+use crate::kernel::fingerprint::FingerprintSpecializer;
 use crate::literal::Literal;
 use crate::proof_step::ProofStep;
 use crate::saturation::features::Features;
-use crate::saturation::fingerprint::FingerprintSpecializer;
 use crate::saturation::score::Score;
 use crate::saturation::scorer::{default_scorer, Scorer};
 use crate::term::Term;
