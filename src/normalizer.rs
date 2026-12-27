@@ -1116,7 +1116,7 @@ impl Normalizer {
                 let name = self.map.name_for_global_id(*i).clone();
                 AcornValue::constant_named(name, vec![], acorn_type)
             }
-            Atom::Symbol(crate::atom::Symbol::LocalConstant(i)) => {
+            Atom::Symbol(crate::atom::Symbol::ScopedConstant(i)) => {
                 let name = self.map.name_for_local_id(*i).clone();
                 AcornValue::constant_named(name, vec![], acorn_type)
             }
@@ -1194,7 +1194,7 @@ impl Normalizer {
             Atom::Symbol(crate::atom::Symbol::GlobalConstant(i)) => {
                 self.map.name_for_global_id(*i).to_string()
             }
-            Atom::Symbol(crate::atom::Symbol::LocalConstant(i)) => {
+            Atom::Symbol(crate::atom::Symbol::ScopedConstant(i)) => {
                 self.map.name_for_local_id(*i).to_string()
             }
             Atom::Symbol(crate::atom::Symbol::Monomorph(i)) => {
@@ -1389,7 +1389,7 @@ mod fact_step_tests {
             assert!(
                 matches!(
                     info.defined_atom,
-                    Some(Atom::Symbol(crate::atom::Symbol::LocalConstant(_)))
+                    Some(Atom::Symbol(crate::atom::Symbol::ScopedConstant(_)))
                 ) == (truthiness != Truthiness::Factual)
             );
             assert_eq!(normalizer.denormalize(&step.clause), value);

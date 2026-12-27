@@ -59,7 +59,7 @@ impl ConstantMap {
             let atom_id =
                 AtomId::try_from(self.local_constants.len()).expect("local constant capacity");
             self.local_constants.push(Some(name.clone()));
-            Symbol::LocalConstant(atom_id)
+            Symbol::ScopedConstant(atom_id)
         } else {
             let atom_id =
                 AtomId::try_from(self.global_constants.len()).expect("global constant capacity");

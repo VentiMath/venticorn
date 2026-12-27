@@ -276,7 +276,7 @@ mod tests {
             for head in [
                 Atom::True,
                 Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),
-                Atom::Symbol(crate::atom::Symbol::LocalConstant(2)),
+                Atom::Symbol(crate::atom::Symbol::ScopedConstant(2)),
                 Atom::Symbol(crate::atom::Symbol::Monomorph(0)),
                 Atom::Variable(4),
                 Atom::Symbol(crate::atom::Symbol::Synthetic(u16::MAX)),
