@@ -63,38 +63,27 @@ impl TypeStore {
         if !acorn_type.is_normalized() {
             panic!("Type {} is not normalized", acorn_type);
         }
-        // Keep child identities available when a binder or application
-        // refers to only one part of a registered signature.
-        match acorn_type {
-            AcornType::Function(ft) => {
-                for arg in &ft.arg_types {
-                    self.add_type(arg);
-                }
-                self.add_type(&ft.return_type);
-            }
-            AcornType::Data(_, params) => {
-                for param in params {
-                    self.add_type(param);
-                }
-            }
-            _ => {}
-        }
-        // Register proper suffixes before assigning the outer ID. Only
-        // complete signatures enter the two parallel tables.
+        // Intern each child once and reuse its ID directly. A nested
+        // application is a child in its own right, even with the same head.
         let arrow = if let AcornType::Data(data, args) = acorn_type {
             if args.is_empty() {
                 None
             } else {
+                let arguments = args.iter().map(|arg| self.add_type(arg)).collect();
                 let base = self.add_type(&AcornType::Data(data.clone(), vec![]));
                 let constructor = self.get_ground_type_id(base).expect("bare constructor");
-                let arguments = args.iter().map(|arg| self.type_id(arg).unwrap()).collect();
                 Some(ClosedType::Application {
                     constructor,
                     arguments,
                 })
             }
         } else if let AcornType::Function(f) = acorn_type {
-            let input = self.type_id(&f.arg_types[0]).unwrap();
+            let input = self.add_type(&f.arg_types[0]);
+            // Preserve the child numbering used in serialized terms.
+            for arg in &f.arg_types[1..] {
+                self.add_type(arg);
+            }
+            self.add_type(&f.return_type);
             let output = self.add_type(&f.applied_type(1));
             Some(ClosedType::Pi { input, output })
         } else {
@@ -336,4 +325,25 @@ fn constructors_are_shared_only_within_a_datatype() {
     assert_ne!(store.get_constructor_id(other), Some(head));
     assert_eq!(store.get_ground_type_id(booleans), None);
     assert_eq!(store.get_constructor_id(BOOL), None);
+}
+
+#[test]
+fn nested_applications_keep_each_child_identity() {
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut store = TypeStore::new();
+    let list = |arg| AcornType::Data(Datatype::new(ModuleId(3), "List".into()), vec![arg]);
+    let nested = list(list(AcornType::Bool));
+    let outer = store.add_type(&nested);
+    let inner = store.type_id(&list(AcornType::Bool)).unwrap();
+    let head = store.get_constructor_id(outer).unwrap();
+    for (parent, child) in [(outer, inner), (inner, BOOL)] {
+        assert_eq!(
+            store.closed_type(parent),
+            Some(&ClosedType::Application {
+                constructor: head,
+                arguments: Box::new([child])
+            })
+        );
+    }
+    assert_eq!(store.add_type(&nested), outer);
 }
