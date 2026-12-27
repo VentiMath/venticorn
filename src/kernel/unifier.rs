@@ -2,7 +2,7 @@
 use crate::atom::{Atom, AtomId};
 use crate::clause::Clause;
 use crate::literal::Literal;
-use crate::term::{Term, TypeId};
+use crate::term::{ClosedType, Term};
 use crate::variable_map::VariableMap;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
@@ -305,7 +305,7 @@ impl Unifier {
     // Returns whether they can be unified.
     fn unify_atoms(
         &mut self,
-        atom_type: TypeId,
+        atom_type: ClosedType,
         scope1: Scope,
         atom1: &Atom,
         scope2: Scope,
@@ -567,7 +567,7 @@ mod tests {
         assert_eq!(Term::parse("c0").max_variable(), None);
         assert_eq!(Term::parse("x2(g0(x9))").max_variable(), Some(9));
         assert_eq!(
-            Term::atom(crate::term::TypeId::new(0), Atom::Variable(AtomId::MAX)).max_variable(),
+            Term::atom(crate::term::ClosedType::new(0), Atom::Variable(AtomId::MAX)).max_variable(),
             Some(AtomId::MAX)
         );
     }
@@ -659,7 +659,7 @@ mod tests {
     use super::*;
 
     fn bool_fn(head: Atom, args: Vec<Term>) -> Term {
-        Term::new(BOOL, crate::term::TypeId::new(0), head, args)
+        Term::new(BOOL, crate::term::ClosedType::new(0), head, args)
     }
 
     #[test]
@@ -727,25 +727,25 @@ mod tests {
     #[test]
     fn multi_argument_prefixes_respect_every_repeated_variable() {
         let a = Term::atom(
-            crate::term::TypeId::new(2),
+            crate::term::ClosedType::new(2),
             Atom::Symbol(crate::atom::Symbol::ScopedConstant(0)),
         );
-        let x = Term::atom(crate::term::TypeId::new(2), Atom::Variable(1));
+        let x = Term::atom(crate::term::ClosedType::new(2), Atom::Variable(1));
         let pattern = Term::new(
-            crate::term::TypeId::new(4),
-            crate::term::TypeId::new(11),
+            crate::term::ClosedType::new(4),
+            crate::term::ClosedType::new(11),
             Atom::Variable(0),
             vec![x.clone(), x],
         );
         let mut full = Term::new(
-            crate::term::TypeId::new(4),
-            crate::term::TypeId::new(10),
+            crate::term::ClosedType::new(4),
+            crate::term::ClosedType::new(10),
             Atom::Symbol(crate::atom::Symbol::Monomorph(2)),
             vec![a.clone(), a.clone(), a.clone()],
         );
         let prefix = Term::new(
-            crate::term::TypeId::new(11),
-            crate::term::TypeId::new(10),
+            crate::term::ClosedType::new(11),
+            crate::term::ClosedType::new(10),
             full.head(),
             vec![a],
         );
@@ -765,7 +765,7 @@ mod tests {
             full = full.replace_at_path(
                 &[2],
                 Term::atom(
-                    crate::term::TypeId::new(2),
+                    crate::term::ClosedType::new(2),
                     Atom::Symbol(crate::atom::Symbol::ScopedConstant(1)),
                 ),
             );
@@ -773,14 +773,14 @@ mod tests {
         full = full.replace_at_path(
             &[2],
             Term::atom(
-                crate::term::TypeId::new(2),
+                crate::term::ClosedType::new(2),
                 Atom::Symbol(crate::atom::Symbol::ScopedConstant(0)),
             ),
         );
         full = full.replace_at_path(
             &[1],
             Term::atom(
-                crate::term::TypeId::new(3),
+                crate::term::ClosedType::new(3),
                 Atom::Symbol(crate::atom::Symbol::ScopedConstant(0)),
             ),
         );
@@ -790,37 +790,37 @@ mod tests {
 
     #[test]
     fn partial_application_respects_repeated_heads_in_both_directions() {
-        let f = Term::atom(crate::term::TypeId::new(11), Atom::Variable(0));
+        let f = Term::atom(crate::term::ClosedType::new(11), Atom::Variable(0));
         let a = Term::atom(
-            crate::term::TypeId::new(2),
+            crate::term::ClosedType::new(2),
             Atom::Symbol(crate::atom::Symbol::ScopedConstant(0)),
         );
         let prefix = Term::new(
-            crate::term::TypeId::new(11),
-            crate::term::TypeId::new(10),
+            crate::term::ClosedType::new(11),
+            crate::term::ClosedType::new(10),
             Atom::Symbol(crate::atom::Symbol::Monomorph(2)),
             vec![a.clone()],
         );
         let witness = |head, x| {
             Term::new(
-                crate::term::TypeId::new(4),
-                crate::term::TypeId::new(14),
+                crate::term::ClosedType::new(4),
+                crate::term::ClosedType::new(14),
                 Atom::Symbol(crate::atom::Symbol::Synthetic(5)),
                 vec![
                     head,
-                    Term::atom(crate::term::TypeId::new(2), Atom::Variable(x)),
+                    Term::atom(crate::term::ClosedType::new(2), Atom::Variable(x)),
                 ],
             )
         };
         let left = Term::new(
-            crate::term::TypeId::new(4),
-            crate::term::TypeId::new(11),
+            crate::term::ClosedType::new(4),
+            crate::term::ClosedType::new(11),
             f.head(),
             vec![witness(f.clone(), 1)],
         );
         let right = Term::new(
-            crate::term::TypeId::new(4),
-            crate::term::TypeId::new(10),
+            crate::term::ClosedType::new(4),
+            crate::term::ClosedType::new(10),
             prefix.head(),
             vec![a.clone(), witness(prefix.clone(), 0)],
         );
@@ -848,7 +848,7 @@ mod tests {
         mistyped = mistyped.replace_at_path(
             &[1],
             Term::new(
-                crate::term::TypeId::new(3),
+                crate::term::ClosedType::new(3),
                 bad.get_head_type(),
                 bad.head(),
                 bad.args().to_vec(),
@@ -856,8 +856,8 @@ mod tests {
         );
         assert!(!Unifier::new().unify(Scope::LEFT, &left, Scope::RIGHT, &mistyped));
         let recursive = Term::new(
-            crate::term::TypeId::new(4),
-            crate::term::TypeId::new(12),
+            crate::term::ClosedType::new(4),
+            crate::term::ClosedType::new(12),
             Atom::Symbol(crate::atom::Symbol::GlobalConstant(3)),
             vec![f, left.args()[0].clone()],
         );
@@ -1013,13 +1013,13 @@ impl ScopedUnifier<'_> {
             .flat_map(|m| m.iter().flat_map(|(_, t)| t.iter_vars()));
         let declared = self
             .output_context()
-            .var_types
+            .types()
             .iter()
             .copied()
             .enumerate()
             .map(|(i, t)| (i as AtomId, t));
         let local = LocalContext::from_variables(declared.chain(assigned).chain(vars))?;
-        if local.var_types.len() != engine.maps[0].len() {
+        if local.len() != engine.maps[0].len() {
             return Err("incomplete output context");
         }
         for (map, source) in engine.maps[1..].iter().zip(&self.scopes[1..]) {
@@ -1069,10 +1069,10 @@ fn output_declarations_survive_remapping() {
     assert!(u.apply(a, &y).is_err());
     assert!(u.unify(a, &x, b, &y).unwrap());
     assert_eq!(u.apply(b, &y).unwrap(), x);
-    assert_eq!(u.output_context().var_types, vec![BOOL]);
+    assert_eq!(u.output_context().types(), vec![BOOL]);
     assert!(u.unify(a, &x, b, &Term::new_true()).unwrap());
     assert_eq!(u.apply(b, &y).unwrap(), Term::new_true());
-    assert_eq!(u.output_context().var_types, vec![BOOL]);
+    assert_eq!(u.output_context().types(), vec![BOOL]);
 }
 
 impl ScopedUnifier<'_> {
@@ -1137,7 +1137,7 @@ fn compact_unification_does_not_publish_a_failed_binding() {
     let b = u.add_input(LocalContext::empty());
     let x = ThinTerm::new_variable(0);
     assert!(u.unify_compact(a, &x, b, &x).is_err());
-    assert!(u.output_context().var_types.is_empty());
+    assert!(u.output_context().is_empty());
     assert!(u.unify_compact(a, &x, b, &ThinTerm::new_true()).unwrap());
     assert!(u.apply_compact(a, &x).unwrap().is_true());
 }
@@ -1151,12 +1151,12 @@ impl<'k> ScopedUnifier<'k> {
         output: LocalContext,
         map: VariableMap,
     ) -> Result<(Self, Scope), &'static str> {
-        if output.var_types.len() > usize::from(AtomId::MAX) + 1 {
+        if output.len() > usize::from(AtomId::MAX) + 1 {
             return Err("too many output variables");
         }
         map.validate_in(&source, &output, kernel)?;
         let (mut engine, scope) = Unifier::with_map(map);
-        while engine.maps[0].len() < output.var_types.len() {
+        while engine.maps[0].len() < output.len() {
             engine.maps[0].push_none();
         }
         Ok((
@@ -1188,7 +1188,7 @@ fn a_seeded_map_reserves_unused_output_slots() {
         ScopedUnifier::with_map(&k, source, LocalContext::new(vec![BOOL; 3]), map).unwrap();
     assert_eq!(u.apply(s, &x(0)).unwrap(), x(1));
     assert_eq!(u.apply(s, &x(1)).unwrap(), x(3));
-    assert_eq!(u.output_context().var_types, vec![BOOL; 4]);
+    assert_eq!(u.output_context().types(), vec![BOOL; 4]);
 }
 
 #[test]

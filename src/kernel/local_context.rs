@@ -1,7 +1,7 @@
 // Modified for Venticorn.
 use serde::{Deserialize, Serialize};
 
-use crate::term::TypeId;
+use crate::term::ClosedType;
 
 /// A context stores type information for variables.
 /// This is used with thin terms/literals/clauses to track variable types
@@ -10,11 +10,11 @@ use crate::term::TypeId;
 pub struct LocalContext {
     /// The types of variables, indexed by variable id.
     /// var_types[i] is the type of variable x_i.
-    pub var_types: Vec<TypeId>,
+    pub var_types: Vec<ClosedType>,
 }
 
 impl LocalContext {
-    pub fn new(var_types: Vec<TypeId>) -> LocalContext {
+    pub fn new(var_types: Vec<ClosedType>) -> LocalContext {
         LocalContext { var_types }
     }
 
@@ -27,7 +27,7 @@ impl LocalContext {
     }
 
     /// Get the type of a variable by its id.
-    pub fn get_var_type(&self, var_id: usize) -> Option<TypeId> {
+    pub fn get_var_type(&self, var_id: usize) -> Option<ClosedType> {
         self.var_types.get(var_id).copied()
     }
 }
@@ -35,7 +35,7 @@ impl LocalContext {
 impl LocalContext {
     /// Reconstruct a dense variable scope without guessing types for holes.
     pub fn from_variables(
-        vars: impl IntoIterator<Item = (crate::atom::AtomId, TypeId)>,
+        vars: impl IntoIterator<Item = (crate::atom::AtomId, ClosedType)>,
     ) -> Result<Self, &'static str> {
         let mut slots = Vec::new();
         for (id, ty) in vars {
@@ -121,19 +121,23 @@ impl LocalContext {
 }
 
 impl LocalContext {
+    /// Borrow declarations in binder order, including unused slots.
+    pub fn types(&self) -> &[ClosedType] {
+        &self.var_types
+    }
     pub fn len(&self) -> usize {
         self.var_types.len()
     }
     pub fn is_empty(&self) -> bool {
         self.var_types.is_empty()
     }
-    pub fn push_var_type(&mut self, ty: TypeId) -> Result<crate::atom::AtomId, &'static str> {
+    pub fn push_var_type(&mut self, ty: ClosedType) -> Result<crate::atom::AtomId, &'static str> {
         let id =
             crate::atom::AtomId::try_from(self.len()).map_err(|_| "too many bound variables")?;
         self.var_types.push(ty);
         Ok(id)
     }
-    pub fn set_var_type(&mut self, id: usize, ty: TypeId) -> Result<(), &'static str> {
+    pub fn set_var_type(&mut self, id: usize, ty: ClosedType) -> Result<(), &'static str> {
         *self.var_types.get_mut(id).ok_or("missing variable slot")? = ty;
         Ok(())
     }
@@ -141,11 +145,11 @@ impl LocalContext {
 
 #[test]
 fn project_mixed_scopes_in_encounter_order() {
-    use crate::term::{TypeId, BOOL, EMPTY};
-    let ctx = LocalContext::new(vec![EMPTY, BOOL, TypeId::new(2)]);
+    use crate::term::{ClosedType, BOOL, EMPTY};
+    let ctx = LocalContext::new(vec![EMPTY, BOOL, ClosedType::new(2)]);
     assert_eq!(
         ctx.project(&[2, 0]).unwrap().var_types,
-        [TypeId::new(2), EMPTY]
+        [ClosedType::new(2), EMPTY]
     );
     assert!(ctx.project(&[1, 1]).is_err());
     assert!(ctx.project(&[3]).is_err());
