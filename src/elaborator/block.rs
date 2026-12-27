@@ -7,7 +7,7 @@ use tower_lsp::lsp_types::Range;
 use crate::acorn_type::{AcornType, TypeParam};
 use crate::acorn_value::AcornValue;
 use crate::atom::AtomId;
-use crate::compilation::{self, ErrorSource};
+use crate::elaboration::{self, ErrorSource};
 use crate::environment::{Environment, LineType};
 use crate::goal::Goal;
 use crate::names::LocalName;
@@ -118,7 +118,7 @@ impl Block {
         first_token: &Token,
         last_token: &Token,
         body: Option<&Body>,
-    ) -> compilation::Result<Block> {
+    ) -> elaboration::Result<Block> {
         let (first_line, last_line) = (first_token.line_number, last_token.line_number);
         let mut subenv = env.child(first_line, body.is_none());
 
@@ -385,7 +385,7 @@ impl Block {
         &self,
         outer_env: &Environment,
         token: &Token,
-    ) -> compilation::Result<(AcornValue, Range)> {
+    ) -> elaboration::Result<(AcornValue, Range)> {
         self.externalize_last_claim(outer_env, token)
     }
 
@@ -393,7 +393,7 @@ impl Block {
         &self,
         outer_env: &Environment,
         token: &Token,
-    ) -> compilation::Result<(AcornValue, Range)> {
+    ) -> elaboration::Result<(AcornValue, Range)> {
         let proposition = self
             .env
             .nodes

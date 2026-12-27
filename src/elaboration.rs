@@ -8,7 +8,7 @@ use crate::token::Token;
 // Errors that happen during compilation.
 // We will want to report these along with a location in the source code.
 #[derive(Debug)]
-pub struct CompilationError {
+pub struct ElaborationError {
     // The range of tokens the error occurred at.
     first_token: Token,
     last_token: Token,
@@ -24,7 +24,7 @@ pub struct CompilationError {
     pub circular: Option<crate::module::ModuleId>,
 }
 
-impl fmt::Display for CompilationError {
+impl fmt::Display for ElaborationError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         writeln!(f, "{}:", self.message)?;
         writeln!(f, "{}", self.first_token.line)?;
@@ -55,9 +55,9 @@ impl fmt::Display for CompilationError {
     }
 }
 
-impl CompilationError {
+impl ElaborationError {
     pub fn new(first_token: &Token, last_token: &Token, message: &str) -> Self {
-        CompilationError {
+        ElaborationError {
             first_token: first_token.clone(),
             last_token: last_token.clone(),
             message: message.to_string(),
@@ -67,7 +67,7 @@ impl CompilationError {
     }
 
     pub fn secondary(first_token: &Token, last_token: &Token, message: &str) -> Self {
-        CompilationError {
+        ElaborationError {
             first_token: first_token.clone(),
             last_token: last_token.clone(),
             message: message.to_string(),
@@ -85,8 +85,11 @@ impl CompilationError {
     }
 }
 
-pub type Result<T> = std::result::Result<T, CompilationError>;
+pub type Result<T> = std::result::Result<T, ElaborationError>;
 
 pub trait ErrorSource {
-    fn error(&self, message: &str) -> CompilationError;
+    fn error(&self, message: &str) -> ElaborationError;
 }
+
+/// Compatibility name for consumers of the original diagnostic API.
+pub use ElaborationError as CompilationError;

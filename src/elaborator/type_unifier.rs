@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use crate::acorn_type::{AcornType, Datatype, Typeclass};
 use crate::acorn_value::AcornValue;
-use crate::compilation::{self, ErrorSource};
+use crate::elaboration::{self, ErrorSource};
 use crate::expression::Expression;
 use crate::potential_value::PotentialValue;
 use crate::proof_scope::ProofScope;
@@ -89,7 +89,7 @@ impl<'a> TypeUnifier<'a> {
         actual: &AcornType,
         ordinal: usize,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.match_instance(expected, actual).map_err(|reason| {
             source.error(&format!(
                 "argument {} expected type {}, but got {}{}",
@@ -106,7 +106,7 @@ impl<'a> TypeUnifier<'a> {
         remaining: &AcornType,
         target: &AcornType,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.match_instance(remaining, target).map_err(|reason| {
             source.error(&format!(
                 "return value expected type {}, but got {}{}",
@@ -127,7 +127,7 @@ impl<'a> TypeUnifier<'a> {
         arg_sources: &[&Expression],
         expected_type: Option<&AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         let offset = usize::from(unresolved.receiver.is_some());
         if let Some(receiver) = unresolved.receiver.take() {
             args.insert(0, *receiver);
@@ -177,7 +177,7 @@ impl<'a> TypeUnifier<'a> {
         mut method: UnresolvedConstant,
         receiver: AcornValue,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<PotentialValue> {
+    ) -> elaboration::Result<PotentialValue> {
         let AcornType::Function(signature) = &method.generic_type else {
             return Err(source.error("expected a method"));
         };
@@ -203,7 +203,7 @@ impl<'a> TypeUnifier<'a> {
         args: Vec<AcornValue>,
         expected_type: Option<&AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         let actuals = unresolved
             .params
             .iter()
@@ -215,7 +215,7 @@ impl<'a> TypeUnifier<'a> {
                     ))
                 })
             })
-            .collect::<compilation::Result<Vec<_>>>()?;
+            .collect::<elaboration::Result<Vec<_>>>()?;
         let instance = unresolved.resolve(source, actuals, self.registry)?;
         instance.check_apply(args, expected_type, source)
     }
@@ -227,7 +227,7 @@ impl<'a> TypeUnifier<'a> {
         potential: PotentialValue,
         expected: Option<&AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<PotentialValue> {
+    ) -> elaboration::Result<PotentialValue> {
         match (potential, expected) {
             (PotentialValue::Unresolved(declaration), Some(target)) => self
                 .resolve_with_inference(declaration, vec![], &[], Some(target), source)

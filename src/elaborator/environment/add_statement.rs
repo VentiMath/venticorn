@@ -6,7 +6,7 @@ use crate::acorn_value::BinaryOp;
 use crate::atom::AtomId;
 use crate::binding_map::{PotentialValue, Stack, TypeclassCondition, TypeclassInfo};
 use crate::block::BlockParams;
-use crate::compilation::{self, CompilationError, ErrorSource};
+use crate::elaboration::{self, ElaborationError, ErrorSource};
 use crate::evaluator::Evaluator;
 use crate::named_entity::NamedEntity;
 use crate::names::DefinedName;
@@ -25,7 +25,7 @@ impl Environment {
         &mut self,
         project: &mut Project,
         tokens: Vec<Token>,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let mut tokens = TokenIter::new(tokens);
         loop {
             match Statement::parse(&mut tokens, false) {
@@ -48,7 +48,7 @@ impl Environment {
         &mut self,
         project: &mut Project,
         statement: &Statement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         // The first separated block documents the module. A block directly
         // adjacent to the first declaration documents that declaration.
         if self.in_preamble
@@ -150,7 +150,7 @@ impl Environment {
         &mut self,
         project: &mut Project,
         statement: &Statement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if !matches!(
             statement.statement,
             StatementInfo::Structure(_)
@@ -180,7 +180,7 @@ impl Environment {
         &mut self,
         project: &mut Project,
         statement: &Statement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if self.includes_explicit_false {
             return Err(
                 statement.error("an explicit 'false' may not be followed by other statements")
@@ -269,7 +269,7 @@ impl Environment {
         last_token: &Token,
         body: &Body,
         if_claim: Option<AcornValue>,
-    ) -> compilation::Result<Option<AcornValue>> {
+    ) -> elaboration::Result<Option<AcornValue>> {
         if body.is_empty() {
             // Conditional blocks with an empty body can just be ignored
             return Ok(None);
@@ -350,7 +350,7 @@ impl Environment {
         receiver_params: &[TypeParam],
         ls: &LetStatement,
         range: Range,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let constant_name = self
             .declaration_identity(defined_name)
             .map_err(|message| ls.name_token.error(message))?;
@@ -529,7 +529,7 @@ impl Environment {
         receiver_params: &[TypeParam],
         ds: &DefineStatement,
         range: Range,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let allow_recursive_binding = defined_name.as_local().is_some();
         let constant_name = self
             .declaration_identity(defined_name)
@@ -641,7 +641,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         ts: &crate::statement::TheoremStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if let Some(name) = ts.name() {
             self.bindings
                 .check_unqualified_name_available(name, &statement.first_token)?;
@@ -812,7 +812,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         fss: &crate::statement::FunctionSatisfyStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         fss.name_token.check_not_reserved()?;
         self.bindings
             .check_unqualified_name_available(fss.name_token.text(), statement)?;
@@ -925,7 +925,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         ss: &crate::statement::StructureStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.bindings
             .check_typename_available(ss.name_token.text(), statement)?;
 
@@ -1217,7 +1217,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         is: &crate::statement::InductiveStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.bindings
             .check_typename_available(is.name_token.text(), statement)?;
         let formals = self
@@ -1556,7 +1556,7 @@ impl Environment {
     fn typeclass_scope(
         &self,
         ts: &TypeclassStatement,
-    ) -> compilation::Result<(BindingMap, TypeParam)> {
+    ) -> elaboration::Result<(BindingMap, TypeParam)> {
         if let Some(name) = &ts.instance_name {
             self.bindings.check_typename_available(name.text(), name)?;
             if name.text() == ts.typeclass_name.text() {
@@ -1592,7 +1592,7 @@ impl Environment {
         &mut self,
         project: &Project,
         ts: &TypeclassStatement,
-    ) -> compilation::Result<(BindingMap, TypeParam, BTreeMap<String, AcornType>)> {
+    ) -> elaboration::Result<(BindingMap, TypeParam, BTreeMap<String, AcornType>)> {
         let (scope, param) = self.typeclass_scope(ts)?;
         let owner = param.typeclass.as_ref().expect("declared typeclass");
         let mut members = BTreeMap::new();
@@ -1619,7 +1619,7 @@ impl Environment {
         &self,
         name_token: &Token,
         potential: &PotentialType,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let canonical = potential
             .base_datatype()
             .ok_or_else(|| name_token.error("we can only bind members to data types"))?;
@@ -1634,7 +1634,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         attributes: &AttributesStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.add_other_lines(statement);
         if let Some(class) = self
             .bindings
@@ -1773,7 +1773,7 @@ impl Environment {
         owner: &str,
         receiver_type: AcornType,
         params: Vec<TypeParam>,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let key_for = |member: &str| {
             if params.is_empty()
                 && matches!(&receiver_type, AcornType::Data(_, args) if !args.is_empty())
@@ -1869,7 +1869,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         ts: &TypeclassStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if !self.top_level {
             return Err(statement
                 .first_token
@@ -2069,7 +2069,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         ds: &crate::statement::DestructuringStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let function = self.evaluator(project).evaluate_value(&ds.function, None)?;
         let AcornType::Function(signature) = function.get_type() else {
             return Err(ds
@@ -2161,7 +2161,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         vss: &VariableSatisfyStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         // We need to prove the general existence claim
         let mut stack = Stack::new();
         let (quant_names, quant_types) =
@@ -2224,7 +2224,7 @@ impl Environment {
         target: &AcornType,
         checked: &BTreeMap<String, (AcornValue, AcornValue)>,
         info: &TypeclassInfo,
-    ) -> compilation::Result<Vec<AcornValue>> {
+    ) -> elaboration::Result<Vec<AcornValue>> {
         if info.instance_param.typeclass.as_ref() != Some(class) {
             return Err(source.error("invalid typeclass condition metadata"));
         }
@@ -2316,7 +2316,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         instance: &crate::statement::InstanceStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if !self.top_level {
             return Err(statement
                 .first_token
@@ -2686,7 +2686,7 @@ impl Environment {
         project: &Project,
         statement: &Statement,
         ps: &crate::statement::ClaimStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let claim = self
             .evaluator(project)
             .evaluate_value(&ps.claim, Some(&AcornType::Bool))?;
@@ -2712,7 +2712,7 @@ impl Environment {
         project: &Project,
         statement: &Statement,
         ts: &crate::statement::TypeStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.add_other_lines(statement);
         self.bindings
             .check_typename_available(ts.name_token.text(), statement)?;
@@ -2741,7 +2741,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         fas: &crate::statement::ForAllStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if fas.body.is_empty() {
             // ForAll statements with an empty body can just be ignored
             return Ok(());
@@ -2793,7 +2793,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         is: &crate::statement::IfStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let condition = self
             .evaluator(project)
             .evaluate_value(&is.condition, Some(&AcornType::Bool))?;
@@ -2826,7 +2826,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         is: &crate::statement::ImportStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.add_other_lines(statement);
 
         // Only a legacy whole-module import introduces a module alias.
@@ -2854,7 +2854,7 @@ impl Environment {
         };
         let Some(owner) = project.get_bindings(module_id) else {
             // The fundamental error is in the other module, not this one.
-            return Err(CompilationError::secondary(
+            return Err(ElaborationError::secondary(
                 &statement.first_token,
                 &statement.last_token,
                 &format!("error in '{}' module", full_name),
@@ -2901,7 +2901,7 @@ impl Environment {
         project: &Project,
         statement: &Statement,
         ds: &crate::statement::NumeralsStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.add_other_lines(statement);
         let acorn_type = self.evaluator(project).evaluate_type(&ds.type_expr)?;
         if let AcornType::Data(class, actuals) = acorn_type {
@@ -2923,7 +2923,7 @@ impl Environment {
         statement: &Statement,
         body: &Body,
         params: BlockParams,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let block = Block::new(
             project,
             &self,
@@ -2945,7 +2945,7 @@ impl Environment {
         project: &mut Project,
         statement: &Statement,
         ms: &crate::statement::MatchStatement,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         let scrutinee = self
             .evaluator(project)
             .evaluate_value(&ms.scrutinee, None)?;

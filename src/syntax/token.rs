@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use tower_lsp::lsp_types::{Position, Range, SemanticTokenType};
 
-use crate::compilation::{CompilationError, ErrorSource, Result};
+use crate::elaboration::{ElaborationError, ErrorSource, Result};
 
 #[derive(Copy, Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum TokenType {
@@ -476,8 +476,8 @@ impl fmt::Display for Token {
 }
 
 impl ErrorSource for Token {
-    fn error(&self, message: &str) -> CompilationError {
-        CompilationError::new(self, self, message)
+    fn error(&self, message: &str) -> ElaborationError {
+        ElaborationError::new(self, self, message)
     }
 }
 
@@ -867,7 +867,7 @@ impl TokenIter {
         self.inner.pop_front()
     }
 
-    pub fn error(&mut self, message: &str) -> CompilationError {
+    pub fn error(&mut self, message: &str) -> ElaborationError {
         match self.peek() {
             Some(token) => token.error(message),
             None => self.last.error(message),

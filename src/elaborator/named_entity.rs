@@ -1,6 +1,6 @@
 use crate::acorn_type::{AcornType, PotentialType, Typeclass, UnresolvedType};
 use crate::acorn_value::AcornValue;
-use crate::compilation::{self, ErrorSource};
+use crate::elaboration::{self, ErrorSource};
 use crate::module::ModuleId;
 use crate::potential_value::PotentialValue;
 use crate::unresolved_constant::UnresolvedConstant;
@@ -38,7 +38,7 @@ impl NamedEntity {
         self,
         expected_type: Option<&AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<PotentialValue> {
+    ) -> elaboration::Result<PotentialValue> {
         match self {
             NamedEntity::Unresolved(unresolved) => Ok(PotentialValue::Unresolved(unresolved)),
             entity => Ok(PotentialValue::Resolved(
@@ -51,7 +51,7 @@ impl NamedEntity {
         self,
         expected_type: Option<&AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         match self {
             NamedEntity::Unresolved(unresolved) => Err(source.error(&format!(
                 "value {} requires type arguments",
@@ -74,7 +74,7 @@ impl NamedEntity {
         }
     }
 
-    pub(crate) fn expect_type(self, source: &dyn ErrorSource) -> compilation::Result<AcornType> {
+    pub(crate) fn expect_type(self, source: &dyn ErrorSource) -> elaboration::Result<AcornType> {
         match self {
             NamedEntity::Unresolved(unresolved) => Err(source.error(&format!(
                 "value {} requires type arguments",
