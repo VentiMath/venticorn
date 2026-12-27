@@ -135,6 +135,8 @@ impl Term {
     // For example, this parses
     //   c0(c1, c2(x0, x1))
     // into a term with head c0 and args [c1, c2(x0, x1)].
+    /// Parse a structural term fixture without checking declarations.
+    /// Use parse_with_context for type-checked input.
     pub fn parse(s: &str) -> Term {
         if s == "true" {
             return Term::atom(BOOL, Atom::True);
