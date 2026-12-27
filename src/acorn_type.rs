@@ -120,13 +120,10 @@ impl fmt::Display for FunctionType {
 impl FunctionType {
     /// Flatten any function result into the argument list.
     fn new(arg_types: Vec<AcornType>, return_type: AcornType) -> FunctionType {
-        assert!(arg_types.len() > 0);
+        assert!(!arg_types.is_empty());
         if let AcornType::Function(ftype) = return_type {
             // Normalize function types by un-currying.
-            let combined_args = arg_types
-                .into_iter()
-                .chain(ftype.arg_types.into_iter())
-                .collect();
+            let combined_args = arg_types.into_iter().chain(ftype.arg_types).collect();
             FunctionType {
                 arg_types: combined_args,
                 return_type: ftype.return_type,
@@ -413,7 +410,7 @@ impl AcornType {
     }
 
     /// Format binder names and types with indices starting at the current stack size.
-    pub fn decs_to_str(dec_types: &Vec<AcornType>, stack_size: usize) -> String {
+    pub fn decs_to_str(dec_types: &[AcornType], stack_size: usize) -> String {
         let mut result = String::new();
         for (i, dec_type) in dec_types.iter().enumerate() {
             if i > 0 {
@@ -667,10 +664,7 @@ impl AcornType {
 
     /// Return whether this type takes arguments.
     pub fn is_functional(&self) -> bool {
-        match self {
-            AcornType::Function(_) => true,
-            _ => false,
-        }
+        matches!(self, AcornType::Function(_))
     }
 }
 
