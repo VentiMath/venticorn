@@ -879,19 +879,31 @@ fn borrowed_rewrite_positions_keep_postorder_and_omit_true() {
 /// A borrowed part of a left-associated application. A function prefix
 /// can be inspected without constructing an intermediate typed term.
 #[derive(Clone, Copy)]
-pub(crate) struct ApplicationRef<'a> {
+pub struct ApplicationRef<'a> {
     term: &'a Term,
     args: &'a [Term],
 }
 impl Term {
-    pub(crate) fn application(&self) -> ApplicationRef<'_> {
+    pub fn application(&self) -> ApplicationRef<'_> {
         ApplicationRef {
             term: self,
             args: self.args(),
         }
     }
 }
+/// The outermost constructor of a borrowed term, including a proper prefix.
+#[derive(Clone, Copy)]
+pub enum Decomposition<'a> {
+    Atom(Atom),
+    Application(ApplicationRef<'a>, &'a Term),
+}
 impl<'a> ApplicationRef<'a> {
+    pub fn decompose(self) -> Decomposition<'a> {
+        match self.split() {
+            None => Decomposition::Atom(self.head()),
+            Some((f, x)) => Decomposition::Application(f, x),
+        }
+    }
     pub(crate) fn split(self) -> Option<(Self, &'a Term)> {
         let (last, args) = self.args.split_last()?;
         Some((Self { args, ..self }, last))
@@ -913,4 +925,17 @@ fn split_from_the_last_argument_without_copying() {
     assert!(std::ptr::eq(y, &t.args()[0]));
     assert!(h.split().is_none());
     assert_eq!(h.head(), t.head());
+}
+
+#[test]
+fn peel_an_application_without_changing_argument_order() {
+    let t = Term::parse("c1(c2,c3)");
+    let Decomposition::Application(f, y) = t.application().decompose() else {
+        panic!()
+    };
+    let Decomposition::Application(h, x) = f.decompose() else {
+        panic!()
+    };
+    assert!(std::ptr::eq(y, &t.args()[1]) && std::ptr::eq(x, &t.args()[0]));
+    assert!(matches!(h.decompose(),Decomposition::Atom(a) if a==t.head()));
 }
