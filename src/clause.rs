@@ -36,8 +36,8 @@ impl Clause {
         left_positive: bool,
     ) -> Option<Vec<Literal>> {
         let pivot = self.literals.get(index)?;
-        if pivot.left.term_type != crate::term::BOOL
-            || pivot.right.term_type != crate::term::BOOL
+        if pivot.left.get_term_type() != crate::term::BOOL
+            || pivot.right.get_term_type() != crate::term::BOOL
             || pivot.left.is_true()
             || pivot.right.is_true()
             || pivot.left == pivot.right
@@ -81,22 +81,22 @@ impl Clause {
         };
         let (a, b) = (&unit.left, &unit.right);
         if !unit.positive
-            || a.head == b.head
-            || a.head.is_variable()
-            || b.head.is_variable()
-            || a.term_type != b.term_type
+            || a.head() == b.head()
+            || a.head().is_variable()
+            || b.head().is_variable()
+            || a.get_term_type() != b.get_term_type()
         {
             return None;
         }
-        let (long, short) = if a.args.len() >= b.args.len() {
+        let (long, short) = if a.args().len() >= b.args().len() {
             (a, b)
         } else {
             (b, a)
         };
-        let (fixed, inputs) = long.args.split_at(long.args.len() - short.args.len());
+        let (fixed, inputs) = long.args().split_at(long.args().len() - short.args().len());
         if inputs.is_empty()
-            || inputs != short.args
-            || (fixed.is_empty() && long.head_type != short.head_type)
+            || inputs != short.args()
+            || (fixed.is_empty() && long.get_head_type() != short.get_head_type())
             || fixed.iter().any(Term::has_any_variable)
         {
             return None;
@@ -107,10 +107,10 @@ impl Clause {
             }
         }
         // The shorter side is applied to exactly the bound inputs.
-        let ty = short.head_type;
+        let ty = short.get_head_type();
         Some(Literal::equals(
-            Term::new(ty, long.head_type, long.head, fixed.to_vec()),
-            Term::atom(ty, short.head),
+            Term::new(ty, long.get_head_type(), long.head(), fixed.to_vec()),
+            Term::atom(ty, short.head()),
         ))
     }
 
@@ -127,8 +127,8 @@ impl Clause {
             if target.positive {
                 continue;
             }
-            if target.left.head != target.right.head
-                || target.left.head_type != target.right.head_type
+            if target.left.head() != target.right.head()
+                || target.left.get_head_type() != target.right.get_head_type()
             {
                 continue;
             }
@@ -138,8 +138,8 @@ impl Clause {
 
             // We can do injectivity inference when precisely one of the arguments is different.
             let mut different_index = None;
-            for (j, arg) in target.left.args.iter().enumerate() {
-                if arg != &target.right.args[j] {
+            for (j, arg) in target.left.args().iter().enumerate() {
+                if arg != &target.right.args()[j] {
                     if different_index.is_some() {
                         different_index = None;
                         break;
@@ -152,8 +152,8 @@ impl Clause {
                 let mut literals = self.literals.clone();
                 let (literal, flipped) = Literal::new_with_flip(
                     false,
-                    target.left.args[j].clone(),
-                    target.right.args[j].clone(),
+                    target.left.args()[j].clone(),
+                    target.right.args()[j].clone(),
                 );
                 literals[i] = literal;
                 emit(i, j, literals, flipped);
@@ -675,17 +675,17 @@ impl ClauseTrace {
             reverse: &mut HashMap<AtomId, AtomId>,
         ) {
             assert_eq!(
-                (a.term_type, a.head_type, a.args.len()),
-                (b.term_type, b.head_type, b.args.len())
+                (a.get_term_type(), a.get_head_type(), a.args().len()),
+                (b.get_term_type(), b.get_head_type(), b.args().len())
             );
-            match (a.head, b.head) {
+            match (a.head(), b.head()) {
                 (Atom::Variable(x), Atom::Variable(y)) => {
                     assert_eq!(*vars.entry(x).or_insert(y), y);
                     assert_eq!(*reverse.entry(y).or_insert(x), x);
                 }
-                _ => assert_eq!(a.head, b.head),
+                _ => assert_eq!(a.head(), b.head()),
             }
-            for (x, y) in a.args.iter().zip(&b.args) {
+            for (x, y) in a.args().iter().zip(b.args()) {
                 compare(x, y, vars, reverse);
             }
         }
@@ -1052,7 +1052,9 @@ fn variable_prefix_preserves_function_types_and_nested_sharing() {
 #[test]
 fn typed_clauses_round_trip_through_json() {
     let mut clause = Clause::parse("g1(x0, s2) != c0 or g3(x0)");
-    clause.literals[0].left.head_type = 7;
+    let t = &clause.literals[0].left;
+    clause.literals[0].left =
+        crate::term::Term::new(t.get_term_type(), 7, t.head(), t.args().to_vec());
     let json = serde_json::to_string(&clause).unwrap();
     assert_eq!(serde_json::from_str::<Clause>(&json).unwrap(), clause);
     assert!(serde_json::from_str::<Clause>(r#"{"literals":[{}]}"#).is_err());

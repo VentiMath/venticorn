@@ -285,7 +285,7 @@ impl<'a> Conversion<'a> {
                     .symbols
                     .get()
                     .bound_term(arg, Some(&self.stack[..start]))?;
-                if term.term_type != self.symbols.get().map.get_type_id(param)? {
+                if term.get_term_type() != self.symbols.get().map.get_type_id(param)? {
                     return Err("wrong lambda argument type".into());
                 }
                 self.stack.push(term);
@@ -345,7 +345,7 @@ impl<'a> Conversion<'a> {
                     .find_map(|(v, term)| {
                         // The renderer prints the entire abstraction followed by
                         // its captures. Use the unapplied head before lowering them.
-                        (v == value).then(|| Term::atom(term.head_type, term.head))
+                        (v == value).then(|| Term::atom(term.get_head_type(), term.head()))
                     })
             })
     }
@@ -458,7 +458,7 @@ impl<'a> Conversion<'a> {
             });
             let types: Vec<_> = args
                 .iter()
-                .map(|t| self.symbols.get().map.get_type(t.term_type).clone())
+                .map(|t| self.symbols.get().map.get_type(t.get_term_type()).clone())
                 .collect();
             let key = AcornValue::lambda(types.clone(), body);
             if types.is_empty() {
@@ -747,7 +747,7 @@ impl<'a> Conversion<'a> {
             .collect();
         let params: Vec<_> = args
             .iter()
-            .map(|arg| self.symbols.get().map.get_type(arg.term_type).clone())
+            .map(|arg| self.symbols.get().map.get_type(arg.get_term_type()).clone())
             .collect();
         (args, params)
     }
@@ -829,7 +829,7 @@ fn lambda_in_a_term_position_preserves_the_outer_binding() {
     );
     let apply = AcornValue::apply(AcornValue::lambda(vec![b.clone()], body), vec![v(0)]);
 
-    let x = Term::atom(Term::new_true().term_type, Atom::Variable(0));
+    let x = Term::atom(Term::new_true().get_term_type(), Atom::Variable(0));
     let mut c = Conversion::proof(&n);
     let term = c
         .term_with_bindings(&apply, std::slice::from_ref(&x))
@@ -858,7 +858,7 @@ fn curried_application_reduces_before_term_assembly() {
     );
     let pick = AcornValue::apply(first, vec![AcornValue::Variable(0, b)]);
     let app = AcornValue::apply(pick, vec![AcornValue::Bool(true)]);
-    let x = Term::atom(Term::new_true().term_type, Atom::Variable(2));
+    let x = Term::atom(Term::new_true().get_term_type(), Atom::Variable(2));
     let term = Conversion::proof(&n)
         .term_with_bindings(&app, std::slice::from_ref(&x))
         .unwrap();
@@ -873,7 +873,7 @@ fn witness_dependencies_exclude_an_alias_of_a_universal() {
     c.push_universals(&[AcornType::Bool]).unwrap();
     c.stack.push(c.stack[0].clone());
     c.push_witnesses(&[AcornType::Bool]).unwrap();
-    assert_eq!(c.stack[2].args, c.stack[..1]);
+    assert_eq!(c.stack[2].args(), &c.stack[..1]);
     c.restore_scope(1);
     assert_eq!(c.universals, [0]);
     c.restore_scope(0);
@@ -890,9 +890,9 @@ fn witness_group_does_not_extend_its_own_scope() {
         .make_witnesses(&[AcornType::Bool, AcornType::Bool])
         .unwrap();
     assert_eq!(c.stack.len(), 1);
-    assert_ne!(w[0].head, w[1].head);
+    assert_ne!(w[0].head(), w[1].head());
     for t in w {
-        assert_eq!(t.args, c.stack);
+        assert_eq!(t.args(), c.stack);
     }
 }
 
@@ -941,7 +941,7 @@ fn lambda_parameters_are_bound_simultaneously() {
         AcornValue::lambda(vec![b.clone(), b.clone()], body),
         vec![v(1), v(0)],
     );
-    let x = |i| Term::atom(Term::new_true().term_type, Atom::Variable(i));
+    let x = |i| Term::atom(Term::new_true().get_term_type(), Atom::Variable(i));
     let mut c = Conversion::proof(&n);
     let args = [x(4), x(3)];
     let tree = c.term_with_bindings(&app, &args).unwrap();
@@ -1047,9 +1047,9 @@ fn predicate_inequality_and_negated_equality_share_one_witness_tuple() {
     assert_eq!(direct.len(), 1);
     let lit = &direct[0].literals[0];
     assert!(!lit.positive);
-    assert_eq!(lit.left.args, lit.right.args);
-    assert_eq!(lit.left.args.len(), 2);
-    assert_ne!(lit.left.args[0], lit.left.args[1]);
+    assert_eq!(lit.left.args(), lit.right.args());
+    assert_eq!(lit.left.args().len(), 2);
+    assert_ne!(lit.left.args()[0], lit.left.args()[1]);
 }
 
 #[cfg(test)]
@@ -1060,16 +1060,16 @@ fn external_arguments_contribute_distinct_typed_variable_heads() {
     let ty = n
         .map
         .add_type(&AcornType::functional(vec![b.clone()], b.clone()));
-    let id = Term::new_true().term_type;
+    let id = Term::new_true().get_term_type();
     let x = Term::atom(id, Atom::Variable(1));
     let f = Term::atom(ty, Atom::Variable(3));
-    let app = Term::new(id, ty, f.head, vec![x.clone()]);
+    let app = Term::new(id, ty, f.head(), vec![x.clone()]);
     let mut c = Conversion::new(&mut n);
     c.term_with_bindings(&AcornValue::Bool(true), &[app, x.clone()])
         .unwrap();
     assert_eq!(c.next_variable, 4);
     let w = c.make_witnesses(&[b]).unwrap();
-    assert_eq!(w[0].args, vec![f, x]);
+    assert_eq!(w[0].args(), vec![f, x]);
 }
 
 #[cfg(test)]
@@ -1101,9 +1101,9 @@ fn predicate_lambdas_compare_at_one_shared_input() {
                 panic!("{clause:?}")
             };
             assert_eq!(lit.positive, negated == different);
-            assert_eq!(lit.left.args, lit.right.args);
-            assert_eq!(lit.left.args.len(), 1);
-            assert_eq!(lit.left.args[0].head.is_variable(), !different);
+            assert_eq!(lit.left.args(), lit.right.args());
+            assert_eq!(lit.left.args().len(), 1);
+            assert_eq!(lit.left.args()[0].head().is_variable(), !different);
             assert_eq!(n.synthetic_types.len(), usize::from(different));
         }
     }
@@ -1120,8 +1120,8 @@ fn scoped_witness_retains_nonconsecutive_outer_variables() {
     c.restore_scope(1);
     c.push_universals(std::slice::from_ref(&b)).unwrap();
     let term = c.make_witness(&b).unwrap();
-    assert_eq!(term.args, c.stack);
-    assert_eq!(term.args[1].head, Atom::Variable(2));
+    assert_eq!(term.args(), c.stack);
+    assert_eq!(term.args()[1].head(), Atom::Variable(2));
     assert_eq!(
         c.symbols.get().get_synthetic_type(0),
         Some(&AcornType::functional(vec![b.clone(), b.clone()], b))

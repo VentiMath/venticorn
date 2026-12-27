@@ -156,7 +156,7 @@ impl Unifier {
 
         // First apply to the head, flattening its args into this term if it's
         // a variable that expands into a term with its own arguments.
-        let mut answer = match &term.head {
+        let (head_type, head, mut args) = match &term.head() {
             Atom::Variable(i) => {
                 if !self.has_mapping(scope, *i) && scope != Scope::OUTPUT {
                     // We need to create a new variable to send this one to.
@@ -164,8 +164,8 @@ impl Unifier {
                         .expect("unifier variable capacity");
                     self.maps[Scope::OUTPUT.get()].push_none();
                     let new_var = Term::new(
-                        term.head_type,
-                        term.head_type,
+                        term.get_head_type(),
+                        term.get_head_type(),
                         Atom::Variable(var_id),
                         vec![],
                     );
@@ -174,35 +174,29 @@ impl Unifier {
 
                 match self.get_mapping(scope, *i) {
                     Some(mapped_head) => {
-                        // The head of our initial term expands to a full term.
-                        // Its term type isn't correct, though.
-                        let mut head = mapped_head.clone();
-                        head.term_type = term.get_term_type();
-                        head
+                        let mut args = Vec::with_capacity(mapped_head.num_args() + term.num_args());
+                        args.extend_from_slice(mapped_head.args());
+                        (mapped_head.get_head_type(), mapped_head.head(), args)
                     }
                     None => {
-                        // The head is an output variable with no mapping.
-                        // Just leave it as it is.
                         assert!(scope == Scope::OUTPUT);
-                        Term {
-                            term_type: term.term_type,
-                            head_type: term.head_type,
-                            head: term.head.clone(),
-                            args: vec![],
-                        }
+                        (
+                            term.get_head_type(),
+                            term.head(),
+                            Vec::with_capacity(term.num_args()),
+                        )
                     }
                 }
             }
-            head => Term {
-                term_type: term.term_type,
-                head_type: term.head_type,
-                head: head.clone(),
-                args: vec![],
-            },
+            head => (
+                term.get_head_type(),
+                *head,
+                Vec::with_capacity(term.num_args()),
+            ),
         };
 
         // Recurse on the arguments
-        for (i, arg) in term.args.iter().enumerate() {
+        for (i, arg) in term.args().iter().enumerate() {
             // Figure out what replacement to pass recursively
             let new_replacement = if let Some(ref replacement) = replacement {
                 if replacement.path[0] == i {
@@ -218,12 +212,9 @@ impl Unifier {
             } else {
                 None
             };
-            answer
-                .args
-                .push(self.apply_replace(scope, arg, new_replacement))
+            args.push(self.apply_replace(scope, arg, new_replacement));
         }
-
-        answer
+        Term::new(term.get_term_type(), head_type, head, args)
     }
 
     pub fn apply(&mut self, scope: Scope, term: &Term) -> Term {
@@ -251,8 +242,7 @@ impl Unifier {
         if let Some(other_id) = term.atomic_variable() {
             if other_id > id {
                 // Let's keep this id and remap the other one instead
-                let mut new_term = term.clone();
-                new_term.head = Atom::Variable(id);
+                let new_term = Term::atom(term.get_term_type(), Atom::Variable(id));
                 return self.unify_variable(Scope::OUTPUT, other_id, Scope::OUTPUT, &new_term);
             }
         }
@@ -341,26 +331,31 @@ impl Unifier {
         long_scope: Scope,
         long: &Term,
     ) -> bool {
-        let Atom::Variable(id) = short.head else {
+        let Atom::Variable(id) = short.head() else {
             return false;
         };
-        let n = short.args.len();
-        if n == 0 || n >= long.args.len() {
+        let n = short.args().len();
+        if n == 0 || n >= long.args().len() {
             return false;
         }
-        let (prefix, suffix) = long.args.split_at(long.args.len() - n);
+        let (prefix, suffix) = long.args().split_at(long.args().len() - n);
         if short
-            .args
+            .args()
             .iter()
             .zip(suffix)
-            .any(|(a, b)| a.term_type != b.term_type)
+            .any(|(a, b)| a.get_term_type() != b.get_term_type())
         {
             return false;
         }
-        let function = Term::new(short.head_type, long.head_type, long.head, prefix.to_vec());
+        let function = Term::new(
+            short.get_head_type(),
+            long.get_head_type(),
+            long.head(),
+            prefix.to_vec(),
+        );
         self.unify_variable(short_scope, id, long_scope, &function)
             && short
-                .args
+                .args()
                 .iter()
                 .zip(suffix)
                 .all(|(a, b)| self.unify_internal(short_scope, a, long_scope, b))
@@ -375,7 +370,7 @@ impl Unifier {
     }
 
     fn unify_internal(&mut self, scope1: Scope, term1: &Term, scope2: Scope, term2: &Term) -> bool {
-        if term1.term_type != term2.term_type {
+        if term1.get_term_type() != term2.get_term_type() {
             return false;
         }
 
@@ -387,18 +382,26 @@ impl Unifier {
             return self.unify_variable(scope2, i, scope1, term1);
         }
 
-        match term1.args.len().cmp(&term2.args.len()) {
+        match term1.args().len().cmp(&term2.args().len()) {
             std::cmp::Ordering::Less => return self.unify_partial(scope1, term1, scope2, term2),
             std::cmp::Ordering::Greater => return self.unify_partial(scope2, term2, scope1, term1),
-            std::cmp::Ordering::Equal if term1.head_type != term2.head_type => return false,
+            std::cmp::Ordering::Equal if term1.get_head_type() != term2.get_head_type() => {
+                return false
+            }
             _ => {}
         }
 
-        if !self.unify_atoms(term1.head_type, scope1, &term1.head, scope2, &term2.head) {
+        if !self.unify_atoms(
+            term1.get_head_type(),
+            scope1,
+            &term1.head(),
+            scope2,
+            &term2.head(),
+        ) {
             return false;
         }
 
-        for (a1, a2) in term1.args.iter().zip(term2.args.iter()) {
+        for (a1, a2) in term1.args().iter().zip(term2.args().iter()) {
             if !self.unify_internal(scope1, a1, scope2, a2) {
                 return false;
             }
@@ -655,12 +658,7 @@ mod tests {
     use super::*;
 
     fn bool_fn(head: Atom, args: Vec<Term>) -> Term {
-        Term {
-            term_type: BOOL,
-            head_type: 0,
-            head,
-            args,
-        }
+        Term::new(BOOL, 0, head, args)
     }
 
     #[test]
@@ -721,7 +719,7 @@ mod tests {
             Atom::Monomorph(2),
             vec![a.clone(), a.clone(), a.clone()],
         );
-        let prefix = Term::new(11, 10, full.head, vec![a]);
+        let prefix = Term::new(11, 10, full.head(), vec![a]);
         for matches in [true, false] {
             let mut u = Unifier::new();
             assert_eq!(u.unify(Scope::LEFT, &pattern, Scope::RIGHT, &full), matches);
@@ -735,10 +733,10 @@ mod tests {
                 assert_eq!(u.get_mapping(Scope::LEFT, 0), Some(&prefix));
                 assert_eq!(binding.get_mapping(0), Some(&prefix));
             }
-            full.args[2].head = Atom::LocalConstant(1);
+            full = full.replace_at_path(&[2], Term::atom(2, Atom::LocalConstant(1)));
         }
-        full.args[2].head = Atom::LocalConstant(0);
-        full.args[1].term_type = 3;
+        full = full.replace_at_path(&[2], Term::atom(2, Atom::LocalConstant(0)));
+        full = full.replace_at_path(&[1], Term::atom(3, Atom::LocalConstant(0)));
         assert!(!Unifier::new().unify(Scope::LEFT, &pattern, Scope::RIGHT, &full));
         assert!(!crate::variable_map::VariableMap::new().match_ground_instance(&pattern, &full));
     }
@@ -756,11 +754,11 @@ mod tests {
                 vec![head, Term::atom(2, Atom::Variable(x))],
             )
         };
-        let left = Term::new(4, 11, f.head, vec![witness(f.clone(), 1)]);
+        let left = Term::new(4, 11, f.head(), vec![witness(f.clone(), 1)]);
         let right = Term::new(
             4,
             10,
-            prefix.head,
+            prefix.head(),
             vec![a.clone(), witness(prefix.clone(), 0)],
         );
         for reversed in [false, true] {
@@ -773,16 +771,24 @@ mod tests {
             assert_eq!(u.get_mapping(Scope::LEFT, 0), Some(&prefix));
         }
         let mut wrong = right.clone();
-        wrong.args[1].args[0].args[0].head = Atom::LocalConstant(1);
+        let bad = wrong.get_term_at_path(&[1, 0, 0]).unwrap();
+        wrong = wrong.replace_at_path(
+            &[1, 0, 0],
+            Term::atom(bad.get_term_type(), Atom::LocalConstant(1)),
+        );
         assert!(!Unifier::new().unify(Scope::LEFT, &left, Scope::RIGHT, &wrong));
         let mut mistyped = right;
-        mistyped.args[1].term_type = 3;
+        let bad = mistyped.get_arg(1);
+        mistyped = mistyped.replace_at_path(
+            &[1],
+            Term::new(3, bad.get_head_type(), bad.head(), bad.args().to_vec()),
+        );
         assert!(!Unifier::new().unify(Scope::LEFT, &left, Scope::RIGHT, &mistyped));
         let recursive = Term::new(
             4,
             12,
             Atom::GlobalConstant(3),
-            vec![f, left.args[0].clone()],
+            vec![f, left.args()[0].clone()],
         );
         assert!(!Unifier::new().unify(Scope::LEFT, &left, Scope::LEFT, &recursive));
     }

@@ -432,7 +432,7 @@ impl Normalizer {
         self.closed_lambdas
             .iter()
             .chain(&self.lifted_lambdas)
-            .find_map(|(value, term)| (term.head == Atom::Synthetic(id)).then_some(value))
+            .find_map(|(value, term)| (term.head() == Atom::Synthetic(id)).then_some(value))
     }
 
     pub fn is_synthetic(&self, atom: &Atom) -> bool {
@@ -595,7 +595,7 @@ impl Normalizer {
                         let t = stack.get(usize::from(*i)).ok_or_else(|| {
                             format!("unbound variable {i} at depth {}", stack.len())
                         })?;
-                        if t.term_type != type_id {
+                        if t.get_term_type() != type_id {
                             return Err(format!("mistyped variable {i}, expected {var_type}"));
                         }
                         Ok(t.clone())
@@ -777,10 +777,10 @@ impl Normalizer {
     fn rollback_synthetics(&mut self, start: usize) {
         self.synthetic_types.truncate(start);
         self.lifted_lambdas.retain(
-            |(_, term)| matches!(term.head, Atom::Synthetic(id) if usize::from(id) < start),
+            |(_, term)| matches!(term.head(), Atom::Synthetic(id) if usize::from(id) < start),
         );
         self.closed_lambdas.retain(
-            |(_, term)| matches!(term.head, Atom::Synthetic(id) if usize::from(id) < start),
+            |(_, term)| matches!(term.head(), Atom::Synthetic(id) if usize::from(id) < start),
         );
     }
 
@@ -1127,9 +1127,9 @@ impl Normalizer {
     }
 
     fn denormalize_term(&self, term: &Term, var_types: &mut Vec<AcornType>) -> AcornValue {
-        let head = self.denormalize_atom(term.head_type, &term.head, var_types);
+        let head = self.denormalize_atom(term.get_head_type(), &term.head(), var_types);
         let args: Vec<_> = term
-            .args
+            .args()
             .iter()
             .map(|t| self.denormalize_term(t, var_types))
             .collect();
@@ -1851,7 +1851,7 @@ mod skolemization_error_tests {
         );
         assert!(n.term_from_value(&parameterized, false).is_err());
         let term = n.term_from_value(&valid, false).unwrap();
-        assert_eq!(term.head, Atom::Synthetic(0));
+        assert_eq!(term.head(), Atom::Synthetic(0));
         assert_eq!(n.denormalize_term(&term, &mut vec![]), valid);
     }
 

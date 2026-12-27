@@ -26,8 +26,8 @@ fn normalized_instances_retain_distinct_order_and_complete_roundtrip_metadata() 
     let term = normalizer.term_from_value(&original, false).unwrap();
     assert_eq!(term, normalizer.term_from_value(&original, false).unwrap());
     let reverse_term = normalizer.term_from_value(&reversed, false).unwrap();
-    assert_ne!(term.head, reverse_term.head);
-    assert_ne!(term.head_type, reverse_term.head_type);
+    assert_ne!(term.head(), reverse_term.head());
+    assert_ne!(term.get_head_type(), reverse_term.get_head_type());
     let other = AcornValue::new_constant(ModuleId(10), "other".into(), vec![], original.get_type());
     let other_term = normalizer.term_from_value(&other, false).unwrap();
     let clause = Clause::new(vec![Literal::new(true, term, other_term)]);

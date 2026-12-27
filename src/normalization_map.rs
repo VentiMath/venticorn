@@ -378,9 +378,9 @@ mod tests {
         };
         let first_term = map.term_from_monomorph(&first);
         let second_term = map.term_from_monomorph(&second);
-        assert_eq!(first_term.head, Atom::Monomorph(0));
-        assert_eq!(second_term.head, Atom::Monomorph(1));
-        assert_ne!(first_term.head, second_term.head);
+        assert_eq!(first_term.head(), Atom::Monomorph(0));
+        assert_eq!(second_term.head(), Atom::Monomorph(1));
+        assert_ne!(first_term.head(), second_term.head());
         map.check_term(&first_term);
         map.check_clause(&Clause::new(vec![Literal::positive(second_term.clone())]));
         let mut copied = map.clone();
@@ -445,7 +445,10 @@ mod alias_tests {
         assert_eq!(map.term_from_monomorph(&source), target_term);
         assert_eq!(map.name_for_global_id(0), &target.name);
         let unaliased = constant("other", vec![AcornType::Bool], AcornType::Bool);
-        assert_eq!(map.term_from_monomorph(&unaliased).head, Atom::Monomorph(0));
+        assert_eq!(
+            map.term_from_monomorph(&unaliased).head(),
+            Atom::Monomorph(0)
+        );
         assert_eq!(map.get_monomorph(0), &unaliased);
     }
 

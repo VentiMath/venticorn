@@ -18,7 +18,7 @@ fn signature(clause: &Clause) -> Vec<(bool, crate::term::TypeId)> {
     clause
         .literals
         .iter()
-        .map(|l| (l.positive, l.left.term_type))
+        .map(|l| (l.positive, l.left.get_term_type()))
         .collect()
 }
 
@@ -147,8 +147,8 @@ pub fn sub_invariant_term_cmp(
     right_neg: bool,
 ) -> Option<Ordering> {
     let fixed = left
-        .term_type
-        .cmp(&right.term_type)
+        .get_term_type()
+        .cmp(&right.get_term_type())
         .then(left_neg.cmp(&right_neg));
     if fixed != Ordering::Equal {
         return Some(fixed);
@@ -156,18 +156,18 @@ pub fn sub_invariant_term_cmp(
     if left == right {
         return Some(Ordering::Equal);
     }
-    if left.head.is_variable() || right.head.is_variable() {
+    if left.head().is_variable() || right.head().is_variable() {
         return None;
     }
     let heads = left
-        .head_type
-        .cmp(&right.head_type)
-        .then(left.head.cmp(&right.head))
-        .then(left.args.len().cmp(&right.args.len()));
+        .get_head_type()
+        .cmp(&right.get_head_type())
+        .then(left.head().cmp(&right.head()))
+        .then(left.args().len().cmp(&right.args().len()));
     if heads != Ordering::Equal {
         return Some(heads);
     }
-    for (a, b) in left.args.iter().zip(&right.args) {
+    for (a, b) in left.args().iter().zip(right.args()) {
         match sub_invariant_term_cmp(a, false, b, false)? {
             Ordering::Equal => (),
             order => return Some(order),
@@ -182,7 +182,11 @@ mod order_tests {
     fn a_nested_variable_does_not_fix_the_order_of_its_future_head() {
         let pattern = Term::parse("g2(x0)");
         let mut middle = Term::parse("g2(g4(c1))");
-        middle.args[0].head_type = 6;
+        let t = middle.get_arg(0);
+        middle = middle.replace_at_path(
+            &[0],
+            Term::new(t.get_term_type(), 6, t.head(), t.args().to_vec()),
+        );
         let cmp = |left: &Term| sub_invariant_term_cmp(left, false, &middle, false);
         assert_eq!(cmp(&pattern), None);
         for (name, expected) in [
@@ -190,7 +194,11 @@ mod order_tests {
             ("g2(g5(c1))", Ordering::Greater),
         ] {
             let mut instance = Term::parse(name);
-            instance.args[0].head_type = 6;
+            let t = instance.get_arg(0);
+            instance = instance.replace_at_path(
+                &[0],
+                Term::new(t.get_term_type(), 6, t.head(), t.args().to_vec()),
+            );
             assert_eq!(cmp(&instance), Some(expected));
         }
     }
@@ -218,8 +226,14 @@ mod order_tests {
         .unwrap();
         let mut fixed = general.clone();
         let l = &mut fixed.literals[0];
-        l.left.args[1].head = crate::atom::Atom::LocalConstant(2);
-        l.right.head = crate::atom::Atom::LocalConstant(2);
+        l.left = l.left.replace_at_path(
+            &[1],
+            Term::atom(
+                l.left.get_arg(1).get_term_type(),
+                crate::atom::Atom::LocalConstant(2),
+            ),
+        );
+        l.right = Term::atom(l.right.get_term_type(), crate::atom::Atom::LocalConstant(2));
         let mut set = GeneralizationSet::new();
         set.insert(fixed, 0);
         assert_eq!(set.find_generalization(special.clone()), None);
@@ -307,7 +321,7 @@ mod order_tests {
     fn a_bare_variable_can_acquire_a_new_head_type() {
         let x = Term::parse("x7");
         let mut f = Term::parse("c1(c0)");
-        f.head_type = 4;
+        f = Term::new(f.get_term_type(), 4, f.head(), f.args().to_vec());
         assert_eq!(sub_invariant_term_cmp(&x, false, &f, false), None);
         assert_eq!(
             sub_invariant_term_cmp(&x, true, &f, false),
@@ -354,8 +368,15 @@ mod tests {
         negative.literals[0].positive = false;
         set.insert(negative, 1);
         set.insert(positive.clone(), 2);
-        positive.literals[0].left.term_type += 1;
-        positive.literals[0].right.term_type += 1;
+        let lit = &mut positive.literals[0];
+        for t in [&mut lit.left, &mut lit.right] {
+            *t = Term::new(
+                t.get_term_type() + 1,
+                t.get_head_type(),
+                t.head(),
+                t.args().to_vec(),
+            );
+        }
         set.insert(positive, 3);
         assert_eq!(set.partial.len(), 3);
     }

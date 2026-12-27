@@ -72,37 +72,37 @@ impl VariableMap {
             return self.match_var(i, special);
         }
 
-        if partial && !general.args.is_empty() && special.args.len() > general.args.len() {
-            if let Atom::Variable(i) = general.head {
+        if partial && !general.args().is_empty() && special.args().len() > general.args().len() {
+            if let Atom::Variable(i) = general.head() {
                 let (prefix, suffix) = special
-                    .args
-                    .split_at(special.args.len() - general.args.len());
+                    .args()
+                    .split_at(special.args().len() - general.args().len());
                 let bound = Term::new(
-                    general.head_type,
-                    special.head_type,
-                    special.head,
+                    general.get_head_type(),
+                    special.get_head_type(),
+                    special.head(),
                     prefix.to_vec(),
                 );
                 return self.match_var(i, &bound)
                     && general
-                        .args
+                        .args()
                         .iter()
                         .zip(suffix)
                         .all(|(a, b)| self.match_term(a, b, true));
             }
         }
-        if general.head_type != special.head_type {
+        if general.get_head_type() != special.get_head_type() {
             return false;
         }
-        if general.args.len() != special.args.len() {
-            return false;
-        }
-
-        if !self.match_atoms(general.head_type, &general.head, &special.head) {
+        if general.args().len() != special.args().len() {
             return false;
         }
 
-        for (g, s) in general.args.iter().zip(special.args.iter()) {
+        if !self.match_atoms(general.get_head_type(), &general.head(), &special.head()) {
+            return false;
+        }
+
+        for (g, s) in general.args().iter().zip(special.args().iter()) {
             if !self.match_term(g, s, partial) {
                 return false;
             }
@@ -249,15 +249,15 @@ impl VariableMap {
 
     /// Check bindings without constructing a temporary term.
     pub(crate) fn grounds(&self, t: &Term) -> bool {
-        if let Atom::Variable(i) = t.head {
+        if let Atom::Variable(i) = t.head() {
             let Some(bound) = self.get_mapping(i) else {
                 return false;
             };
-            if bound.term_type != t.head_type || bound.has_any_variable() {
+            if bound.get_term_type() != t.get_head_type() || bound.has_any_variable() {
                 return false;
             }
         }
-        t.args.iter().all(|a| self.grounds(a))
+        t.args().iter().all(|a| self.grounds(a))
     }
 
     /// Preserve side positions until trace replay has accounted for direction.
@@ -270,9 +270,9 @@ impl VariableMap {
     }
 
     pub(crate) fn ground_term(&self, t: &Term) -> Option<Term> {
-        let replacement = if let Atom::Variable(i) = t.head {
+        let replacement = if let Atom::Variable(i) = t.head() {
             let bound = self.get_mapping(i)?;
-            if bound.term_type != t.head_type || bound.has_any_variable() {
+            if bound.get_term_type() != t.get_head_type() || bound.has_any_variable() {
                 return None;
             }
             Some(bound)
@@ -280,14 +280,20 @@ impl VariableMap {
             None
         };
         let head = replacement.unwrap_or(t);
-        let mut args = Vec::with_capacity(t.args.len() + replacement.map_or(0, |p| p.args.len()));
+        let mut args =
+            Vec::with_capacity(t.args().len() + replacement.map_or(0, |p| p.args().len()));
         if let Some(prefix) = replacement {
-            args.extend_from_slice(&prefix.args);
+            args.extend_from_slice(prefix.args());
         }
-        for arg in &t.args {
+        for arg in t.args() {
             args.push(self.ground_term(arg)?);
         }
-        Some(Term::new(t.term_type, head.head_type, head.head, args))
+        Some(Term::new(
+            t.get_term_type(),
+            head.get_head_type(),
+            head.head(),
+            args,
+        ))
     }
 
     /// Apply a possibly partial substitution once, without normalization.
@@ -295,18 +301,23 @@ impl VariableMap {
     /// already belong to the output scope and must never be substituted again.
     /// Use ground_term when building evidence for replay.
     pub fn instantiate(&self, term: &Term) -> Term {
-        let replacement = match term.head {
+        let replacement = match term.head() {
             Atom::Variable(i) => self.get_mapping(i),
             _ => None,
         };
         let mut args =
-            Vec::with_capacity(term.args.len() + replacement.map_or(0, |p| p.args.len()));
+            Vec::with_capacity(term.args().len() + replacement.map_or(0, |p| p.args().len()));
         if let Some(prefix) = replacement {
-            args.extend_from_slice(&prefix.args);
+            args.extend_from_slice(prefix.args());
         }
-        args.extend(term.args.iter().map(|arg| self.instantiate(arg)));
+        args.extend(term.args().iter().map(|arg| self.instantiate(arg)));
         let head = replacement.unwrap_or(term);
-        Term::new(term.term_type, head.head_type, head.head, args)
+        Term::new(
+            term.get_term_type(),
+            head.get_head_type(),
+            head.head(),
+            args,
+        )
     }
 }
 
