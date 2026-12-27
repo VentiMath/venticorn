@@ -1647,7 +1647,9 @@ fn unfinished_builds_cannot_replace_the_last_complete_library() {
         .contains("renamed"));
     fs::write(lib.join("other.ac"), "theorem fine { true }").unwrap();
     assert!(fx.run(&["--certs"]).status.success());
-    assert!(fx.run(&["--reverify"]).status.success());
+    let replay = fx.run(&["--reverify"]);
+    assert!(replay.status.success(), "{}", text(&replay));
+    assert!(!text(&replay).contains("reproving:"), "{}", text(&replay));
     assert!(!cache.join(".partial/main.jsonl").exists());
     assert_eq!(
         fs::read_to_string(cache.join("main.jsonl"))
