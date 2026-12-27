@@ -853,6 +853,10 @@ impl Clause {
         local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<Self, &'static str> {
-        super::compact_clause::ThinClause::parse_with_context(s, local, kernel)?.materialize(kernel)
+        let clause = super::compact_clause::ThinClause::parse_with_context(s, local, kernel)?
+            .materialize(kernel)?;
+        #[cfg(any(test, feature = "validate"))]
+        clause.validate_in(&clause.get_local_context()?, kernel)?;
+        Ok(clause)
     }
 }
