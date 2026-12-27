@@ -2,8 +2,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::kernel::atom::Atom;
+use crate::kernel::compact_literal::ThinLiteral;
 use crate::kernel::local_context::LocalContext;
-use crate::kernel::thin_literal::ThinLiteral;
 
 /// A thin clause stores the structure of a clause without type information.
 /// Like Clause, it represents a disjunction (an "or") of literals.
@@ -119,7 +119,7 @@ impl ThinClause {
 
 #[test]
 fn complements_are_order_independent_and_variables_have_local_types() {
-    use super::thin_term::ThinTerm;
+    use super::compact_term::ThinTerm;
     use crate::term::{BOOL, EMPTY};
     let p = ThinLiteral::positive(ThinTerm::atom(Atom::Variable(0)));
     let yes = LocalContext::new(vec![BOOL]);
@@ -166,7 +166,7 @@ impl ThinClause {
 
 #[test]
 fn materialize_checks_argument_order_signatures_and_orientation() {
-    use super::thin_term::{
+    use super::compact_term::{
         ThinTerm,
         ThinTermComponent::{Atom as Leaf, Composite},
     };
@@ -246,7 +246,7 @@ impl ThinClause {
 }
 #[test]
 fn normalization_preserves_slots_and_rejects_missing_variables() {
-    use super::thin_term::ThinTerm;
+    use super::compact_term::ThinTerm;
     use crate::term::{BOOL, EMPTY};
     let y = ThinTerm::atom(Atom::Variable(1));
     let lit = ThinLiteral::positive(y);
@@ -288,7 +288,7 @@ impl ThinClause {
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<Self, &'static str> {
         clause.validate_in(&context, kernel)?;
-        use super::thin_term::ThinTerm;
+        use super::compact_term::ThinTerm;
         let mut literals = Vec::with_capacity(clause.len());
         for l in &clause.literals {
             literals.push(ThinLiteral {
@@ -386,7 +386,7 @@ impl ThinClause {
 }
 #[test]
 fn compact_trace_remapping_keeps_direction_and_multiplicity() {
-    use super::thin_term::ThinTerm;
+    use super::compact_term::ThinTerm;
     use crate::term::BOOL;
     let k = super::kernel_context::KernelContext::new();
     let lit = ThinLiteral::oriented(true, ThinTerm::new_true(), ThinTerm::new_variable(2));
@@ -441,7 +441,7 @@ impl ThinClause {
 }
 #[test]
 fn compact_reductions_use_the_parent_signature() {
-    use super::thin_term::ThinTerm;
+    use super::compact_term::ThinTerm;
     use crate::term::BOOL;
     let k = super::kernel_context::KernelContext::new();
     let c = ThinClause::new(
@@ -489,7 +489,7 @@ impl ThinClause {
 }
 #[test]
 fn compact_resolution_and_duplicate_traces_agree_with_typed_rules() {
-    use super::thin_term::ThinTerm;
+    use super::compact_term::ThinTerm;
     let kernel = super::kernel_context::KernelContext::new();
     let local = LocalContext::new(vec![crate::term::BOOL]);
     let lit = ThinLiteral::negative(ThinTerm::new_variable(0));

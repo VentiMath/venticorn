@@ -2,9 +2,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::kernel::atom::{Atom, AtomId};
-use crate::kernel::fat_term::TypeId;
+use crate::kernel::compact_term::ThinTerm;
 use crate::kernel::local_context::LocalContext;
-use crate::kernel::thin_term::ThinTerm;
+use crate::kernel::typed_term::TypeId;
 
 /// A thin literal stores the structure of a literal without type information.
 /// Like Literal, it represents an equation (or inequality) between two terms.

@@ -1079,9 +1079,9 @@ impl ScopedUnifier<'_> {
     pub fn unify_compact(
         &mut self,
         a: Scope,
-        x: &super::thin_term::ThinTerm,
+        x: &super::compact_term::ThinTerm,
         b: Scope,
-        y: &super::thin_term::ThinTerm,
+        y: &super::compact_term::ThinTerm,
     ) -> Result<bool, &'static str> {
         let x = x.materialize(self.input(a)?, self.kernel)?;
         let y = y.materialize(self.input(b)?, self.kernel)?;
@@ -1090,10 +1090,10 @@ impl ScopedUnifier<'_> {
     pub fn apply_compact(
         &mut self,
         scope: Scope,
-        term: &super::thin_term::ThinTerm,
-    ) -> Result<super::thin_term::ThinTerm, &'static str> {
+        term: &super::compact_term::ThinTerm,
+    ) -> Result<super::compact_term::ThinTerm, &'static str> {
         let t = term.materialize(self.input(scope)?, self.kernel)?;
-        super::thin_term::ThinTerm::encode(&self.apply(scope, &t)?)
+        super::compact_term::ThinTerm::encode(&self.apply(scope, &t)?)
     }
 
     /// Match corresponding signed equations in order, committing only a complete match.
@@ -1129,7 +1129,7 @@ impl ScopedUnifier<'_> {
 }
 #[test]
 fn compact_unification_does_not_publish_a_failed_binding() {
-    use super::thin_term::ThinTerm;
+    use super::compact_term::ThinTerm;
     use crate::term::BOOL;
     let k = KernelContext::new();
     let mut u = ScopedUnifier::new(&k);
@@ -1196,7 +1196,7 @@ fn a_seeded_map_reserves_unused_output_slots() {
 
 #[test]
 fn higher_order_unification_preserves_residual_function_types() {
-    use crate::{acorn_type::AcornType, kernel::thin_term::ThinTerm, term::BOOL};
+    use crate::{acorn_type::AcornType, kernel::compact_term::ThinTerm, term::BOOL};
     let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
     let g = AcornType::new_functional(vec![AcornType::Bool; 2], AcornType::Bool);
     let (k, terms) = KernelContext::test_constants(&[g, f], true);
