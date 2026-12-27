@@ -53,6 +53,7 @@ pub mod display;
 
 pub mod closed_type;
 
+pub mod generalization_set;
 pub mod pattern_tree;
 
 pub mod fingerprint;

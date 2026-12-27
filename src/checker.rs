@@ -6,7 +6,7 @@ use crate::binding_map::BindingMap;
 use crate::block::NodeCursor;
 use crate::certificate::Certificate;
 use crate::clause::Clause;
-use crate::generalization_set::GeneralizationSet;
+use crate::kernel::generalization_set::GeneralizationSet;
 use crate::project::Project;
 use std::borrow::Cow;
 use std::sync::Arc;
