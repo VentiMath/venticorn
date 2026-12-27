@@ -38,7 +38,7 @@ pub(super) struct Conversion<'a> {
     declared: crate::kernel::local_context::LocalContext,
     // Definitions are unconditional. They must not be distributed into the
     // surrounding formula, even when it is negated or occurs in a disjunct.
-    definitions: Vec<Clause>,
+    definitions: Vec<crate::kernel::aliases::Clause>,
     // Only occurrences with the same lexical bindings can share a definition.
     lambdas: Vec<(AcornValue, Vec<Term>, Term)>,
 }
@@ -77,8 +77,30 @@ impl<'a> Conversion<'a> {
         if self.definitions.is_empty() {
             return Ok(clauses);
         }
-        self.definitions.append(&mut clauses);
-        Ok(std::mem::take(&mut self.definitions))
+        #[cfg(not(feature = "thin"))]
+        {
+            self.definitions.append(&mut clauses);
+            Ok(std::mem::take(&mut self.definitions))
+        }
+        #[cfg(feature = "thin")]
+        {
+            let mut out = Vec::with_capacity(self.definitions.len() + clauses.len());
+            let k = self.symbols.get().kernel_context();
+            for c in self.definitions.drain(..) {
+                out.push(crate::kernel::aliases::recover(c, k)?);
+            }
+            out.append(&mut clauses);
+            Ok(out)
+        }
+    }
+
+    fn save_definition(&mut self, cnf: Cnf) -> Result<(), String> {
+        let kernel = self.symbols.get().kernel_context();
+        for c in cnf.into_clauses() {
+            self.definitions
+                .push(crate::kernel::aliases::store(c, kernel)?);
+        }
+        Ok(())
     }
 
     /// Lower a functional comparison in its current lexical scope instead of
@@ -526,7 +548,7 @@ impl<'a> Conversion<'a> {
             }
         })();
         self.restore_scope(start);
-        self.definitions.extend(definition?.into_clauses());
+        self.save_definition(definition?)?;
         if closed {
             if let Symbols::Facts(n) = &mut self.symbols {
                 n.closed_lambdas.push((value.clone(), function.clone()));
@@ -578,8 +600,7 @@ impl<'a> Conversion<'a> {
             let term = self.make_witness(&AcornType::Bool)?;
             let positive = self.signed_cnf(value, false)?;
             let negative = self.signed_cnf(value, true)?;
-            self.definitions
-                .extend(Cnf::define_predicate(term.clone(), positive, negative).into_clauses());
+            self.save_definition(Cnf::define_predicate(term.clone(), positive, negative))?;
             return Ok(Branching::Plain(term));
         }
         let AcornValue::IfThenElse(test, yes, no) = value else {

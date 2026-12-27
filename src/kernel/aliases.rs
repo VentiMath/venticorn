@@ -24,3 +24,45 @@ fn common_literal_notation() {
     let lit = Literal::parse("not c0(x0)");
     assert_eq!(lit.to_string(), "not c0(x0)");
 }
+
+/// Select the representation used to retain suspended definitions.
+/// These clauses are already normalized, so their slots are dense.
+#[cfg(feature = "thin")]
+pub(crate) fn store(
+    c: typed::Clause,
+    k: &super::kernel_context::KernelContext,
+) -> Result<Clause, &'static str> {
+    Clause::from_typed(&c, c.get_local_context()?, k)
+}
+#[cfg(not(feature = "thin"))]
+pub(crate) fn store(
+    c: typed::Clause,
+    _: &super::kernel_context::KernelContext,
+) -> Result<Clause, &'static str> {
+    Ok(c)
+}
+#[cfg(feature = "thin")]
+pub(crate) fn recover(
+    c: Clause,
+    k: &super::kernel_context::KernelContext,
+) -> Result<typed::Clause, &'static str> {
+    c.materialize(k)
+}
+#[cfg(all(test, not(feature = "thin")))]
+pub(crate) fn recover(
+    c: Clause,
+    _: &super::kernel_context::KernelContext,
+) -> Result<typed::Clause, &'static str> {
+    Ok(c)
+}
+#[test]
+fn recover_definitions_without_changing_premise_order() {
+    let k = super::kernel_context::KernelContext::new();
+    let c = typed::Clause {
+        literals: vec![typed::Literal::positive(typed::Term::atom(
+            crate::term::BOOL,
+            crate::atom::Atom::Variable(0),
+        ))],
+    };
+    assert_eq!(recover(store(c.clone(), &k).unwrap(), &k).unwrap(), c);
+}
