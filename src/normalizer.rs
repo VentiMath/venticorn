@@ -2131,3 +2131,12 @@ fn the_kernel_sees_only_memberships_in_the_captured_scope() {
         );
     }
 }
+
+impl Normalizer {
+    pub(crate) fn replay_roots(
+        &self,
+        value: &AcornValue,
+    ) -> Vec<crate::acorn_value::ConstantInstance> {
+        self.monomorphizer.roots(value)
+    }
+}

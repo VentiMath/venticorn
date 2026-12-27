@@ -554,6 +554,26 @@ impl Checker {
         Self::prepare_replay(project, node, context, false, None)?.check(project, proof, None)
     }
 
+    fn usable_premise(fact: &crate::fact::Fact, goal: &crate::source::Source) -> bool {
+        use crate::source::SourceType;
+        let source = fact.source();
+        if matches!(source.source_type, SourceType::NegatedGoal) {
+            return false;
+        }
+        if let SourceType::ConstantDefinition(value, name) = &source.source_type {
+            if source.module == goal.module && source.range == goal.range {
+                // Induction can use the local predicate's defining equation.
+                // Its truth for any argument still needs independent evidence.
+                if !matches!(fact, crate::fact::Fact::Definition(_))
+                    || !value.get_type().is_functional()
+                    || !matches!(&goal.source_type, SourceType::Theorem(Some(goal)) if goal == name)
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
     fn prepare_replay<'a, 'env>(
         project: &Project,
         node: &'a NodeCursor<'env>,
@@ -561,7 +581,7 @@ impl Checker {
         explain: bool,
         cache: Option<&mut ReplayCache<'_>>,
     ) -> Result<ReplayContext<'a, 'env>, CheckError> {
-        use crate::{normalizer::Normalizer, source::SourceType};
+        use crate::normalizer::Normalizer;
         if context.has_generic() {
             return Err(CheckError::Unsupported("unresolved generic goal".into()));
         }
@@ -598,21 +618,8 @@ impl Checker {
         };
         let mut steps = Vec::new();
         for fact in facts {
-            let source = fact.source();
-            if matches!(source.source_type, SourceType::NegatedGoal) {
+            if !Self::usable_premise(&fact, &prop.source) {
                 continue;
-            }
-            if let SourceType::ConstantDefinition(value, name) = &source.source_type {
-                if source.module == prop.source.module && source.range == prop.source.range {
-                    // Induction can use the local predicate's defining equation.
-                    // Its truth for any argument still needs independent evidence.
-                    if !matches!(&fact, crate::fact::Fact::Definition(_))
-                        || !value.get_type().is_functional()
-                        || !matches!(&prop.source.source_type, SourceType::Theorem(Some(goal)) if goal == name)
-                    {
-                        continue;
-                    }
-                }
             }
             // Rebuild from the lexical facts alone. Resolve checked aliases before
             // asking for specializations, just as when lowering the original goal.
