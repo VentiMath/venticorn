@@ -1086,3 +1086,15 @@ fn compact_and_binary_application_paths_agree() {
         assert_eq!(old.as_ref().map(|t| t.view()), new);
     }
 }
+
+#[test]
+fn a_binary_spine_retains_the_original_head_and_argument_order() {
+    let t = ThinTerm::parse("g0(c1(x0),c2,c3(c4))");
+    let tree = t.as_ref().expression().unwrap();
+    let (head, args) = tree.view().spine();
+    assert_eq!(head.atom(), Some(*t.get_head_atom()));
+    assert_eq!(args.len(), t.num_args());
+    for (arg, original) in args.into_iter().zip(t.iter_args()) {
+        assert_eq!(arg, original.expression().unwrap().view());
+    }
+}
