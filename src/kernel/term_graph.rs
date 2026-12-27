@@ -371,7 +371,8 @@ impl TermGraph {
     }
 
     /// Returns None if this term isn't in the graph.
-    pub fn get_term_id(&self, term: &Term) -> Option<TermId> {
+    #[cfg(test)]
+    fn get_term_id(&self, term: &Term) -> Option<TermId> {
         // Look up the head
         let head_key = Decomposition::Atomic(term.head());
         let head_id = *self.decompositions.get(&head_key)?;
@@ -390,17 +391,17 @@ impl TermGraph {
         self.decompositions.get(&compound_key).copied()
     }
 
-    pub fn get_term(&self, term_id: TermId) -> &Term {
+    fn get_term(&self, term_id: TermId) -> &Term {
         &self.terms[term_id.get() as usize].term
     }
 
-    pub fn get_group_id(&self, term_id: TermId) -> GroupId {
+    fn get_group_id(&self, term_id: TermId) -> GroupId {
         self.terms[term_id.get() as usize].group
     }
 
     /// Bring a saved group identifier up to date. A second pass compresses
     /// the path without allocating a vector, even for a long chain.
-    pub fn update_group_id(&mut self, group: GroupId) -> GroupId {
+    fn update_group_id(&mut self, group: GroupId) -> GroupId {
         let mut root = group;
         while let GroupSlot::Remapped(next) = self.groups[root.get() as usize] {
             root = next;
@@ -417,7 +418,7 @@ impl TermGraph {
     }
 
     /// Resolve retired groups before canonicalizing a saved clause again.
-    pub fn normalize(&mut self, clause: ClauseId) -> Normalization {
+    fn normalize(&mut self, clause: ClauseId) -> Normalization {
         let updated = clause
             .literals()
             .iter()
@@ -1086,6 +1087,7 @@ impl TermGraph {
         }
     }
 
+    #[cfg(test)]
     fn get_step_ids_helper(&self, term1: TermId, term2: TermId, output: &mut BTreeSet<StepId>) {
         if term1 == term2 {
             return;
@@ -1111,7 +1113,8 @@ impl TermGraph {
 
     /// Extract a list of steps ids that we used to prove that these two terms are equal.
     /// This does deduplicate.
-    pub fn get_step_ids(&self, term1: TermId, term2: TermId) -> Vec<usize> {
+    #[cfg(test)]
+    fn get_step_ids(&self, term1: TermId, term2: TermId) -> Vec<usize> {
         assert!(
             !self.used_reduction,
             "a rewrite path cannot certify clause reduction"
@@ -1121,19 +1124,6 @@ impl TermGraph {
         answer.into_iter().map(|id| id.get()).collect()
     }
 
-    pub fn show_graph(&self) {
-        println!("terms:");
-        for (i, term_info) in self.terms.iter().enumerate() {
-            println!("term {}, group {}: {}", i, term_info.group, term_info.term);
-        }
-        println!("compounds:");
-        for compound in &self.compounds {
-            if let Some(compound) = compound {
-                println!("{}", compound);
-            }
-        }
-    }
-
     // Checks that the group id has not been remapped
     fn validate_group_id(&self, group_id: GroupId) -> &GroupInfo {
         assert!(group_id < GroupId(u32::try_from(self.groups.len()).expect("graph ID capacity")));
@@ -1141,7 +1131,8 @@ impl TermGraph {
     }
 
     /// Count live disjunctions mentioning the equivalence class of this term.
-    pub fn clause_count(&self, term: TermId) -> usize {
+    #[cfg(test)]
+    fn clause_count(&self, term: TermId) -> usize {
         self.clauses.group_count(self.get_group_id(term))
     }
 
@@ -1963,7 +1954,7 @@ mod tests {
         g.set_eq(c0, c1, StepId(2));
         g.set_eq(c3, c4, StepId(3));
         g.set_eq(c0, c3, StepId(4));
-        g.show_graph();
+        g.validate();
         assert_eq!(g.get_step_ids(c0, c3), vec![4]);
     }
 
