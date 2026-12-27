@@ -96,14 +96,14 @@ impl TypeMap {
 
         // Make sure the type you get when applying the head to its arguments is the
         // same as the term type
-        let mut calculated_type = self.get_type(term.head_type).clone();
-        for arg in &term.args {
+        let mut calculated_type = self.get_type(term.get_head_type()).clone();
+        for arg in term.args() {
             calculated_type = calculated_type.apply(self.get_type(arg.get_term_type()));
         }
         assert_eq!(calculated_type, *self.get_type(term.get_term_type()));
 
         // Recurse
-        for arg in &term.args {
+        for arg in term.args() {
             self.check_term(arg);
         }
     }

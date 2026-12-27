@@ -109,8 +109,8 @@ fn test_normalizing_not_or_exists() {
         .unwrap();
     let raw = norm.clauses_from_value(value).unwrap();
     assert_eq!(raw.len(), 2);
-    assert_eq!(raw[0].literals[0].left.args[0].atomic_variable(), Some(0));
-    assert_eq!(raw[1].literals[0].left.args[0].atomic_variable(), Some(1));
+    assert_eq!(raw[0].literals[0].left.args()[0].atomic_variable(), Some(0));
+    assert_eq!(raw[1].literals[0].left.args()[0].atomic_variable(), Some(1));
     assert!(norm.synthetic_types.is_empty());
 }
 #[test]
@@ -361,7 +361,7 @@ fn literal_probe_distinguishes_structure_from_invalid_bindings() {
         n.try_bound_literal(&a, Some(&[])).unwrap_err(),
         "unbound variable 0 at depth 0"
     );
-    let wrong = Term::atom(Term::new_true().term_type + 1, Atom::Variable(0));
+    let wrong = Term::atom(Term::new_true().get_term_type() + 1, Atom::Variable(0));
     assert_eq!(
         n.try_bound_literal(&a, Some(&[wrong])).unwrap_err(),
         "mistyped variable 0, expected Bool"
@@ -845,12 +845,12 @@ fn conditional_head_and_argument_are_independent() {
         }
     };
     let (fa, fb, ga, gb) = (leaf(left.1), leaf(left.2), leaf(right.1), leaf(right.2));
-    assert_ne!(fa.head, ga.head);
-    assert_eq!(fa.head, fb.head);
-    assert_eq!(ga.head, gb.head);
-    assert_ne!(fa.args, fb.args);
-    assert_eq!(fa.args, ga.args);
-    assert_eq!(fb.args, gb.args);
+    assert_ne!(fa.head(), ga.head());
+    assert_eq!(fa.head(), fb.head());
+    assert_eq!(ga.head(), gb.head());
+    assert_ne!(fa.args(), fb.args());
+    assert_eq!(fa.args(), ga.args());
+    assert_eq!(fb.args(), gb.args());
 }
 #[test]
 fn nested_term_branches_keep_their_own_guards() {
@@ -948,12 +948,12 @@ fn negated_quantifiers_exchange_roles_without_leaking_binders() {
     let clauses = n.proof_condition(&exists).unwrap();
     let lit = &clauses[0].literals[0];
     assert!(!lit.positive);
-    assert_eq!(lit.left.head, Atom::Variable(0));
+    assert_eq!(lit.left.head(), Atom::Variable(0));
     assert!(n.proof_condition(&forall).is_err());
     let clauses = Conversion::new(&mut n).clauses(&forall).unwrap();
     let lit = &clauses[0].literals[0];
     assert!(!lit.positive);
-    assert_eq!(lit.left.head, Atom::Synthetic(0));
+    assert_eq!(lit.left.head(), Atom::Synthetic(0));
 }
 #[test]
 fn explicit_boolean_constants_use_the_empty_clause_conventions() {
@@ -1043,7 +1043,7 @@ fn sibling_binders_keep_distinct_variables_when_distributed() {
     assert_eq!(clauses.len(), 1);
     let literals = &clauses[0].literals;
     assert_eq!(literals.len(), 2);
-    assert_ne!(literals[0].left.head, literals[1].left.head);
+    assert_ne!(literals[0].left.head(), literals[1].left.head());
 }
 #[test]
 fn monomorphs_are_reserved_before_term_decoding() {
@@ -1056,8 +1056,8 @@ fn monomorphs_are_reserved_before_term_decoding() {
         NewConstantType::Global,
     )
     .unwrap();
-    assert_eq!(n.bound_term(&b, None).unwrap().head, Atom::Monomorph(1));
-    assert_eq!(n.bound_term(&a, None).unwrap().head, Atom::Monomorph(0));
+    assert_eq!(n.bound_term(&b, None).unwrap().head(), Atom::Monomorph(1));
+    assert_eq!(n.bound_term(&a, None).unwrap().head(), Atom::Monomorph(0));
 }
 #[test]
 fn registered_signatures_include_nested_argument_and_result_types() {
@@ -1076,7 +1076,7 @@ fn registered_signatures_include_nested_argument_and_result_types() {
     assert_eq!(
         n.bound_term(&Normalizer::synthetic_value(id, ty), None)
             .unwrap()
-            .term_type,
+            .get_term_type(),
         tid
     );
     for t in [elem, list] {
@@ -1092,7 +1092,7 @@ fn unregistered_variable_type_is_rejected_during_decoding() {
     assert!(n.map.get_type_id(&ty).is_err());
     n.register_value(&var, NewConstantType::Local).unwrap();
     assert_eq!(
-        n.bound_term(&var, None).unwrap().term_type,
+        n.bound_term(&var, None).unwrap().get_term_type(),
         n.map.get_type_id(&ty).unwrap()
     );
 }
@@ -1157,7 +1157,7 @@ fn registration_stops_at_the_first_unknown_witness() {
     let known = n
         .term_from_value(&flag("a"), NewConstantType::Disallowed)
         .unwrap();
-    assert!(matches!(known.head, Atom::LocalConstant(_)));
+    assert!(matches!(known.head(), Atom::LocalConstant(_)));
     assert!(n
         .term_from_value(&flag("b"), NewConstantType::Disallowed)
         .is_err());
@@ -1207,10 +1207,10 @@ fn functional_witness_keeps_outer_and_inner_arguments_distinct() {
     let mut n = Normalizer::new();
     let clauses = n.normalize_value(&value, false).unwrap();
     let head = &clauses[0].literals[0].left;
-    assert_eq!(head.head, crate::atom::Atom::Synthetic(0));
-    assert_eq!(head.args.len(), 2);
-    assert_eq!(head.args[0].atomic_variable(), Some(0));
-    assert_eq!(head.args[1].atomic_variable(), Some(1));
+    assert_eq!(head.head(), crate::atom::Atom::Synthetic(0));
+    assert_eq!(head.args().len(), 2);
+    assert_eq!(head.args()[0].atomic_variable(), Some(0));
+    assert_eq!(head.args()[1].atomic_variable(), Some(1));
     assert_eq!(
         n.get_synthetic_type(0),
         Some(&AcornType::functional(vec![ty], predicate))
@@ -1397,7 +1397,7 @@ fn raw_disjunctions_preserve_repeated_literals_in_source_order() {
             AcornValue::or(b.clone(), AcornValue::or(a, b)),
         ))
         .unwrap();
-    let heads: Vec<_> = clause.literals.iter().map(|l| l.left.head).collect();
+    let heads: Vec<_> = clause.literals.iter().map(|l| l.left.head()).collect();
     assert_eq!(
         heads,
         [Atom::Variable(1), Atom::Variable(0), Atom::Variable(1)]
@@ -1440,7 +1440,7 @@ fn clause_conversion_keeps_binder_numbers_and_refuses_new_symbols() {
         AcornValue::Variable(1, AcornType::Bool),
     );
     let c = n.clause_from_value(&value).unwrap();
-    assert_eq!(c.literals[0].left.head, Atom::Variable(1));
+    assert_eq!(c.literals[0].left.head(), Atom::Variable(1));
     let flag = AcornValue::constant(
         ModuleId::FIRST_NORMAL,
         "flag".into(),

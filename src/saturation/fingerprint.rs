@@ -26,16 +26,16 @@ impl FingerprintComponent {
     pub fn new(term: &Term, path: &&[usize]) -> FingerprintComponent {
         let mut current_term = term;
         for &i in *path {
-            if i >= current_term.args.len() {
+            if i >= current_term.args().len() {
                 if current_term.atomic_variable().is_some() {
                     return FingerprintComponent::Below;
                 }
                 return FingerprintComponent::Nothing;
             }
-            current_term = &current_term.args[i];
+            current_term = &current_term.args()[i];
         }
 
-        match &current_term.head {
+        match &current_term.head() {
             Atom::Variable(_) => {
                 FingerprintComponent::Something(current_term.get_term_type(), Atom::Variable(0))
             }
@@ -152,9 +152,9 @@ impl<T> FingerprintUnifier<T> {
         // A variable can unify with any head. A fixed head can only
         // unify with itself or a variable of the same result type.
         let mut scan = |head| {
-            let start = TermFingerprint::first(term.term_type, head);
+            let start = TermFingerprint::first(term.get_term_type(), head);
             for (f, values) in self.tree.range(start..) {
-                if f.components[0] != FingerprintComponent::Something(term.term_type, head) {
+                if f.components[0] != FingerprintComponent::Something(term.get_term_type(), head) {
                     break;
                 }
                 if fingerprint.could_unify(f) {
@@ -163,12 +163,12 @@ impl<T> FingerprintUnifier<T> {
             }
         };
         let variable = Atom::Variable(0);
-        if term.head.is_variable() {
+        if term.head().is_variable() {
             for (f, values) in self
                 .tree
-                .range(TermFingerprint::first(term.term_type, Atom::True)..)
+                .range(TermFingerprint::first(term.get_term_type(), Atom::True)..)
             {
-                if !matches!(f.components[0],FingerprintComponent::Something(ty,_) if ty==term.term_type)
+                if !matches!(f.components[0],FingerprintComponent::Something(ty,_) if ty==term.get_term_type())
                 {
                     break;
                 }
@@ -178,8 +178,8 @@ impl<T> FingerprintUnifier<T> {
             }
         } else {
             // Preserve full traversal order, even for synthetic heads.
-            scan(variable.min(term.head));
-            scan(variable.max(term.head));
+            scan(variable.min(term.head()));
+            scan(variable.max(term.head()));
         }
         result
     }
@@ -239,11 +239,11 @@ impl<T> FingerprintSpecializer<T> {
             None => return result,
         };
 
-        let variable = left.head.is_variable();
+        let variable = left.head().is_variable();
         let first = LiteralFingerprint {
             left: TermFingerprint::first(
-                left.term_type,
-                if variable { Atom::True } else { left.head },
+                left.get_term_type(),
+                if variable { Atom::True } else { left.head() },
             ),
             right: TermFingerprint::first(0, Atom::True),
         };
@@ -305,7 +305,7 @@ mod tests {
         }
         for lit in inputs {
             let key = LiteralFingerprint::new(&lit.left, &lit.right);
-            let expected: Vec<_> = literals.trees[&lit.left.term_type]
+            let expected: Vec<_> = literals.trees[&lit.left.get_term_type()]
                 .iter()
                 .filter(|(k, _)| key.could_specialize(k))
                 .flat_map(|(_, v)| v)

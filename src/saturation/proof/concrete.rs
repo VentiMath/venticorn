@@ -150,14 +150,14 @@ impl Proof<'_> {
                 .ok_or_else(|| CodeGenError::internal("missing function literal"))?;
             let (left, right) = (&target.left, &target.right);
             if target.positive
-                || left.head != right.head
-                || left.head_type != right.head_type
-                || left.args.len() != right.args.len()
-                || argument >= left.args.len()
+                || left.head() != right.head()
+                || left.get_head_type() != right.get_head_type()
+                || left.args().len() != right.args().len()
+                || argument >= left.args().len()
                 || left
-                    .args
+                    .args()
                     .iter()
-                    .zip(&right.args)
+                    .zip(right.args())
                     .enumerate()
                     .any(|(index, (a, b))| (index == argument) != (a != b))
             {
@@ -166,8 +166,8 @@ impl Proof<'_> {
             let mut intermediate = source.literals.clone();
             intermediate[literal] = crate::literal::Literal {
                 positive: false,
-                left: left.args[argument].clone(),
-                right: right.args[argument].clone(),
+                left: left.args()[argument].clone(),
+                right: right.args()[argument].clone(),
             };
             let TraceInputs {
                 base: map,
@@ -1505,8 +1505,11 @@ mod tests {
             let mut left = ProofStep::mock("c3(x0) = c1");
             let mut right = ProofStep::mock(name);
             for step in [&mut left, &mut right] {
-                let arg = &mut step.clause.literals[0].left.args[0];
-                *arg = crate::term::Term::atom(crate::term::BOOL, crate::atom::Atom::Variable(0));
+                let left = &mut step.clause.literals[0].left;
+                *left = left.replace_at_path(
+                    &[0],
+                    crate::term::Term::atom(crate::term::BOOL, crate::atom::Atom::Variable(0)),
+                );
             }
             let last = ProofStep::multiple_rewrite(0, vec![1, 2], vec![], target.truthiness, 0);
             let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);

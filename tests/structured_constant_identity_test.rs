@@ -40,7 +40,7 @@ fn transforms_and_normalization_preserve_canonical_instance_owners() {
         let mut normalizer = Normalizer::new();
         let a = normalizer.term_from_value(&first, local).unwrap();
         let b = normalizer.term_from_value(&second, local).unwrap();
-        assert_ne!(a.head, b.head);
+        assert_ne!(a.head(), b.head());
         let roundtrip = normalizer.denormalize(&Clause::new(vec![Literal::new(true, a, b)]));
         let AcornValue::Binary(BinaryOp::Equals, a, b) = roundtrip else {
             panic!("expected equality");
@@ -61,11 +61,11 @@ fn transforms_and_normalization_preserve_canonical_instance_owners() {
         normalizer
             .term_from_value(&value(name(11), vec![AcornType::Bool]), false)
             .unwrap()
-            .head,
+            .head(),
         normalizer
             .term_from_value(&value(name(12), vec![AcornType::Bool]), false)
             .unwrap()
-            .head
+            .head()
     );
 }
 

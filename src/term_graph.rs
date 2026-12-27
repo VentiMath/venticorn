@@ -373,16 +373,16 @@ impl TermGraph {
     /// Returns None if this term isn't in the graph.
     pub fn get_term_id(&self, term: &Term) -> Option<TermId> {
         // Look up the head
-        let head_key = Decomposition::Atomic(term.head.clone());
+        let head_key = Decomposition::Atomic(term.head());
         let head_id = *self.decompositions.get(&head_key)?;
 
-        if term.args.is_empty() {
+        if term.args().is_empty() {
             return Some(head_id);
         }
 
         // Look up the args
         let mut arg_ids = Vec::new();
-        for arg in &term.args {
+        for arg in term.args() {
             arg_ids.push(self.get_term_id(arg)?);
         }
 
@@ -468,7 +468,7 @@ impl TermGraph {
     // If it's already in the graph, return the existing term id.
     // Otherwise, make a new term id and give it a new group.
     fn insert_head(&mut self, term: &Term) -> TermId {
-        let key = Decomposition::Atomic(term.head.clone());
+        let key = Decomposition::Atomic(term.head());
         if let Some(&id) = self.decompositions.get(&key) {
             return id;
         }
@@ -477,12 +477,7 @@ impl TermGraph {
         let term_id = TermId(u32::try_from(self.terms.len()).expect("graph ID capacity"));
         let group_id = GroupId(u32::try_from(self.groups.len()).expect("graph ID capacity"));
 
-        let head = Term {
-            term_type: term.head_type,
-            head_type: term.head_type,
-            head: term.head.clone(),
-            args: vec![],
-        };
+        let head = Term::atom(term.get_head_type(), term.head());
         let term_info = TermInfo {
             term: head,
             group: group_id,
@@ -568,12 +563,16 @@ impl TermGraph {
     /// Makes a new term, group, and compound if necessary.
     pub fn insert_term(&mut self, term: &Term) -> TermId {
         let head_term_id = self.insert_head(term);
-        if term.args.is_empty() {
+        if term.args().is_empty() {
             return head_term_id;
         }
         // Inserting a later argument can trigger congruence closure. Resolve
         // representatives after all recursive insertions have finished.
-        let arg_term_ids: Vec<_> = term.args.iter().map(|arg| self.insert_term(arg)).collect();
+        let arg_term_ids: Vec<_> = term
+            .args()
+            .iter()
+            .map(|arg| self.insert_term(arg))
+            .collect();
         let head_group_id = self.get_group_id(head_term_id);
         let arg_group_ids = arg_term_ids
             .iter()
@@ -747,12 +746,14 @@ impl TermGraph {
     /// belong to a known compound. Follow equivalence classes recursively
     /// without assigning a new term or changing the graph's proof history.
     fn congruent_term_id(&self, term: &Term) -> Option<TermId> {
-        let head = *self.decompositions.get(&Decomposition::Atomic(term.head))?;
-        if term.args.is_empty() {
+        let head = *self
+            .decompositions
+            .get(&Decomposition::Atomic(term.head()))?;
+        if term.args().is_empty() {
             return Some(head);
         }
         let args = term
-            .args
+            .args()
             .iter()
             .map(|arg| self.congruent_term_id(arg).map(|id| self.get_group_id(id)))
             .collect::<Option<Vec<_>>>()?;
