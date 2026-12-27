@@ -60,3 +60,40 @@ fn infer_scope_in_id_order() {
     assert!(LocalContext::from_variables([(1, BOOL)]).is_err());
     assert!(LocalContext::from_variables([(0, BOOL), (0, EMPTY)]).is_err());
 }
+
+impl LocalContext {
+    /// Include heads of applied variables as well as their arguments.
+    pub fn from_terms<'a>(
+        terms: impl IntoIterator<Item = &'a crate::term::Term>,
+    ) -> Result<Self, &'static str> {
+        Self::from_variables(terms.into_iter().flat_map(|t| t.iter_vars()))
+    }
+    pub fn from_literals(literals: &[crate::literal::Literal]) -> Result<Self, &'static str> {
+        Self::from_terms(literals.iter().flat_map(|l| [&l.left, &l.right]))
+    }
+    /// A trace can drop variables and leave holes. These references must
+    /// resolve in the original scope, without compacting their indices.
+    pub fn check_literals(&self, literals: &[crate::literal::Literal]) -> Result<(), &'static str> {
+        for lit in literals {
+            for (id, ty) in lit.left.iter_vars().chain(lit.right.iter_vars()) {
+                if self.get_var_type(id.into()) != Some(ty) {
+                    return Err("inconsistent input variable type");
+                }
+            }
+        }
+        Ok(())
+    }
+}
+#[test]
+fn a_trace_can_retain_only_its_second_binder() {
+    use crate::{
+        atom::Atom,
+        literal::Literal,
+        term::{Term, BOOL},
+    };
+    let slots = LocalContext::new(vec![BOOL, BOOL]);
+    let literals = [Literal::positive(Term::atom(BOOL, Atom::Variable(1)))];
+    slots.check_literals(&literals).unwrap();
+    assert!(LocalContext::from_literals(&literals).is_err());
+    assert!(LocalContext::empty().check_literals(&literals).is_err());
+}
