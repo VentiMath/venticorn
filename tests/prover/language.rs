@@ -552,3 +552,34 @@ fn test_proving_can_fail_with_destructuring() {
     "#;
     verify_fails(text);
 }
+
+#[test]
+fn instance_proof_is_available_only_to_later_goals() {
+    let setup = r#"
+    typeclass F: Foo {
+        property: Bool
+    }
+
+    typeclass B: Bar extends Foo {
+        vacuous_condition(b: B) {
+            b = b
+        }
+    }
+
+    type MyType: axiom
+
+    let b: Bool = axiom
+
+    instance MyType: Foo {
+        let property: Bool = b
+    }
+
+    axiom ax[B: Bar] {
+        B.property
+    }
+    "#;
+    let instance = "instance MyType: Bar";
+    let goal = "theorem goal { MyType.property }";
+    verify_succeeds(&format!("{setup}\n{instance}\n{goal}"));
+    verify_fails(&format!("{setup}\n{goal}\n{instance}"));
+}
