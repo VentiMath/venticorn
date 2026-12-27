@@ -197,15 +197,6 @@ impl Literal {
         self.left.var_type(i).or_else(|| self.right.var_type(i))
     }
 
-    // Deduplicates
-    pub fn typed_atoms(&self) -> Vec<(TypeId, Atom)> {
-        let mut answer = self.left.typed_atoms();
-        answer.extend(self.right.typed_atoms());
-        answer.sort();
-        answer.dedup();
-        answer
-    }
-
     pub fn map(&self, f: &mut impl FnMut(&Term) -> Term) -> Literal {
         Literal::new(self.positive, f(&self.left), f(&self.right))
     }

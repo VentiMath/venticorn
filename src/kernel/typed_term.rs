@@ -386,11 +386,6 @@ impl Term {
         answer
     }
 
-    // Does not deduplicate
-    pub fn typed_atoms(&self) -> Vec<(TypeId, Atom)> {
-        self.subterms().map(|t| (t.head_type, t.head)).collect()
-    }
-
     // value should have no instances of this variable.
     pub fn replace_variable(&self, id: AtomId, value: &Term) -> Term {
         // Start with just the head (but keep the type_id correct for the answer)
@@ -833,15 +828,6 @@ impl Term {
                 Ok((id, ty))
             })
             .collect()
-    }
-
-    pub fn typed_atoms_in(
-        &self,
-        local: &super::local_context::LocalContext,
-        kernel: &super::kernel_context::KernelContext,
-    ) -> Result<Vec<(TypeId, Atom)>, &'static str> {
-        self.get_term_type_with_context(local, kernel)?;
-        Ok(self.typed_atoms())
     }
 }
 

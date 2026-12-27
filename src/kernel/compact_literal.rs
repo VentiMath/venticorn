@@ -266,15 +266,7 @@ impl ThinLiteral {
         }
         Ok(ty)
     }
-    pub fn typed_atoms_in(
-        &self,
-        local: &LocalContext,
-        kernel: &super::kernel_context::KernelContext,
-    ) -> Result<Vec<(TypeId, Atom)>, &'static str> {
-        let mut atoms = self.left.typed_atoms_in(local, kernel)?;
-        atoms.extend(self.right.typed_atoms_in(local, kernel)?);
-        Ok(atoms)
-    }
+
     pub fn normalized_reversed_in(
         &self,
         local: &LocalContext,
