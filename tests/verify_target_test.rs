@@ -811,6 +811,12 @@ fn fresh_certificate_check_writes_no_cache() {
     )
     .unwrap();
     let output = fixture.run(&["--certs", "--no-cache", "main"]);
+    assert_eq!(
+        text(&output).matches("reproving: main").count(),
+        1,
+        "{}",
+        text(&output)
+    );
     assert!(output.status.success(), "{}", text(&output));
     assert!(!fixture.0.join("library/.venticorn-cache").exists());
 }
