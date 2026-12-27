@@ -563,8 +563,12 @@ impl Term {
         if path.is_empty() {
             return replacement;
         }
-        let mut new_args = self.args.clone();
-        new_args[path[0]] = self.args[path[0]].replace_at_path(&path[1..], replacement);
+        let (index, tail) = path.split_first().unwrap();
+        let (prefix, suffix) = self.args.split_at(*index);
+        let mut new_args = Vec::with_capacity(self.args.len());
+        new_args.extend_from_slice(prefix);
+        new_args.push(suffix[0].replace_at_path(tail, replacement));
+        new_args.extend_from_slice(&suffix[1..]);
         Term {
             term_type: self.term_type,
             head_type: self.head_type,
@@ -858,4 +862,12 @@ impl Term {
     ) -> Result<Self, &'static str> {
         super::compact_term::ThinTerm::try_parse(s)?.materialize(local, kernel)
     }
+}
+
+#[test]
+fn a_deep_rewrite_preserves_both_sibling_ranges() {
+    let t = Term::parse("c0(c1, c2(c3, c4, c5), c6)");
+    let updated = t.replace_at_path(&[1, 1], Term::parse("c7(c8)"));
+    assert_eq!(updated, Term::parse("c0(c1, c2(c3, c7(c8), c5), c6)"));
+    assert_eq!(t.get_term_at_path(&[1, 1]), Some(&Term::parse("c4")));
 }
