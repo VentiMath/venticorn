@@ -17,7 +17,7 @@ use crate::block::{Node, NodeCursor};
 use crate::builder::{BuildError, BuildEvent, BuildStatus, Builder};
 use crate::certificate::{CertificateStore, CertificateWorklist};
 use crate::code_generator::CodeGenerator;
-use crate::compilation;
+use crate::elaboration;
 use crate::environment::Environment;
 use crate::fact::Fact;
 use crate::goal::Goal;
@@ -1450,14 +1450,14 @@ impl Project {
 
     // A targeted load can finish with a secondary error several imports away
     // from the actual cycle. Keep the location of the closing edge.
-    pub(crate) fn circular_import(&self) -> Option<(&ModuleRef, &compilation::CompilationError)> {
+    pub(crate) fn circular_import(&self) -> Option<(&ModuleRef, &elaboration::ElaborationError)> {
         self.modules.iter().find_map(|module| match &module.state {
             Module::Error(error) if error.circular.is_some() => Some((&module.descriptor, error)),
             _ => None,
         })
     }
 
-    pub fn errors(&self) -> Vec<(ModuleId, &compilation::CompilationError)> {
+    pub fn errors(&self) -> Vec<(ModuleId, &elaboration::ElaborationError)> {
         let mut errors = vec![];
         for (module_id, module) in self.modules.iter().enumerate() {
             if let Module::Error(e) = &module.state {
@@ -1637,8 +1637,8 @@ impl Project {
 
     // Treat a present prelude as an ordinary proof dependency. Its own
     // dependencies must load without inheriting the unfinished prelude.
-    fn prelude(&mut self) -> compilation::Result<Option<ModuleId>> {
-        use crate::compilation::ErrorSource;
+    fn prelude(&mut self) -> elaboration::Result<Option<ModuleId>> {
+        use crate::elaboration::ErrorSource;
         let descriptor = ModuleRef::named("prelude");
         if self
             .module_map
@@ -1715,7 +1715,7 @@ impl Project {
             None
         };
         let module = if let Some(token) = forbidden {
-            use crate::compilation::ErrorSource;
+            use crate::elaboration::ErrorSource;
             Module::Error(token.error("axiom keyword is not allowed in strict mode"))
         } else if let Err(e) = prelude.and_then(|id| {
             if let Some(id) = id {

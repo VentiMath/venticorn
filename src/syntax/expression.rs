@@ -4,7 +4,7 @@ use std::{collections::VecDeque, fmt};
 
 use tower_lsp::lsp_types::Range;
 
-use crate::compilation::{CompilationError, ErrorSource, Result};
+use crate::elaboration::{ElaborationError, ErrorSource, Result};
 use crate::token::{Token, TokenIter, TokenType};
 
 // There are two sorts of expressions.
@@ -195,8 +195,8 @@ impl fmt::Display for Expression {
 }
 
 impl ErrorSource for Expression {
-    fn error(&self, message: &str) -> CompilationError {
-        CompilationError::new(self.first_token(), self.last_token(), message)
+    fn error(&self, message: &str) -> ElaborationError {
+        ElaborationError::new(self.first_token(), self.last_token(), message)
     }
 }
 
@@ -302,7 +302,7 @@ impl fmt::Display for TypeParamExpr {
 }
 
 impl ErrorSource for TypeParamExpr {
-    fn error(&self, message: &str) -> CompilationError {
+    fn error(&self, message: &str) -> ElaborationError {
         self.name.error(message)
     }
 }
@@ -792,7 +792,7 @@ impl fmt::Display for PartialExpression {
 }
 
 impl ErrorSource for PartialExpression {
-    fn error(&self, message: &str) -> CompilationError {
+    fn error(&self, message: &str) -> ElaborationError {
         match &self {
             PartialExpression::Expression(e) => e.error(message),
             PartialExpression::Unary(t)

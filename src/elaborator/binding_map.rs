@@ -8,7 +8,7 @@ use crate::acorn_type::{AcornType, Datatype, PotentialType, TypeParam, Typeclass
 use crate::acorn_value::{AcornValue, ConstantInstance};
 use crate::code_gen_error::CodeGenError;
 use crate::code_generator::CodeGenerator;
-use crate::compilation::{self, ErrorSource};
+use crate::elaboration::{self, ErrorSource};
 use crate::evaluator::Evaluator;
 use crate::expression::{Declaration, Expression, Terminator, TypeParamExpr};
 use crate::module::{ModuleId, FIRST_NORMAL};
@@ -176,7 +176,7 @@ impl TypeclassInfo {
         base: Typeclass,
         inherited: &Self,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if self.bases.contains(&base) {
             return Err(source.error("duplicate base typeclass"));
         }
@@ -252,7 +252,7 @@ pub fn check_type(
     source: &dyn ErrorSource,
     expected_type: Option<&AcornType>,
     actual_type: &AcornType,
-) -> compilation::Result<()> {
+) -> elaboration::Result<()> {
     actual_type.check_eq(expected_type, source)
 }
 
@@ -555,7 +555,7 @@ impl BindingMap {
         &self,
         name: &LocalName,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if self.local_name_in_use(name) {
             return Err(source.error(&format!("constant name {} is already in use", name)));
         }
@@ -567,7 +567,7 @@ impl BindingMap {
         &self,
         owner: &Typeclass,
         token: &Token,
-    ) -> compilation::Result<LocalName> {
+    ) -> elaboration::Result<LocalName> {
         if owner.module_id != self.module_id
             || self.get_typeclass_for_name(&owner.name) != Some(owner)
         {
@@ -582,7 +582,7 @@ impl BindingMap {
         &self,
         name: &LocalName,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.check_local_name_available(name, source)
     }
 
@@ -590,7 +590,7 @@ impl BindingMap {
         &self,
         name: &str,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if self.name_in_use(name) {
             return Err(source.error(&format!("constant name {} is already in use", name)));
         }
@@ -618,7 +618,7 @@ impl BindingMap {
         &self,
         name: &str,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if self.typename_in_use(name) {
             return Err(source.error(&format!("typename {} is already in use", name)));
         }
@@ -818,7 +818,7 @@ impl BindingMap {
     }
 
     /// Reserve a new local interface separately from importing an existing name.
-    pub(crate) fn declare_typeclass(&mut self, name: &Token) -> compilation::Result<Typeclass> {
+    pub(crate) fn declare_typeclass(&mut self, name: &Token) -> elaboration::Result<Typeclass> {
         self.check_typename_available(name.text(), name)?;
         let class = Typeclass {
             module_id: self.module_id,
@@ -988,7 +988,7 @@ impl BindingMap {
         target: &AcornType,
         member: &str,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<(AcornValue, AcornValue)> {
+    ) -> elaboration::Result<(AcornValue, AcornValue)> {
         let info = owner
             .get_typeclass_info(class)
             .ok_or_else(|| source.error("invalid typeclass member metadata"))?;
@@ -1212,7 +1212,7 @@ impl BindingMap {
         &self,
         spelling: &str,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<PotentialValue> {
+    ) -> elaboration::Result<PotentialValue> {
         if let Some(name @ LocalName::Unqualified(_)) = self.stored_constant_name(spelling) {
             return self.checked_constant_value(name, source);
         }
@@ -1225,7 +1225,7 @@ impl BindingMap {
         &self,
         name: &LocalName,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<PotentialValue> {
+    ) -> elaboration::Result<PotentialValue> {
         self.get_constant_value_named(name).ok_or_else(|| {
             let kind = if name.is_qualified() {
                 "attribute"
@@ -1777,7 +1777,7 @@ impl BindingMap {
         owner: &BindingMap,
         via: &str,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         for (key, incoming) in owner.proof_scope.implementations.iter() {
             if self
                 .proof_scope
@@ -2274,7 +2274,7 @@ impl BindingMap {
         source: &dyn ErrorSource,
         class: &Typeclass,
         member: &str,
-    ) -> compilation::Result<Option<(GlobalName, &'a PotentialValue)>> {
+    ) -> elaboration::Result<Option<(GlobalName, &'a PotentialValue)>> {
         let scope = self.proof_scope();
         let bases = scope.ancestors.get(class).into_iter().flatten();
         let mut result = None;
@@ -2299,7 +2299,7 @@ impl BindingMap {
         source: &dyn ErrorSource,
         datatype: &Datatype,
         member: &str,
-    ) -> compilation::Result<Option<MemberResolution<'a>>> {
+    ) -> elaboration::Result<Option<MemberResolution<'a>>> {
         if let Some(value) = self.direct_datatype_attribute(project, datatype, member) {
             return Ok(Some(MemberResolution::Direct(value)));
         }
@@ -2411,7 +2411,7 @@ impl BindingMap {
         &self,
         project: &Project,
         expression: &Expression,
-    ) -> compilation::Result<AcornType> {
+    ) -> elaboration::Result<AcornType> {
         Evaluator::new(self, project).evaluate_type(expression)
     }
 
@@ -2419,7 +2419,7 @@ impl BindingMap {
         &self,
         project: &Project,
         expression: &Expression,
-    ) -> compilation::Result<PotentialType> {
+    ) -> elaboration::Result<PotentialType> {
         Evaluator::new(self, project).evaluate_potential_type(expression)
     }
 
@@ -2429,7 +2429,7 @@ impl BindingMap {
         project: &Project,
         expression: &Expression,
         output: &mut Vec<AcornType>,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         Evaluator::new(self, project).evaluate_type_list(expression, output)
     }
 
@@ -2439,7 +2439,7 @@ impl BindingMap {
         &self,
         project: &Project,
         declaration: &Declaration,
-    ) -> compilation::Result<(String, AcornType)> {
+    ) -> elaboration::Result<(String, AcornType)> {
         Evaluator::new(self, project).evaluate_declaration(declaration)
     }
 
@@ -2451,7 +2451,7 @@ impl BindingMap {
         project: &Project,
         declarations: I,
         receiver_type: Option<&AcornType>,
-    ) -> compilation::Result<(Vec<String>, Vec<AcornType>)>
+    ) -> elaboration::Result<(Vec<String>, Vec<AcornType>)>
     where
         I: IntoIterator<Item = &'a Declaration>,
     {
@@ -2462,7 +2462,7 @@ impl BindingMap {
         &self,
         name: &GlobalName,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<ConstructorInfo<'_>> {
+    ) -> elaboration::Result<ConstructorInfo<'_>> {
         let info = self
             .canonical_info(name)
             .ok_or_else(|| source.error("constructor metadata is unavailable"))?;
@@ -2489,7 +2489,7 @@ impl BindingMap {
         project: &Project,
         expected_type: &AcornType,
         pattern: &Expression,
-    ) -> compilation::Result<(AcornValue, Vec<(String, AcornType)>, usize, usize)> {
+    ) -> elaboration::Result<(AcornValue, Vec<(String, AcornType)>, usize, usize)> {
         Evaluator::new(self, project).evaluate_pattern(expected_type, pattern)
     }
 
@@ -2505,7 +2505,7 @@ impl BindingMap {
         datatype: &Datatype,
         key: &LocalName,
         token: &Token,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.check_extension(datatype, token.text(), project, token)?;
         let source = self.bindings_for_module(datatype.module_id, project);
         let conflict = |bindings: &Self| {
@@ -2551,7 +2551,7 @@ impl BindingMap {
         name: &str,
         project: &Project,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if datatype.module_id != self.module_id
             && self
                 .direct_datatype_attribute(project, datatype, name)
@@ -2571,7 +2571,7 @@ impl BindingMap {
         expression: &Expression,
         expected_type: Option<&AcornType>,
         project: &Project,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         Evaluator::new(self, project).evaluate_value(expression, expected_type)
     }
 
@@ -2579,7 +2579,7 @@ impl BindingMap {
         &mut self,
         project: &Project,
         owner: &BindingMap,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.import_named_module("prelude", "prelude".into(), owner);
         self.import_extensions(owner, "prelude", &Token::empty())?;
         self.import_typeclass_signatures(owner);
@@ -2607,7 +2607,7 @@ impl BindingMap {
         project: &Project,
         module: ModuleId,
         name_token: &Token,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.import_name_with_tokens(project, module, name_token, None)
     }
 
@@ -2617,7 +2617,7 @@ impl BindingMap {
         module: ModuleId,
         name_token: &Token,
         tokens: Option<&mut TokenMap<TokenInfo>>,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         self.check_unqualified_name_available(name_token.text(), name_token)?;
         let bindings = match project.get_bindings(module) {
             Some(b) => b,
@@ -2693,7 +2693,7 @@ impl BindingMap {
         potential: PotentialValue,
         args: Vec<AcornValue>,
         expected_type: Option<&AcornType>,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         match potential {
             PotentialValue::Resolved(function) => function.check_apply(args, expected_type, source),
             PotentialValue::Unresolved(unresolved) => TypeUnifier::new(&self.proof_scope)
@@ -2708,7 +2708,7 @@ impl BindingMap {
         expression: &Expression,
         expected_type: Option<&AcornType>,
         project: &Project,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         Evaluator::new(self, project).evaluate_value_with_stack(stack, expression, expected_type)
     }
 
@@ -2718,7 +2718,7 @@ impl BindingMap {
         &self,
         expressions: &[TypeParamExpr],
         project: &Project,
-    ) -> compilation::Result<Vec<TypeParam>> {
+    ) -> elaboration::Result<Vec<TypeParam>> {
         Evaluator::new(self, project).evaluate_type_params(expressions)
     }
 
@@ -2729,7 +2729,7 @@ impl BindingMap {
         value: &Expression,
         project: &Project,
         tokens: &mut TokenMap<TokenInfo>,
-    ) -> compilation::Result<(Vec<TypeParam>, AcornValue)> {
+    ) -> elaboration::Result<(Vec<TypeParam>, AcornValue)> {
         let params =
             Evaluator::with_token_map(self, project, tokens).evaluate_type_params(expressions)?;
         let mut scope = self.clone();
@@ -2777,7 +2777,7 @@ impl BindingMap {
         receiver_type: Option<&AcornType>,
         function_name: Option<&str>,
         project: &Project,
-    ) -> compilation::Result<(
+    ) -> elaboration::Result<(
         Vec<TypeParam>,
         Vec<String>,
         Vec<AcornType>,
@@ -2805,7 +2805,7 @@ impl BindingMap {
         receiver_type: Option<&AcornType>,
         function_name: Option<&LocalName>,
         project: &Project,
-    ) -> compilation::Result<(
+    ) -> elaboration::Result<(
         Vec<TypeParam>,
         Vec<String>,
         Vec<AcornType>,
@@ -2836,7 +2836,7 @@ impl BindingMap {
         function_name: Option<&LocalName>,
         project: &Project,
         tokens: Option<&mut TokenMap<TokenInfo>>,
-    ) -> compilation::Result<(
+    ) -> elaboration::Result<(
         Vec<TypeParam>,
         Vec<String>,
         Vec<AcornType>,
@@ -2868,7 +2868,7 @@ impl BindingMap {
         function_name: Option<GlobalName>,
         project: &Project,
         mut tokens: Option<&mut TokenMap<TokenInfo>>,
-    ) -> compilation::Result<(
+    ) -> elaboration::Result<(
         Vec<TypeParam>,
         Vec<String>,
         Vec<AcornType>,

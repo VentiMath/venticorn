@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::acorn_type::{AcornType, TypeParam, Typeclass};
 use crate::atom::AtomId;
-use crate::compilation::{self, ErrorSource};
+use crate::elaboration::{self, ErrorSource};
 use crate::module::ModuleId;
 use crate::names::{GlobalName, InstanceName, LocalName};
 use crate::token::TokenType;
@@ -397,7 +397,7 @@ impl AcornValue {
         &self,
         expected: Option<&AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         match expected {
             Some(expected) if self.is_type(expected) => Ok(()),
             Some(expected) => self.get_type().check_eq(Some(expected), source),
@@ -436,7 +436,7 @@ impl AcornValue {
         args: Vec<AcornValue>,
         expected_type: Option<&AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         if !args.is_empty() {
             let AcornType::Function(ft) = self.get_type() else {
                 return Err(source.error("expected a function"));

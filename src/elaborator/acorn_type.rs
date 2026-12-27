@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fmt};
 
-use crate::compilation::{self, ErrorSource};
+use crate::elaboration::{self, ErrorSource};
 use crate::module::ModuleId;
 use crate::proof_scope::ProofScope;
 use crate::type_unifier::TypeclassRegistry;
@@ -56,7 +56,7 @@ impl PotentialType {
         self,
         params: Vec<AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<AcornType> {
+    ) -> elaboration::Result<AcornType> {
         self.resolve_in_scope(params, source, &ProofScope::default())
     }
 
@@ -66,7 +66,7 @@ impl PotentialType {
         params: Vec<AcornType>,
         source: &dyn ErrorSource,
         scope: &ProofScope,
-    ) -> compilation::Result<AcornType> {
+    ) -> elaboration::Result<AcornType> {
         match self {
             Self::Resolved(t) if params.is_empty() => Ok(t),
             Self::Resolved(_) => Err(source.error("resolved type cannot take parameters")),
@@ -281,7 +281,7 @@ impl AcornType {
         &self,
         expected: Option<&AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         if let Some(expected) = expected {
             if expected != self {
                 return Err(

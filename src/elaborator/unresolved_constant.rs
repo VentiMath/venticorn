@@ -1,6 +1,6 @@
 use crate::acorn_type::{AcornType, TypeParam};
 use crate::acorn_value::AcornValue;
-use crate::compilation::{self, ErrorSource};
+use crate::elaboration::{self, ErrorSource};
 use crate::names::GlobalName;
 use crate::type_unifier::TypeclassRegistry;
 
@@ -54,7 +54,7 @@ impl UnresolvedConstant {
         source: &dyn ErrorSource,
         actuals: Vec<AcornType>,
         registry: &dyn TypeclassRegistry,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         if actuals.len() != self.params.len() {
             return Err(source.error(&format!(
                 "expected {} type parameters, but got {}",

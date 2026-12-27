@@ -7,8 +7,8 @@ use tokio_util::sync::CancellationToken;
 
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, Range};
 
-use crate::compilation::CompilationError;
 use crate::dataset::Dataset;
+use crate::elaboration::ElaborationError;
 use crate::environment::Environment;
 use crate::features::Features;
 use crate::goal::Goal;
@@ -390,7 +390,7 @@ impl<'a> Builder<'a> {
     }
 
     // Logs an error during the loading phase, that can be localized to a particular place.
-    pub fn log_loading_error(&mut self, module_ref: &ModuleRef, error: &CompilationError) {
+    pub fn log_loading_error(&mut self, module_ref: &ModuleRef, error: &ElaborationError) {
         self.log_loading_error_at(module_ref, &module_ref.to_string(), error);
     }
 
@@ -398,7 +398,7 @@ impl<'a> Builder<'a> {
         &mut self,
         module_ref: &ModuleRef,
         path: &str,
-        error: &CompilationError,
+        error: &ElaborationError,
     ) {
         let diagnostic = Diagnostic {
             range: error.range(),

@@ -5,8 +5,8 @@ use crate::acorn_value::{AcornValue, BinaryOp};
 use crate::binding_map::BindingMap;
 use crate::binding_map::MemberResolution;
 use crate::binding_map::{check_type, PotentialValue, Stack, UnresolvedConstant};
-use crate::compilation;
-use crate::compilation::ErrorSource;
+use crate::elaboration;
+use crate::elaboration::ErrorSource;
 use crate::expression::Expression;
 use crate::expression::{Declaration, TypeParamExpr};
 use crate::named_entity::NamedEntity;
@@ -58,7 +58,7 @@ impl<'ctx> Evaluator<'ctx> {
     }
 
     /// Evaluates an expression that represents a type.
-    pub fn evaluate_type(&self, expression: &Expression) -> compilation::Result<AcornType> {
+    pub fn evaluate_type(&self, expression: &Expression) -> elaboration::Result<AcornType> {
         match self.evaluate_potential_type(expression)? {
             PotentialType::Resolved(t) => Ok(t),
             PotentialType::Unresolved(t) => Err(expression.error(&format!(
@@ -72,7 +72,7 @@ impl<'ctx> Evaluator<'ctx> {
     pub fn evaluate_potential_type(
         &self,
         expression: &Expression,
-    ) -> compilation::Result<PotentialType> {
+    ) -> elaboration::Result<PotentialType> {
         match expression {
             Expression::Singleton(token) => {
                 if token.token_type == TokenType::Axiom {
@@ -125,7 +125,7 @@ impl<'ctx> Evaluator<'ctx> {
                     .flatten_comma_separated_list()
                     .into_iter()
                     .map(|arg| self.evaluate_type(arg))
-                    .collect::<compilation::Result<Vec<_>>>()?;
+                    .collect::<elaboration::Result<Vec<_>>>()?;
                 let potential = self.evaluate_potential_type(left)?;
                 Ok(PotentialType::Resolved(potential.resolve_in_scope(
                     actuals,
@@ -148,7 +148,7 @@ impl<'ctx> Evaluator<'ctx> {
         &self,
         expression: &Expression,
         output: &mut Vec<AcornType>,
-    ) -> compilation::Result<()> {
+    ) -> elaboration::Result<()> {
         match expression {
             Expression::Grouping(_, e, _) => self.evaluate_type_list(e, output),
             Expression::Binary(left, token, right) if token.token_type == TokenType::Comma => {
@@ -167,7 +167,7 @@ impl<'ctx> Evaluator<'ctx> {
     pub fn evaluate_declaration(
         &self,
         declaration: &Declaration,
-    ) -> compilation::Result<(String, AcornType)> {
+    ) -> elaboration::Result<(String, AcornType)> {
         match declaration {
             Declaration::Typed(name_token, type_expr) => {
                 let acorn_type = self.evaluate_type(&type_expr)?;
@@ -186,7 +186,7 @@ impl<'ctx> Evaluator<'ctx> {
         stack: &mut Stack,
         declarations: I,
         receiver_type: Option<&AcornType>,
-    ) -> compilation::Result<(Vec<String>, Vec<AcornType>)>
+    ) -> elaboration::Result<(Vec<String>, Vec<AcornType>)>
     where
         I: IntoIterator<Item = &'a Declaration>,
     {
@@ -236,7 +236,7 @@ impl<'ctx> Evaluator<'ctx> {
         expected_type: &AcornType,
         value: &AcornValue,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<(usize, usize)> {
+    ) -> elaboration::Result<(usize, usize)> {
         let Some(name) = value.constant_name() else {
             return Err(source.error("invalid pattern"));
         };
@@ -271,7 +271,7 @@ impl<'ctx> Evaluator<'ctx> {
         &self,
         expected_type: &AcornType,
         pattern: &Expression,
-    ) -> compilation::Result<(AcornValue, Vec<(String, AcornType)>, usize, usize)> {
+    ) -> elaboration::Result<(AcornValue, Vec<(String, AcornType)>, usize, usize)> {
         let (fn_exp, args) = match pattern {
             Expression::Apply(function, args) if !args.is_type_argument_list() => {
                 (function.as_ref(), Some(args.as_ref()))
@@ -342,7 +342,7 @@ impl<'ctx> Evaluator<'ctx> {
         token: &Token,
         datatype: &Datatype,
         s: &str,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         if let Some(potential) = self.direct_datatype_attribute(datatype, s) {
             return match potential {
                 PotentialValue::Resolved(value) => Ok(value),
@@ -385,7 +385,7 @@ impl<'ctx> Evaluator<'ctx> {
         source: &dyn ErrorSource,
         class: &Typeclass,
         member: &str,
-    ) -> compilation::Result<Option<PotentialValue>> {
+    ) -> elaboration::Result<Option<PotentialValue>> {
         Ok(self
             .bindings
             .resolve_typeclass_attribute(self.project, source, class, member)?
@@ -409,7 +409,7 @@ impl<'ctx> Evaluator<'ctx> {
         source: &dyn ErrorSource,
         value: PotentialValue,
         receiver: AcornType,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         match value {
             PotentialValue::Resolved(value) => Ok(value),
             PotentialValue::Unresolved(decl) => {
@@ -423,7 +423,7 @@ impl<'ctx> Evaluator<'ctx> {
         source: &dyn ErrorSource,
         datatype: &Datatype,
         member: &str,
-    ) -> compilation::Result<Option<PotentialValue>> {
+    ) -> elaboration::Result<Option<PotentialValue>> {
         match self
             .bindings
             .resolve_datatype_attribute(self.project, source, datatype, member)?
@@ -446,7 +446,7 @@ impl<'ctx> Evaluator<'ctx> {
         &self,
         expression: &Expression,
         expected_type: Option<&AcornType>,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         let value = self.evaluate_value_with_stack(&mut Stack::new(), expression, expected_type)?;
         value.check_type(expected_type, expression)?;
         value
@@ -461,7 +461,7 @@ impl<'ctx> Evaluator<'ctx> {
         source: &dyn ErrorSource,
         instance: AcornValue,
         name: &str,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         let function = self.instance_member(source, &instance, name)?;
         self.bindings
             .apply_potential(source, function, vec![instance], None)
@@ -472,7 +472,7 @@ impl<'ctx> Evaluator<'ctx> {
         source: &dyn ErrorSource,
         instance: &AcornValue,
         name: &str,
-    ) -> compilation::Result<PotentialValue> {
+    ) -> elaboration::Result<PotentialValue> {
         let base_type = instance.get_type();
         if let Some(exact) = self.bindings.exact_member(self.project, &base_type, name) {
             return Ok(exact.clone());
@@ -530,7 +530,7 @@ impl<'ctx> Evaluator<'ctx> {
         source: &dyn ErrorSource,
         instance: AcornValue,
         name: &str,
-    ) -> compilation::Result<PotentialValue> {
+    ) -> elaboration::Result<PotentialValue> {
         match self.instance_member(source, &instance, name)? {
             PotentialValue::Unresolved(method) => TypeUnifier::new(self.bindings.proof_scope())
                 .bind_receiver(method, instance, source),
@@ -548,7 +548,7 @@ impl<'ctx> Evaluator<'ctx> {
         name_token: &Token,
         stack: &Stack,
         namespace: Option<NamedEntity>,
-    ) -> compilation::Result<NamedEntity> {
+    ) -> elaboration::Result<NamedEntity> {
         let entity = self.resolve_name(name_token, stack, namespace)?;
         self.track_token(name_token, || entity.clone());
         Ok(entity)
@@ -559,7 +559,7 @@ impl<'ctx> Evaluator<'ctx> {
         name_token: &Token,
         stack: &Stack,
         namespace: Option<NamedEntity>,
-    ) -> compilation::Result<NamedEntity> {
+    ) -> elaboration::Result<NamedEntity> {
         let name = name_token.text();
         match namespace {
             Some(NamedEntity::Unresolved(_)) => {
@@ -766,7 +766,7 @@ impl<'ctx> Evaluator<'ctx> {
         stack: &mut Stack,
         left: &Expression,
         right: &Expression,
-    ) -> compilation::Result<NamedEntity> {
+    ) -> elaboration::Result<NamedEntity> {
         let right_token = match right {
             Expression::Singleton(token) => token,
             _ => return Err(right.error("expected an identifier after a dot")),
@@ -796,7 +796,7 @@ impl<'ctx> Evaluator<'ctx> {
         &self,
         stack: &mut Stack,
         expression: &Expression,
-    ) -> compilation::Result<NamedEntity> {
+    ) -> elaboration::Result<NamedEntity> {
         // Handle a plain old name
         if let Expression::Singleton(token) = expression {
             return self.evaluate_name(token, stack, None);
@@ -859,7 +859,7 @@ impl<'ctx> Evaluator<'ctx> {
                             .flatten_comma_separated_list()
                             .into_iter()
                             .map(|arg| self.evaluate_type(arg))
-                            .collect::<compilation::Result<Vec<_>>>()?;
+                            .collect::<elaboration::Result<Vec<_>>>()?;
                         return Ok(NamedEntity::Type(potential.resolve_in_scope(
                             actuals,
                             expression,
@@ -886,7 +886,7 @@ impl<'ctx> Evaluator<'ctx> {
         right: &Expression,
         name: &str,
         expected_type: Option<&AcornType>,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         let left_value = self.evaluate_value_with_stack(stack, left, None)?;
         let right_value = self.evaluate_value_with_stack(stack, right, None)?;
 
@@ -950,7 +950,7 @@ impl<'ctx> Evaluator<'ctx> {
         arg_exprs: Vec<&Expression>,
         expected_type: Option<&AcornType>,
         source: &dyn ErrorSource,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         let AcornType::Function(ft) = &unresolved.remaining_type() else {
             return Err(source.error("expected a function"));
         };
@@ -964,7 +964,7 @@ impl<'ctx> Evaluator<'ctx> {
         let args = arg_exprs
             .iter()
             .map(|expr| self.evaluate_value_with_stack(stack, expr, None))
-            .collect::<compilation::Result<Vec<_>>>()?;
+            .collect::<elaboration::Result<Vec<_>>>()?;
         TypeUnifier::new(self.bindings.proof_scope()).resolve_with_inference(
             unresolved,
             args,
@@ -980,7 +980,7 @@ impl<'ctx> Evaluator<'ctx> {
         stack: &mut Stack,
         expression: &Expression,
         expected_type: Option<&AcornType>,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         let potential = self.evaluate_potential_value(stack, expression, expected_type)?;
         let value = TypeUnifier::new(self.bindings.proof_scope())
             .maybe_resolve_value(potential, expected_type, expression)?
@@ -996,7 +996,7 @@ impl<'ctx> Evaluator<'ctx> {
         stack: &mut Stack,
         expression: &Expression,
         expected_type: Option<&AcornType>,
-    ) -> compilation::Result<PotentialValue> {
+    ) -> elaboration::Result<PotentialValue> {
         let value = match expression {
             Expression::Singleton(token) => match token.token_type {
                 TokenType::Lib => Err(token.error("use lib(module) followed by a member")),
@@ -1174,7 +1174,7 @@ impl<'ctx> Evaluator<'ctx> {
                             let actual_arguments = arguments
                                 .into_iter()
                                 .map(|argument| self.evaluate_type(argument))
-                                .collect::<compilation::Result<Vec<_>>>()?;
+                                .collect::<elaboration::Result<Vec<_>>>()?;
                             let instance = unresolved.resolve(
                                 args_expr.as_ref(),
                                 actual_arguments,
@@ -1343,7 +1343,7 @@ impl<'ctx> Evaluator<'ctx> {
     pub(crate) fn evaluate_typeclass(
         &self,
         expression: &Expression,
-    ) -> compilation::Result<Typeclass> {
+    ) -> elaboration::Result<Typeclass> {
         match self.evaluate_entity(&mut Stack::new(), expression)? {
             NamedEntity::Typeclass(class) => Ok(class),
             _ => Err(expression.error("expected a typeclass")),
@@ -1355,7 +1355,7 @@ impl<'ctx> Evaluator<'ctx> {
     pub fn evaluate_type_params(
         &self,
         expressions: &[TypeParamExpr],
-    ) -> compilation::Result<Vec<TypeParam>> {
+    ) -> elaboration::Result<Vec<TypeParam>> {
         let mut seen = HashSet::with_capacity(expressions.len());
         let mut params = Vec::with_capacity(expressions.len());
         for expression in expressions {

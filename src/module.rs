@@ -4,7 +4,7 @@ use std::{fmt, path::PathBuf, sync::Arc};
 
 use sha2::{Digest, Sha256};
 
-use crate::compilation;
+use crate::elaboration;
 use crate::environment::Environment;
 
 // Fingerprints identify loaded source snapshots, not proof certificates.
@@ -220,7 +220,7 @@ pub enum Module {
     Loading,
 
     // The module has been loaded, but there is an error in its code
-    Error(compilation::CompilationError),
+    Error(elaboration::ElaborationError),
 
     // The module has been loaded successfully and we have its environment
     Ok(Environment),

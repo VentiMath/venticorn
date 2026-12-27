@@ -2,7 +2,7 @@
 
 use tower_lsp::lsp_types::Range;
 
-use crate::compilation::{CompilationError, ErrorSource, Result};
+use crate::elaboration::{ElaborationError, ErrorSource, Result};
 use crate::expression::{Declaration, Expression, Terminator, TypeParamExpr};
 use crate::token::{Token, TokenIter, TokenType};
 
@@ -286,8 +286,8 @@ pub struct Statement {
 }
 
 impl ErrorSource for Statement {
-    fn error(&self, message: &str) -> CompilationError {
-        CompilationError::new(&self.first_token, &self.last_token, message)
+    fn error(&self, message: &str) -> ElaborationError {
+        ElaborationError::new(&self.first_token, &self.last_token, message)
     }
 }
 
@@ -1508,7 +1508,7 @@ impl Statement {
                     }
                     TokenType::Solve => {
                         let keyword = tokens.next().unwrap();
-                        return Err(CompilationError::new(
+                        return Err(ElaborationError::new(
                             &keyword,
                             &keyword,
                             "the 'solve' keyword is no longer supported",

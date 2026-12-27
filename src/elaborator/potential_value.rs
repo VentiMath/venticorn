@@ -1,6 +1,6 @@
 use crate::acorn_type::{AcornType, TypeParam};
 use crate::acorn_value::AcornValue;
-use crate::compilation::{self, ErrorSource};
+use crate::elaboration::{self, ErrorSource};
 use crate::module::ModuleId;
 use crate::names::{GlobalName, LocalName};
 use crate::unresolved_constant::UnresolvedConstant;
@@ -19,7 +19,7 @@ impl PotentialValue {
         source: &dyn ErrorSource,
         actuals: Vec<AcornType>,
         scope: &crate::proof_scope::ProofScope,
-    ) -> compilation::Result<AcornValue> {
+    ) -> elaboration::Result<AcornValue> {
         match self {
             Self::Unresolved(decl) => decl.resolve(source, actuals, scope),
             Self::Resolved(value) if actuals.is_empty() => Ok(value),
@@ -84,7 +84,7 @@ impl PotentialValue {
         }
     }
 
-    pub fn value(self, source: &dyn ErrorSource) -> compilation::Result<AcornValue> {
+    pub fn value(self, source: &dyn ErrorSource) -> elaboration::Result<AcornValue> {
         match self {
             PotentialValue::Resolved(value) => Ok(value),
             PotentialValue::Unresolved(unresolved) => Err(source.error(&format!(
