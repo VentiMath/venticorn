@@ -1,26 +1,29 @@
 // Modified for Venticorn.
+use super::aliases::typed::{Clause, Literal, Term};
 use crate::atom::{Atom, AtomId};
-use crate::clause::Clause;
-use crate::literal::Literal;
-use crate::term::{Term, TypeId};
+use crate::term::TypeId;
 
 // A VariableMap finds substitutions that instantiate, to turn a more general term
 // into a more specific one.
-#[derive(Clone, Default, Debug, Eq, PartialEq, Hash)]
-pub struct VariableMap {
-    map: Vec<Option<Term>>,
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+pub struct Bindings<T> {
+    map: Vec<Option<T>>,
 }
 
-impl VariableMap {
-    pub fn new() -> VariableMap {
-        VariableMap { map: Vec::new() }
+pub type VariableMap = Bindings<Term>;
+pub type KernelVariableMap = Bindings<super::aliases::Term>;
+
+impl<T> Default for Bindings<T> {
+    fn default() -> Self {
+        Self { map: Vec::new() }
+    }
+}
+impl<T: Clone + Eq> Bindings<T> {
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    pub fn max_output_variable(&self) -> Option<AtomId> {
-        self.iter().filter_map(|(_, t)| t.max_variable()).max()
-    }
-
-    pub fn get_mapping(&self, i: AtomId) -> Option<&Term> {
+    pub fn get_mapping(&self, i: AtomId) -> Option<&T> {
         let i = i as usize;
         if i >= self.map.len() {
             None
@@ -29,7 +32,7 @@ impl VariableMap {
         }
     }
 
-    pub fn match_var(&mut self, var_id: AtomId, special_term: &Term) -> bool {
+    pub fn match_var(&mut self, var_id: AtomId, special_term: &T) -> bool {
         let var_id = var_id as usize;
         if var_id >= self.map.len() {
             self.map.resize(var_id + 1, None);
@@ -41,6 +44,58 @@ impl VariableMap {
             }
             Some(general_term) => general_term == special_term,
         }
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn get(&self, i: usize) -> Option<&T> {
+        self.map.get(i).and_then(|opt| opt.as_ref())
+    }
+
+    pub fn set(&mut self, i: AtomId, term: T) {
+        let i = i as usize;
+        if i >= self.map.len() {
+            self.map.resize(i + 1, None);
+        }
+        self.map[i] = Some(term);
+    }
+
+    pub fn has_mapping(&self, i: AtomId) -> bool {
+        let i = i as usize;
+        i < self.map.len() && self.map[i].is_some()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &T)> {
+        self.map
+            .iter()
+            .enumerate()
+            .filter_map(|(i, opt)| opt.as_ref().map(|term| (i, term)))
+    }
+
+    pub fn apply_to_all<F>(&mut self, mut f: F)
+    where
+        F: FnMut(&T) -> T,
+    {
+        for opt in &mut self.map {
+            if let Some(term) = opt {
+                *term = f(term);
+            }
+        }
+    }
+
+    pub fn push_none(&mut self) {
+        self.map.push(None);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+}
+impl VariableMap {
+    pub fn max_output_variable(&self) -> Option<AtomId> {
+        self.iter().filter_map(|(_, t)| t.max_variable()).max()
     }
 
     fn match_atoms(&mut self, atom_type: TypeId, general: &Atom, special: &Atom) -> bool {
@@ -110,56 +165,9 @@ impl VariableMap {
         true
     }
 
-    pub fn len(&self) -> usize {
-        self.map.len()
-    }
-
-    pub fn get(&self, i: usize) -> Option<&Term> {
-        self.map.get(i).and_then(|opt| opt.as_ref())
-    }
-
-    pub fn set(&mut self, i: AtomId, term: Term) {
-        let i = i as usize;
-        if i >= self.map.len() {
-            self.map.resize(i + 1, None);
-        }
-        self.map[i] = Some(term);
-    }
-
-    pub fn has_mapping(&self, i: AtomId) -> bool {
-        let i = i as usize;
-        i < self.map.len() && self.map[i].is_some()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (usize, &Term)> {
-        self.map
-            .iter()
-            .enumerate()
-            .filter_map(|(i, opt)| opt.as_ref().map(|term| (i, term)))
-    }
-
-    pub fn apply_to_all<F>(&mut self, mut f: F)
-    where
-        F: FnMut(&Term) -> Term,
-    {
-        for opt in &mut self.map {
-            if let Some(term) = opt {
-                *term = f(term);
-            }
-        }
-    }
-
-    pub fn push_none(&mut self) {
-        self.map.push(None);
-    }
-
     /// Assigned terms must be ground. An unassigned slot is harmless until read.
     pub fn output_has_any_variable(&self) -> bool {
         self.map.iter().flatten().any(Term::has_any_variable)
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
     }
 
     /// Preserve unbound slots explicitly in a partial specialization.
@@ -427,4 +435,15 @@ fn partial_instantiation_preserves_missing_heads_and_output_slots() {
     assert!(map
         .specialize_clause(&Clause::parse("x0(x1(x2), x3)"))
         .is_none());
+}
+
+#[test]
+fn selected_bindings_preserve_holes_and_repeated_variables() {
+    let mut map = KernelVariableMap::new();
+    let term = super::aliases::Term::parse("c0(x0)");
+    assert!(map.match_var(2, &term));
+    assert!(map.match_var(2, &term));
+    assert!(!map.match_var(2, &super::aliases::Term::parse("c1")));
+    assert_eq!(map.get(0), None);
+    assert_eq!(map.get_mapping(2), Some(&term));
 }
