@@ -664,13 +664,26 @@ fn invalid_types_never_enter_pattern_keys() {
 
 #[test]
 fn repeated_function_slot_must_agree_across_literals() {
-    let clause = |left: &str, right: &str| Clause {
-        literals: vec![Literal::parse(left), Literal::parse(right)],
+    use crate::{
+        acorn_type::AcornType,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+        term::BOOL,
     };
+    let b = AcornType::Bool;
+    let f = AcornType::functional(vec![b.clone()], b.clone());
+    let (k, constants) = KernelContext::test_constants(&[f.clone(), f, b.clone(), b], true);
+    let local = LocalContext::new(vec![constants[0].get_term_type(), BOOL]);
+    let pattern = Clause::parse_with_context("not x0(c2) or x0(x1)", &local, &k).unwrap();
+    let empty = LocalContext::empty();
     let mut tree = ApplicationTree::new();
-    tree.insert_clause(clause("not x0(c5)", "x0(x1)"), 42);
-    assert_eq!(tree.find_clause(&clause("not c1(c5)", "c1(c6)")), Some(&42));
-    assert_eq!(tree.find_clause(&clause("not c1(c5)", "c2(c6)")), None);
+    tree.insert_clause_in(pattern, 42, &local, &k).unwrap();
+    for (text, want) in [
+        ("not c0(c2) or c0(c3)", Some(&42)),
+        ("not c0(c2) or c1(c3)", None),
+    ] {
+        let q = Clause::parse_with_context(text, &empty, &k).unwrap();
+        assert_eq!(tree.find_clause_in(&q, &empty, &k).unwrap(), want);
+    }
 }
 
 #[test]
