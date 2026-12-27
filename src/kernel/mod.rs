@@ -52,3 +52,5 @@ mod inference;
 pub mod display;
 
 pub mod closed_type;
+
+pub mod pattern_tree;

@@ -2,8 +2,8 @@
 // The RewriteTree stores a set of potential rewrites.
 // A given pattern can be rewritten to multiple different output terms.
 
-use crate::application_tree::{ApplicationTree as PatternTree, Task};
 use crate::atom::AtomId;
+use crate::kernel::pattern_tree::{ApplicationTree as PatternTree, Task};
 use crate::literal::Literal;
 use crate::term::Term;
 // Each term can correspond with multiple RewriteValues.

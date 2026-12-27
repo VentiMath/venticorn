@@ -50,9 +50,9 @@ pub mod normalizer;
 pub use saturation::ort_model;
 #[cfg(feature = "onnx")]
 mod ort_utils;
+pub use kernel::pattern_tree;
+pub use kernel::pattern_tree as application_tree;
 pub use saturation::passive_set;
-pub mod application_tree;
-pub mod pattern_tree;
 pub mod persistent_cache;
 pub use elaborator::potential_value;
 pub mod processor;
