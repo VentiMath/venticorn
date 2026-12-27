@@ -52,6 +52,11 @@ impl GeneralizationSet {
     }
     /// Look up a ground instance. A variable query has no canonical direction.
     pub fn find_generalization(&self, mut clause: Clause) -> Option<usize> {
+        Self::order_query(&mut clause)?;
+        self.find_ordered(&clause)
+    }
+
+    fn order_query(clause: &mut Clause) -> Option<()> {
         if clause.has_any_variable() {
             return None;
         }
@@ -64,14 +69,19 @@ impl GeneralizationSet {
         clause
             .literals
             .sort_by(|a, b| compare_literals(b, a).expect("ground literal"));
-        if let Some(&id) = self.tree.find_clause(&clause) {
+        Some(())
+    }
+
+    /// Both halves of a replay index can use the same ordered ground query.
+    pub(crate) fn find_ordered(&self, clause: &Clause) -> Option<usize> {
+        if let Some(&id) = self.tree.find_clause(clause) {
             return Some(id);
         }
         if self.partial.is_empty() {
             return None;
         }
         self.partial
-            .get(&signature(&clause))?
+            .get(&signature(clause))?
             .iter()
             .find_map(|(pattern, id)| {
                 let mut bindings = crate::variable_map::VariableMap::new();
@@ -613,4 +623,73 @@ mod tests {
         let wrong = Clause::parse("c0(c2) or c1(c2)");
         assert_eq!(clause_set.find_generalization(wrong), None);
     }
+}
+
+impl GeneralizationSet {
+    pub fn insert_in(
+        &mut self,
+        clause: Clause,
+        id: usize,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        clause.validate_in(local, kernel)?;
+        self.insert(clause, id);
+        Ok(())
+    }
+    pub fn find_in(
+        &self,
+        clause: &Clause,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<Option<usize>, &'static str> {
+        clause.validate_in(&crate::kernel::local_context::LocalContext::empty(), kernel)?;
+        let Some(query) = Self::prepare_query(clause) else {
+            return Ok(None);
+        };
+        Ok(self.find_ordered(&query))
+    }
+    pub(crate) fn prepare_query(clause: &Clause) -> Option<std::borrow::Cow<'_, Clause>> {
+        if clause.has_any_variable() {
+            return None;
+        }
+        let ordered = clause
+            .literals
+            .iter()
+            .all(|l| matches!(direction(l), Some(Ordering::Equal | Ordering::Greater)))
+            && clause.literals.windows(2).all(|w| {
+                matches!(
+                    compare_literals(&w[0], &w[1]),
+                    Some(Ordering::Equal | Ordering::Greater)
+                )
+            });
+        if ordered {
+            return Some(std::borrow::Cow::Borrowed(clause));
+        }
+        let mut c = clause.clone();
+        Self::order_query(&mut c)?;
+        Some(std::borrow::Cow::Owned(c))
+    }
+}
+#[test]
+fn prepared_queries_keep_ground_order_and_reject_unknown_symbols() {
+    use crate::kernel::{kernel_context::KernelContext, local_context::LocalContext};
+    let k = KernelContext::new();
+    let mut set = GeneralizationSet::new();
+    let pattern = Clause {
+        literals: vec![Literal::positive(Term::atom(
+            crate::term::BOOL,
+            crate::atom::Atom::Variable(0),
+        ))],
+    };
+    let local = LocalContext::new(vec![crate::term::BOOL]);
+    set.insert_in(pattern, 7, &local, &k).unwrap();
+    let c = Clause {
+        literals: vec![Literal::positive(Term::new_true())],
+    };
+    assert!(matches!(
+        GeneralizationSet::prepare_query(&c),
+        Some(std::borrow::Cow::Borrowed(_))
+    ));
+    assert_eq!(set.find_in(&c, &k), Ok(Some(7)));
+    assert!(set.find_in(&Clause::parse("c0 = c1"), &k).is_err());
 }
