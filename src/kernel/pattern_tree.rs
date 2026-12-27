@@ -652,3 +652,14 @@ fn invalid_types_never_enter_pattern_keys() {
     };
     assert_eq!(tree.find_clause_in(&g, &local, &k).unwrap(), Some(&2));
 }
+
+#[test]
+fn repeated_function_slot_must_agree_across_literals() {
+    let clause = |left: &str, right: &str| Clause {
+        literals: vec![Literal::parse(left), Literal::parse(right)],
+    };
+    let mut tree = ApplicationTree::new();
+    tree.insert_clause(clause("not x0(c5)", "x0(x1)"), 42);
+    assert_eq!(tree.find_clause(&clause("not c1(c5)", "c1(c6)")), Some(&42));
+    assert_eq!(tree.find_clause(&clause("not c1(c5)", "c2(c6)")), None);
+}
