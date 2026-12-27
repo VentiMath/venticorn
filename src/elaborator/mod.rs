@@ -23,3 +23,13 @@ pub mod proposition;
 pub(crate) mod type_unifier;
 
 pub mod unresolved_constant;
+
+pub(crate) mod named_entity;
+
+pub mod names;
+
+pub mod source;
+
+pub mod stack;
+
+pub mod termination_checker;
