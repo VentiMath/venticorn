@@ -160,7 +160,7 @@ impl LocalContext {
         &self,
         slot: usize,
         store: &'a super::type_store::TypeStore,
-    ) -> Option<&'a super::closed_type::ClosedType> {
+    ) -> Option<&'a super::closed_type::ClosedTypeKind> {
         store.closed_type(self.get_var_type(slot)?)
     }
     pub(crate) fn validate_in(
