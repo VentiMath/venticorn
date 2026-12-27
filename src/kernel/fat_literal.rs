@@ -361,3 +361,6 @@ impl Literal {
         ))
     }
 }
+
+/// The fully typed representation used in search and certificate checking.
+pub use Literal as FatLiteral;

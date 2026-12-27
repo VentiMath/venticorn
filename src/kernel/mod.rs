@@ -1,10 +1,13 @@
 pub mod type_store;
 
-pub mod term;
+pub mod fat_term;
+pub use fat_term as term;
 
-pub mod literal;
+pub mod fat_literal;
+pub use fat_literal as literal;
 
-pub mod clause;
+pub mod fat_clause;
+pub use fat_clause as clause;
 
 pub mod atom;
 
