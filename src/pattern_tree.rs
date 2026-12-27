@@ -216,7 +216,13 @@ impl TermComponent {
                     if let Atom::Variable(i) = a {
                         if *i as usize >= replacements.len() {
                             if let Some(shift) = shift {
-                                output.push(TermComponent::Atom(*t, Atom::Variable(*i + shift)));
+                                // The matched prefix is gone. The first output-only
+                                // variable belongs immediately after the target scope.
+                                let offset = *i - replacements.len() as AtomId;
+                                let slot = shift
+                                    .checked_add(offset)
+                                    .expect("rewrite variable overflow");
+                                output.push(TermComponent::Atom(*t, Atom::Variable(slot)));
                                 continue;
                             }
                             panic!("no replacement for variable x{}", i);
