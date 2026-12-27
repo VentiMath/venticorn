@@ -101,7 +101,7 @@ fn test_normalizing_not_or_exists() {
     );
     let mut norm = Normalizer::new();
     norm.check(&env, "goal", &["not f(x0)", "not g(x0)"]);
-    assert!(norm.synthetic_types.is_empty());
+    assert!(norm.map.synthetic_types().is_empty());
     let value = env
         .nodes
         .iter()
@@ -111,7 +111,7 @@ fn test_normalizing_not_or_exists() {
     assert_eq!(raw.len(), 2);
     assert_eq!(raw[0].literals[0].left.args()[0].atomic_variable(), Some(0));
     assert_eq!(raw[1].literals[0].left.args()[0].atomic_variable(), Some(1));
-    assert!(norm.synthetic_types.is_empty());
+    assert!(norm.map.synthetic_types().is_empty());
 }
 #[test]
 fn test_normalizing_equals_exists() {
@@ -751,11 +751,11 @@ fn quantified_guard_uses_opposite_scopes_for_the_two_implications() {
     let mut n = Normalizer::new();
     let clauses = n.normalize(&value, true).expect_clauses();
     assert_eq!(clauses.len(), 2);
-    assert_eq!(n.synthetic_types.len(), 1);
+    assert_eq!(n.map.synthetic_types().len(), 1);
     assert!(clauses[0].has_any_variable());
     assert!(!clauses[1].has_any_variable());
     assert!(n.clauses_from_value(&value).is_err());
-    assert_eq!(n.synthetic_types.len(), 1);
+    assert_eq!(n.map.synthetic_types().len(), 1);
 }
 #[test]
 fn proof_conditions_propagate_negation_only_to_the_arms() {
@@ -1149,7 +1149,7 @@ fn lookup_failure_does_not_commit_pending_witnesses() {
     assert!(n
         .normalize_value(&value, NewConstantType::Disallowed)
         .is_err());
-    assert!(n.synthetic_types.is_empty());
+    assert!(n.map.synthetic_types().is_empty());
     assert_eq!(n.witness_counts(), (0, 0));
     n.normalize_value(&value, NewConstantType::Local).unwrap();
     assert_eq!(n.get_synthetic_info(0).unwrap().ids(), &[0]);
@@ -1199,7 +1199,7 @@ fn overflowing_binder_range_fails_before_substitution() {
         n.skolemize(&stack, value).unwrap_err(),
         "too many bound variables"
     );
-    assert!(n.synthetic_types.is_empty());
+    assert!(n.map.synthetic_types().is_empty());
 }
 #[test]
 fn functional_witness_keeps_outer_and_inner_arguments_distinct() {
@@ -1352,8 +1352,9 @@ fn reordered_conjuncts_match_only_with_the_same_witness_slots() {
 #[test]
 fn high_witness_ids_stay_distinct_from_universal_variables() {
     let mut n = Normalizer::new();
-    n.synthetic_types
-        .resize(usize::from(AtomId::MAX), AcornType::Bool);
+    for _ in 0..AtomId::MAX {
+        n.map.declare_synthetic(crate::term::BOOL).unwrap();
+    }
     let value = AcornValue::exists(
         vec![AcornType::Bool],
         AcornValue::Variable(0, AcornType::Bool),
