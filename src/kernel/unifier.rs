@@ -762,7 +762,7 @@ mod tests {
                 assert_eq!(u.get_mapping(Scope::LEFT, 0), Some(&prefix));
                 assert_eq!(binding.get_mapping(0), Some(&prefix));
             }
-            full = full.replace_at_path(
+            full = full.replace_argument_at_path(
                 &[2],
                 Term::atom(
                     crate::term::ClosedType::new(2),
@@ -770,14 +770,14 @@ mod tests {
                 ),
             );
         }
-        full = full.replace_at_path(
+        full = full.replace_argument_at_path(
             &[2],
             Term::atom(
                 crate::term::ClosedType::new(2),
                 Atom::Symbol(crate::atom::Symbol::ScopedConstant(0)),
             ),
         );
-        full = full.replace_at_path(
+        full = full.replace_argument_at_path(
             &[1],
             Term::atom(
                 crate::term::ClosedType::new(3),
@@ -834,8 +834,8 @@ mod tests {
             assert_eq!(u.get_mapping(Scope::LEFT, 0), Some(&prefix));
         }
         let mut wrong = right.clone();
-        let bad = wrong.get_term_at_path(&[1, 0, 0]).unwrap();
-        wrong = wrong.replace_at_path(
+        let bad = wrong.get_argument_at_path(&[1, 0, 0]).unwrap();
+        wrong = wrong.replace_argument_at_path(
             &[1, 0, 0],
             Term::atom(
                 bad.get_term_type(),
@@ -845,7 +845,7 @@ mod tests {
         assert!(!Unifier::new().unify(Scope::LEFT, &left, Scope::RIGHT, &wrong));
         let mut mistyped = right;
         let bad = mistyped.get_arg(1);
-        mistyped = mistyped.replace_at_path(
+        mistyped = mistyped.replace_argument_at_path(
             &[1],
             Term::new(
                 crate::term::ClosedType::new(3),

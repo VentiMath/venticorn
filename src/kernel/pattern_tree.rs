@@ -496,8 +496,8 @@ mod tests {
                     vec![term],
                 );
             }
-            let pattern = Term::parse("c0(x0, c1)").replace_at_path(&[1], term);
-            let query = pattern.replace_at_path(&[0], Term::parse("c3"));
+            let pattern = Term::parse("c0(x0, c1)").replace_argument_at_path(&[1], term);
+            let query = pattern.replace_argument_at_path(&[0], Term::parse("c3"));
             let mut tree = PatternTree::new();
             tree.insert_term(&pattern, 7);
 

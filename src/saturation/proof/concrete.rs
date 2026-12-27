@@ -1564,7 +1564,7 @@ mod tests {
             let mut right = ProofStep::mock(name);
             for step in [&mut left, &mut right] {
                 let left = &mut step.clause.literals[0].left;
-                *left = left.replace_at_path(
+                *left = left.replace_argument_at_path(
                     &[0],
                     crate::term::Term::atom(crate::term::BOOL, crate::atom::Atom::Variable(0)),
                 );
