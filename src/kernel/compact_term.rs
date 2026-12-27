@@ -806,29 +806,60 @@ impl ThinTerm {
         Ok(t)
     }
 
-    /// Rebuild only the ancestors of a selected subterm, preserving each outer suffix.
+    /// Replace one encoded argument range and adjust only enclosing markers.
     pub fn replace_at_path(&self, path: &[usize], replacement: Self) -> Result<Self, &'static str> {
-        let mut parents = Vec::new();
-        let mut node = self.as_ref();
-        for &i in path {
-            parents.push((node, i));
-            node = node.iter_args().nth(i).ok_or("invalid argument path")?;
+        if path.is_empty() {
+            return Ok(replacement);
         }
-        let mut out = replacement;
-        for (parent, index) in parents.into_iter().rev() {
-            let mut arg = Some(out);
-            let spine = std::iter::once(Self::atom(*parent.get_head_atom())).chain(
-                parent.iter_args().enumerate().map(|(i, t)| {
-                    if index == i {
-                        arg.take().unwrap()
-                    } else {
-                        t.to_owned()
-                    }
-                }),
-            );
-            out = Self::from_spine(spine)?;
+        let mut ancestors = Vec::with_capacity(path.len() - 1);
+        let mut start = 0;
+        let mut end = self.components.len();
+        for (depth, &index) in path.iter().enumerate() {
+            start += 1;
+            for _ in 0..index {
+                if start >= end {
+                    return Err("invalid argument path");
+                }
+                start += match self.components[start] {
+                    Leaf(_) => 1,
+                    Composite { span } => usize::from(span),
+                };
+            }
+            if start >= end {
+                return Err("invalid argument path");
+            }
+            end = start
+                + match self.components[start] {
+                    Leaf(_) => 1,
+                    Composite { span } => usize::from(span),
+                };
+            if depth + 1 < path.len() {
+                if !matches!(self.components[start], Composite { .. }) {
+                    return Err("invalid argument path");
+                }
+                ancestors.push(start);
+                start += 1;
+            }
         }
-        Ok(out)
+        let len = replacement.components.len() + usize::from(!replacement.is_atomic());
+        let mut out = Vec::with_capacity(self.components.len() - (end - start) + len);
+        out.extend_from_slice(&self.components[..start]);
+        for i in ancestors {
+            let Composite { span } = out[i] else {
+                unreachable!()
+            };
+            let span = u16::try_from(usize::from(span) - (end - start) + len)
+                .map_err(|_| "application span overflow")?;
+            out[i] = Composite { span };
+        }
+        if len > 1 {
+            out.push(Composite {
+                span: u16::try_from(len).map_err(|_| "application span overflow")?,
+            });
+        }
+        out.extend(replacement.components);
+        out.extend_from_slice(&self.components[end..]);
+        Ok(Self { components: out })
     }
 }
 #[test]
@@ -952,4 +983,23 @@ fn inspect_paths_relative_to_a_borrowed_argument() {
         t.iter_atoms().last().unwrap()
     ));
     assert!(arg.get_term_at_path(&[1, 1]).is_none());
+}
+
+#[test]
+fn shrinking_a_deep_argument_preserves_all_outer_spans() {
+    let t = ThinTerm::parse("c0(c1(c2(x0, c3(c4)), c5), c6)");
+    let small = t
+        .replace_at_path(&[0, 0, 1], ThinTerm::parse("x1"))
+        .unwrap();
+    assert_eq!(small, ThinTerm::parse("c0(c1(c2(x0, x1), c5), c6)"));
+    assert!(small
+        .replace_at_path(&[0, 0, 1, 0], ThinTerm::new_true())
+        .is_err());
+    assert_eq!(t.replace_at_path(&[], small.clone()).unwrap(), small);
+    assert!(t
+        .replace_at_path(
+            &[0, 0, 1],
+            ThinTerm::new(vec![Leaf(Atom::True); 65534]).unwrap()
+        )
+        .is_err());
 }
