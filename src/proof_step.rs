@@ -752,7 +752,10 @@ impl ProofStep {
 
     // Construct a ProofStep with fake heuristic data for testing
     pub fn mock(s: &str) -> ProofStep {
-        let clause = Clause::parse(s);
+        Self::mock_from_clause(Clause::parse(s))
+    }
+
+    pub fn mock_from_clause(clause: Clause) -> Self {
         let truthiness = Truthiness::Factual;
         let rule = Rule::Assumption(AssumptionInfo {
             original: None,

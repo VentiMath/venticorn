@@ -2588,3 +2588,29 @@ fn invalid_declarations_cannot_add_checker_evidence() {
     assert!(checker.check_clause_in(&q, &l, &k).is_err());
     assert!(!checker.check_clause(&q));
 }
+
+#[test]
+fn checked_generalizations_share_a_binding_across_the_whole_equation() {
+    use crate::{
+        acorn_type::AcornType,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+    };
+    let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let (k, _) = KernelContext::test_constants(&[f, AcornType::Bool, AcornType::Bool], true);
+    let local = LocalContext::new(vec![crate::term::BOOL]);
+    let ground = LocalContext::empty();
+    let c = |s| Clause::parse_with_context(s, &local, &k).unwrap();
+    let mut checker = Checker::new();
+    checker
+        .insert_clause_in(&c("c0(x0) = x0"), &local, &k)
+        .unwrap();
+    assert!(checker
+        .check_clause_in(&c("c0(c1) = c1"), &ground, &k)
+        .unwrap());
+    assert!(!checker
+        .check_clause_in(&c("c0(c1) = c2"), &ground, &k)
+        .unwrap());
+    assert!(checker
+        .check_clause_in(&c("c0(x0) = x0"), &ground, &k)
+        .is_err());
+}
