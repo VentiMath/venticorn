@@ -1,7 +1,7 @@
 // Modified for Venticorn.
 use serde::{Deserialize, Serialize};
 
-use crate::kernel::atom::{Atom, AtomId};
+use crate::kernel::atom::Atom;
 use crate::kernel::compact_term::ThinTerm;
 use crate::kernel::local_context::LocalContext;
 use crate::kernel::typed_term::TypeId;
