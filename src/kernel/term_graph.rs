@@ -442,8 +442,8 @@ impl TermGraph {
     // Inserts the head of the provided term as an atom.
     // If it's already in the graph, return the existing term id.
     // Otherwise, make a new term id and give it a new group.
-    fn insert_head(&mut self, term: &Term) -> TermId {
-        let key = Decomposition::Atomic(term.head());
+    fn insert_atom(&mut self, atom: Atom, signature: crate::term::TypeId) -> TermId {
+        let key = Decomposition::Atomic(atom);
         if let Some(&id) = self.decompositions.get(&key) {
             return id;
         }
@@ -452,7 +452,7 @@ impl TermGraph {
         let term_id = TermId(u32::try_from(self.terms.len()).expect("graph ID capacity"));
         let group_id = GroupId(u32::try_from(self.groups.len()).expect("graph ID capacity"));
 
-        let head = Term::atom(term.get_head_type(), term.head());
+        let head = Term::atom(signature, atom);
         let term_info = TermInfo {
             term: Some(head),
             group: group_id,
@@ -550,7 +550,7 @@ impl TermGraph {
     /// Inserts a term.
     /// Makes a new term, group, and application if necessary.
     pub fn insert_term(&mut self, term: &Term) -> TermId {
-        let mut current = self.insert_head(term);
+        let mut current = self.insert_atom(term.head(), term.get_head_type());
         for (i, arg) in term.args().iter().enumerate() {
             let argument = self.insert_term(arg);
             let result = self.insert_term_application(
