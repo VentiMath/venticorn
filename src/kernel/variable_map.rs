@@ -536,7 +536,7 @@ fn sparse_output_ids_require_an_explicit_scope() {
     assert!(map.build_output_context().is_err());
     map.set(1, Term::atom(crate::term::EMPTY, Atom::Variable(0)));
     assert_eq!(
-        map.build_output_context().unwrap().var_types,
+        map.build_output_context().unwrap().types(),
         vec![crate::term::EMPTY, crate::term::BOOL]
     );
 }

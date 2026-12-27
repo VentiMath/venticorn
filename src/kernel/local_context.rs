@@ -10,7 +10,7 @@ use crate::term::ClosedType;
 pub struct LocalContext {
     /// The types of variables, indexed by variable id.
     /// var_types[i] is the type of variable x_i.
-    pub var_types: Vec<ClosedType>,
+    var_types: Vec<ClosedType>,
 }
 
 impl LocalContext {

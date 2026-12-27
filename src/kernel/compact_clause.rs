@@ -209,7 +209,7 @@ impl ThinClause {
     /// Renumber the variable types in lockstep with occurrences. Reject a
     /// malformed input before changing it, even if simplification would erase it.
     pub fn normalize(&mut self) -> Result<(), &'static str> {
-        if self.least_unused_variable() > self.context.var_types.len() {
+        if self.least_unused_variable() > self.context.len() {
             return Err("unbound variable");
         }
         for lit in &mut self.literals {
@@ -246,7 +246,7 @@ fn normalization_preserves_slots_and_rejects_missing_variables() {
     assert_eq!(c, original);
     c.context = LocalContext::new(vec![EMPTY, BOOL]);
     c.normalize().unwrap();
-    assert_eq!(c.context.var_types, [BOOL]);
+    assert_eq!(c.context.types(), [BOOL]);
     assert_eq!(c.to_string(), "x0");
     let once = c.clone();
     c.normalize().unwrap();
@@ -361,7 +361,7 @@ fn compact_trace_remapping_keeps_direction_and_multiplicity() {
     c.normalize_var_ids_no_flip().unwrap();
     assert!(c.literals[0].left.is_true());
     assert_eq!(c.literals[1].right.atomic_variable(), Some(0));
-    assert_eq!(c.context.var_types, vec![BOOL]);
+    assert_eq!(c.context.types(), vec![BOOL]);
 }
 
 impl ThinClause {
@@ -523,7 +523,7 @@ fn factoring_projects_the_unifier_output_instead_of_the_input_prefix() {
     let outputs = c.equality_factorings(&k).unwrap();
     assert!(!outputs.is_empty());
     for result in outputs {
-        assert_eq!(result.get_local_context().var_types, [BOOL]);
+        assert_eq!(result.get_local_context().types(), [BOOL]);
         result.materialize(&k).unwrap();
     }
 }

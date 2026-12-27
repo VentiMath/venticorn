@@ -288,7 +288,7 @@ fn reverse_compact_literal_preserves_shared_function_slot() {
     let (a, b, slots) = l.normalized_reversed_in(&local).unwrap();
     assert_eq!(a, ThinTerm::parse("x0(c0)"));
     assert_eq!(b, ThinTerm::parse("x0(x1)"));
-    assert_eq!(slots.var_types, vec![crate::term::EMPTY, crate::term::BOOL]);
+    assert_eq!(slots.types(), vec![crate::term::EMPTY, crate::term::BOOL]);
 }
 
 impl ThinLiteral {
