@@ -1,28 +1,431 @@
 // Modified for Venticorn.
-//! The two candidate filters share the same insertion and lookup interface.
-#[cfg(all(
-    feature = "application-fingerprint",
-    not(feature = "compare-fingerprints")
-))]
-pub use super::application_fingerprint::{FingerprintSpecializer, FingerprintUnifier};
-#[cfg(not(any(feature = "compare-fingerprints", feature = "application-fingerprint")))]
-pub use super::argument_fingerprint::{FingerprintSpecializer, FingerprintUnifier};
-#[cfg(feature = "compare-fingerprints")]
-pub use super::hybrid_fingerprint::{FingerprintSpecializer, FingerprintUnifier};
+use fxhash::FxHashMap as HashMap;
+use std::collections::BTreeMap;
+
+use crate::atom::Atom;
+use crate::literal::Literal;
+use crate::term::{Term, TypeId};
+
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    Function,
+    Argument,
+}
+use Step::{Argument as A, Function as F};
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum FingerprintComponent {
+    Below,
+    Nothing,
+    Something(TypeId, Atom),
+    // Prefixes have no separate stored result annotation. Only their
+    // heads can be compared here. Unification checks the full signature.
+    Prefix(Atom),
+}
+impl FingerprintComponent {
+    fn new(term: &Term, path: &[Step]) -> Self {
+        let mut view = term.application();
+        for step in path {
+            let Some((function, argument)) = view.split() else {
+                return if view.head().is_variable() {
+                    Self::Below
+                } else {
+                    Self::Nothing
+                };
+            };
+            view = match step {
+                F => function,
+                A => argument.application(),
+            };
+        }
+        let head = if view.head().is_variable() {
+            Atom::Variable(0)
+        } else {
+            view.head()
+        };
+        match view.whole() {
+            Some(t) => Self::Something(t.get_term_type(), head),
+            None => Self::Prefix(head),
+        }
+    }
+    // Whether a unification could combine paths with these fingerprint components
+    fn could_unify(&self, other: &FingerprintComponent) -> bool {
+        match (self, other) {
+            (FingerprintComponent::Below, _) => true,
+            (Self::Prefix(a), Self::Prefix(b)) => a == b || a.is_variable() || b.is_variable(),
+            (_, FingerprintComponent::Below) => true,
+            (FingerprintComponent::Nothing, FingerprintComponent::Nothing) => true,
+            (FingerprintComponent::Something(t1, a1), FingerprintComponent::Something(t2, a2)) => {
+                if t1 != t2 {
+                    return false;
+                }
+                if a1.is_variable() || a2.is_variable() {
+                    return true;
+                }
+                a1 == a2
+            }
+            _ => false,
+        }
+    }
+
+    // Whether a specialization could turn the 'self' component into the 'other' component
+    fn could_specialize(&self, other: &FingerprintComponent) -> bool {
+        match (self, other) {
+            (FingerprintComponent::Below, _) => true,
+            (Self::Prefix(a), Self::Prefix(b)) => a == b || a.is_variable(),
+            (_, FingerprintComponent::Below) => false,
+            (FingerprintComponent::Nothing, FingerprintComponent::Nothing) => true,
+            (FingerprintComponent::Something(t1, a1), FingerprintComponent::Something(t2, a2)) => {
+                if t1 != t2 {
+                    return false;
+                }
+                if a1.is_variable() {
+                    return true;
+                }
+                a1 == a2
+            }
+            _ => false,
+        }
+    }
+}
+
+const PATHS: &[&[Step]] = &[&[], &[F], &[A], &[F, F], &[F, A], &[A, F], &[A, A]];
+// The fingerprints of a term, at a selection of paths.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct TermFingerprint {
+    components: [FingerprintComponent; PATHS.len()],
+}
+
+impl TermFingerprint {
+    /// All keys with a fixed root are contiguous. The first suffix
+    /// component is Below at the lower bound, even for a leaf.
+    fn first(ty: TypeId, head: Atom) -> Self {
+        let mut components = [FingerprintComponent::Below; PATHS.len()];
+        components[0] = FingerprintComponent::Something(ty, head);
+        Self { components }
+    }
+
+    fn new(term: &Term) -> TermFingerprint {
+        let mut components = [FingerprintComponent::Nothing; PATHS.len()];
+        for (i, path) in PATHS.iter().enumerate() {
+            components[i] = FingerprintComponent::new(term, path);
+        }
+        TermFingerprint { components }
+    }
+
+    fn could_unify(&self, other: &TermFingerprint) -> bool {
+        for i in 0..PATHS.len() {
+            if !self.components[i].could_unify(&other.components[i]) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn could_specialize(&self, other: &TermFingerprint) -> bool {
+        for i in 0..PATHS.len() {
+            if !self.components[i].could_specialize(&other.components[i]) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+// A data structure designed to quickly find which terms unify with a query term.
+#[derive(Clone, Debug)]
+pub struct FingerprintUnifier<T> {
+    tree: BTreeMap<TermFingerprint, Vec<T>>,
+}
+
+impl<T> FingerprintUnifier<T> {
+    pub fn new() -> FingerprintUnifier<T> {
+        FingerprintUnifier {
+            tree: BTreeMap::new(),
+        }
+    }
+
+    pub fn insert(&mut self, term: &Term, value: T) {
+        let fingerprint = TermFingerprint::new(term);
+        self.tree.entry(fingerprint).or_default().push(value);
+    }
+
+    // Find all T with a fingerprint that this term could unify with.
+    pub fn find_unifying(&self, term: &Term) -> Vec<&T> {
+        let fingerprint = TermFingerprint::new(term);
+        let mut result = vec![];
+
+        // A variable can unify with any head. A fixed head can only
+        // unify with itself or a variable of the same result type.
+        let mut scan = |head| {
+            let start = TermFingerprint::first(term.get_term_type(), head);
+            for (f, values) in self.tree.range(start..) {
+                if f.components[0] != FingerprintComponent::Something(term.get_term_type(), head) {
+                    break;
+                }
+                if fingerprint.could_unify(f) {
+                    result.extend(values.iter());
+                }
+            }
+        };
+        let variable = Atom::Variable(0);
+        if term.head().is_variable() {
+            for (f, values) in self
+                .tree
+                .range(TermFingerprint::first(term.get_term_type(), Atom::True)..)
+            {
+                if !matches!(f.components[0],FingerprintComponent::Something(ty,_) if ty==term.get_term_type())
+                {
+                    break;
+                }
+                if fingerprint.could_unify(f) {
+                    result.extend(values.iter());
+                }
+            }
+        } else {
+            // Preserve full traversal order, even for synthetic heads.
+            scan(variable.min(term.head()));
+            scan(variable.max(term.head()));
+        }
+        result
+    }
+}
+
+// The fingerprints of a literal, at a selection of paths.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct LiteralFingerprint {
+    left: TermFingerprint,
+    right: TermFingerprint,
+}
+
+impl LiteralFingerprint {
+    fn new(left: &Term, right: &Term) -> LiteralFingerprint {
+        LiteralFingerprint {
+            left: TermFingerprint::new(left),
+            right: TermFingerprint::new(right),
+        }
+    }
+
+    fn could_specialize(&self, other: &LiteralFingerprint) -> bool {
+        self.left.could_specialize(&other.left) && self.right.could_specialize(&other.right)
+    }
+}
+
+// A data structure designed to quickly find which literals are a specialization of a query literal.
+// Identifies literals by a usize id.
+#[derive(Clone)]
+pub struct FingerprintSpecializer<T> {
+    trees: HashMap<TypeId, BTreeMap<LiteralFingerprint, Vec<T>>>,
+}
+
+impl<T> FingerprintSpecializer<T> {
+    pub fn new() -> FingerprintSpecializer<T> {
+        FingerprintSpecializer {
+            trees: HashMap::default(),
+        }
+    }
+
+    pub fn insert(&mut self, literal: &Literal, value: T) {
+        let fingerprint = LiteralFingerprint::new(&literal.left, &literal.right);
+        let tree = self.trees.entry(literal.left.get_term_type()).or_default();
+        tree.entry(fingerprint).or_default().push(value);
+    }
+
+    // Find all ids with a fingerprint that this literal could instantiate into.
+    // Only does a single left->right direction of lookup.
+    pub fn find_specializing(&self, left: &Term, right: &Term) -> Vec<&T> {
+        let fingerprint = LiteralFingerprint::new(left, right);
+        let mut result = vec![];
+
+        let tree = match self.trees.get(&left.get_term_type()) {
+            Some(tree) => tree,
+            None => return result,
+        };
+
+        let variable = left.head().is_variable();
+        let first = LiteralFingerprint {
+            left: TermFingerprint::first(
+                left.get_term_type(),
+                if variable { Atom::True } else { left.head() },
+            ),
+            right: TermFingerprint::first(crate::term::EMPTY, Atom::True),
+        };
+        for (f, values) in tree.range(first..) {
+            if !variable && f.left.components[0] != fingerprint.left.components[0] {
+                break;
+            }
+            if fingerprint.could_specialize(f) {
+                for v in values {
+                    result.push(v);
+                }
+            }
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indexed_candidates_match_a_full_scan_in_order() {
+        let mut terms = vec![
+            Term::parse("c2(x0, x1)"),
+            Term::parse("c2(c1, x0)"),
+            Term::parse("c2(x0, x1)"),
+        ];
+        for ty in [TypeId::new(0), TypeId::new(1), TypeId::MAX] {
+            for head in [
+                Atom::True,
+                Atom::Symbol(crate::atom::Symbol::GlobalConstant(0)),
+                Atom::Symbol(crate::atom::Symbol::ScopedConstant(2)),
+                Atom::Symbol(crate::atom::Symbol::Monomorph(0)),
+                Atom::Variable(4),
+                Atom::Symbol(crate::atom::Symbol::Synthetic(u16::MAX)),
+            ] {
+                terms.push(Term::atom(ty, head));
+            }
+        }
+        let mut all = FingerprintUnifier::new();
+        let mut literals = FingerprintSpecializer::new();
+        let mut inputs = vec![];
+        for (i, t) in terms.iter().enumerate() {
+            all.insert(t, i);
+            let lit = Literal::new(i % 2 == 0, t.clone(), Term::new_true());
+            literals.insert(&lit, i);
+            inputs.push(lit);
+        }
+        for t in &terms {
+            let key = TermFingerprint::new(t);
+            let expected: Vec<_> = all
+                .tree
+                .iter()
+                .filter(|(k, _)| key.could_unify(k))
+                .flat_map(|(_, v)| v)
+                .collect();
+            assert_eq!(all.find_unifying(t), expected);
+        }
+        for lit in inputs {
+            let key = LiteralFingerprint::new(&lit.left, &lit.right);
+            let expected: Vec<_> = literals.trees[&lit.left.get_term_type()]
+                .iter()
+                .filter(|(k, _)| key.could_specialize(k))
+                .flat_map(|(_, v)| v)
+                .collect();
+            assert_eq!(literals.find_specializing(&lit.left, &lit.right), expected);
+        }
+    }
+
+    #[test]
+    fn test_fingerprint() {
+        let term = Term::parse("c0(x0, x1)");
+        TermFingerprint::new(&term);
+    }
+
+    #[test]
+    fn test_fingerprint_matching() {
+        let term1 = Term::parse("c2(x0, x1, c0)");
+        let term2 = Term::parse("c2(c1, c3(x0), c0)");
+        assert!(TermFingerprint::new(&term1).could_unify(&TermFingerprint::new(&term2)));
+    }
+
+    #[test]
+    fn test_fingerprint_tree() {
+        let mut tree = FingerprintUnifier::new();
+        let term1 = Term::parse("c2(x0, x1, c0)");
+        let term2 = Term::parse("c2(c1, c3(x0), c0)");
+        tree.insert(&term1, 1);
+        assert!(tree.find_unifying(&term1).len() > 0);
+        assert!(tree.find_unifying(&term2).len() > 0);
+    }
+}
+
+impl<T> FingerprintUnifier<T> {
+    pub fn insert_in(
+        &mut self,
+        t: &Term,
+        value: T,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        t.get_term_type_with_context(local, kernel)?;
+        self.insert(t, value);
+        Ok(())
+    }
+    pub fn find_unifying_in(
+        &self,
+        t: &Term,
+        local: &crate::kernel::local_context::LocalContext,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<Vec<&T>, &'static str> {
+        t.get_term_type_with_context(local, kernel)?;
+        Ok(self.find_unifying(t))
+    }
+}
+
 #[test]
-fn partial_applications_distinguish_the_filters() {
-    use super::{application_fingerprint as binary, argument_fingerprint as flat};
-    use crate::{
-        term::Term,
-        unifier::{Scope, Unifier},
-    };
-    let pattern = Term::parse("x0(c2)");
-    let term = Term::parse("c1(c3,c2)");
-    let mut flat = flat::FingerprintUnifier::new();
-    let mut binary = binary::FingerprintUnifier::new();
-    flat.insert(&term, 1);
-    binary.insert(&term, 1);
-    assert!(Unifier::new().unify(Scope::LEFT, &pattern, Scope::RIGHT, &term));
-    assert!(flat.find_unifying(&pattern).is_empty());
-    assert_eq!(binary.find_unifying(&pattern), vec![&1]);
+fn an_applied_variable_can_capture_a_function_prefix() {
+    let shorter = Term::parse("x0(c2)");
+    let longer = Term::parse("c1(c3,c2)");
+    let other = Term::parse("c1(c3,c4)");
+    let mut index = FingerprintUnifier::new();
+    index.insert(&longer, 1);
+    index.insert(&other, 2);
+    assert_eq!(index.find_unifying(&shorter), vec![&1]);
+    let mut rev = FingerprintUnifier::new();
+    rev.insert(&shorter, 3);
+    assert_eq!(rev.find_unifying(&longer), vec![&3]);
+    assert!(rev.find_unifying(&other).is_empty());
+}
+
+#[cfg(test)]
+use super::unifier::{Scope, Unifier};
+#[test]
+fn all_real_unifiers_survive_binary_filtering() {
+    let mut index = FingerprintUnifier::new();
+    let terms = [
+        "c1",
+        "x0",
+        "c1(x0)",
+        "x0(c1)",
+        "x1(c1,c2)",
+        "c2(c3,c1)",
+        "c4(c1,c2,c3)",
+        "c1(c2(c3))",
+        "x0(x1,x1)",
+        "c2(x1,x1)",
+        "c2(x0(c1))",
+    ]
+    .map(Term::parse);
+    for (i, t) in terms.iter().enumerate() {
+        index.insert(t, i)
+    }
+    for x in &terms {
+        let found = index.find_unifying(x);
+        for (i, y) in terms.iter().enumerate() {
+            if Unifier::new().unify(Scope::LEFT, x, Scope::RIGHT, y) {
+                assert!(found.contains(&&i), "{x:?} vs {y:?}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+fn specializes(left: &Term, right: &Term, lit: &Literal) -> bool {
+    let mut map = crate::variable_map::VariableMap::new();
+    map.match_terms(left, &lit.left) && map.match_terms(right, &lit.right)
+}
+#[test]
+fn both_sides_of_a_specialization_share_one_binding() {
+    let l = Term::parse("c1(x0)");
+    let r = Term::parse("x0");
+    for (right, expected) in [("c2", true), ("c3", false)] {
+        let lit = Literal {
+            positive: true,
+            left: Term::parse("c1(c2)"),
+            right: Term::parse(right),
+        };
+        assert_eq!(specializes(&l, &r, &lit), expected);
+    }
 }
