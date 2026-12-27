@@ -156,7 +156,6 @@ impl Term {
         self.head
     }
 
-    #[cfg(not(feature = "legacy-pattern-tree"))]
     pub(crate) fn into_arguments(self) -> Vec<Term> {
         self.args
     }

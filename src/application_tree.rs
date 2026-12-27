@@ -294,7 +294,7 @@ fn empty_and_signed_clauses_have_their_own_paths() {
 }
 
 #[test]
-fn shared_slots_and_opposite_orientations_agree_with_ordered_lookup() {
+fn ordered_lookup_respects_shared_slots_and_orientation() {
     use crate::{clause::Clause, literal::Literal};
     let make = |x: &str, y: &str| Clause {
         literals: vec![
@@ -310,16 +310,13 @@ fn shared_slots_and_opposite_orientations_agree_with_ordered_lookup() {
             },
         ],
     };
-    let mut old = crate::pattern_tree::PatternTree::new();
     let mut new = ApplicationTree::new();
     for (x, y, id) in [("x4", "x4", 1), ("c1", "x0", 2)] {
-        old.insert_clause(make(x, y), id);
         new.insert_clause(make(x, y), id);
     }
     for x in ["c1", "c2", "c5(c3)"] {
         for y in ["c1", "c2", "c5(c3)"] {
             let mut q = make(x, y);
-            assert_eq!(new.find_clause(&q), old.find_clause(&q));
             assert_eq!(new.find_clause(&q).is_some(), x == y || x == "c1");
             q.literals[0].flip();
             assert_eq!(new.find_clause(&q), None);

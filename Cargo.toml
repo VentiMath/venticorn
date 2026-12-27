@@ -12,7 +12,6 @@ description = "An automated theorem prover and mathematical programming language
 default = ["onnx"]
 # Accepted for existing build commands. All builds now store compact definitions.
 thin = []
-legacy-pattern-tree = []
 onnx = ["dep:ort", "dep:rand", "dep:tokenizers"]
 
 [dependencies]
@@ -31,7 +30,6 @@ ordered-float = "4.2.2"
 ort = { version = "=2.0.0-rc.9", optional = true }
 pretty = "0.12.3"
 rand = { version = "0.8", optional = true }
-qp-trie = "0.8.2"
 serde = { version = "1.0.188", features = ["derive"] }
 serde_json = "1.0.107"
 sha2 = "=0.10.8"
