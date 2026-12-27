@@ -137,12 +137,16 @@ fn complements_are_order_independent_and_variables_have_local_types() {
 /// Compact clauses may enter the typed kernel only with a complete,
 /// matching signature for both sides of every literal. This conversion
 /// preserves positions and orientation. It establishes no proof premises.
-#[cfg(feature = "thin")]
 impl ThinClause {
     pub fn materialize(
         &self,
         table: &super::symbol_table::SymbolTable,
     ) -> Result<crate::clause::Clause, &'static str> {
+        for ty in &self.context.var_types {
+            table
+                .try_get_type(*ty)
+                .ok_or("invalid variable declaration")?;
+        }
         let mut literals = Vec::with_capacity(self.literals.len());
         for literal in &self.literals {
             let left = literal.left.materialize(&self.context, table)?;
@@ -314,7 +318,6 @@ fn compact_storage_keeps_raw_trace_positions() {
     let encoded = ThinClause::from_typed(&c, context, &kernel).unwrap();
     assert_eq!(encoded.len(), 2);
     assert_eq!(encoded.literals[0].right.atomic_variable(), Some(1));
-    #[cfg(feature = "thin")]
     assert_eq!(encoded.materialize(&kernel).unwrap(), c);
 }
 
@@ -398,4 +401,60 @@ fn compact_trace_remapping_keeps_direction_and_multiplicity() {
     assert!(c.literals[0].left.is_true());
     assert_eq!(c.literals[1].right.atomic_variable(), Some(0));
     assert_eq!(c.context.var_types, vec![BOOL]);
+}
+
+impl ThinClause {
+    pub(super) fn encode_result(
+        c: crate::clause::Clause,
+        k: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        Self::from_typed(&c, c.get_local_context()?, k)
+    }
+    pub fn injectivities(
+        &self,
+        k: &super::kernel_context::KernelContext,
+    ) -> Result<Vec<Self>, &'static str> {
+        self.materialize(k)?
+            .injectivities()
+            .into_iter()
+            .map(|c| Self::encode_result(c, k))
+            .collect()
+    }
+    pub fn extensionality(
+        &self,
+        k: &super::kernel_context::KernelContext,
+    ) -> Result<Option<Self>, &'static str> {
+        self.materialize(k)?
+            .extensionality()
+            .map(|l| Self::encode_result(crate::clause::Clause::new(vec![l]), k))
+            .transpose()
+    }
+    pub fn boolean_reductions(
+        &self,
+        k: &super::kernel_context::KernelContext,
+    ) -> Result<Vec<Self>, &'static str> {
+        let mut out = Vec::new();
+        self.materialize(k)?.visit_boolean_reductions(|_, _, ls| {
+            out.push(Self::encode_result(crate::clause::Clause::new(ls), k))
+        });
+        out.into_iter().collect()
+    }
+}
+#[test]
+fn compact_reductions_use_the_parent_signature() {
+    use super::thin_term::ThinTerm;
+    use crate::term::BOOL;
+    let k = super::kernel_context::KernelContext::new();
+    let c = ThinClause::new(
+        vec![ThinLiteral::equals(
+            ThinTerm::new_variable(0),
+            ThinTerm::new_variable(1),
+        )],
+        LocalContext::new(vec![BOOL; 2]),
+    );
+    let out = c.boolean_reductions(&k).unwrap();
+    assert_eq!(out.len(), 2);
+    for row in out {
+        row.validate_in(&k).unwrap();
+    }
 }
