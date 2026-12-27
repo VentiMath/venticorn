@@ -212,11 +212,11 @@ impl TypeStore {
             _ => false,
         }
     }
-    pub fn is_instance_of(&self, ty: ClosedType, class: TypeclassId) -> bool {
+    pub fn is_instance_of(&self, ty: GroundTypeId, class: TypeclassId) -> bool {
         let Some(class) = self.get_typeclass(class) else {
             return false;
         };
-        match self.try_get_type(ty) {
+        match self.try_get_type(ty.to_closed_type()) {
             Some(AcornType::Data(data, args)) if args.is_empty() => {
                 self.scope.has_class_membership(data, class)
             }
@@ -240,7 +240,7 @@ fn interning_a_class_does_not_authorize_an_instance() {
     assert_ne!(a, b);
     assert_eq!(a, store.add_typeclass(&class(3)));
     assert_eq!(store.get_typeclass(b), Some(&class(4)));
-    assert!(!store.is_instance_of(BOOL, b));
+    assert!(!store.is_instance_of(super::closed_type::GROUND_BOOL, b));
     assert!(!store.typeclass_extends(a, b));
 }
 
@@ -471,6 +471,9 @@ fn arbitrary_identity_includes_its_class_bound() {
     assert!(store.arbitrary_to_ground_id(&bound).is_none());
     let b = store.add_type(&AcornType::Arbitrary(bound.clone()));
     assert_ne!(a, b);
+    let class = store.add_typeclass(bound.typeclass.as_ref().unwrap());
+    assert!(store.is_instance_of(store.arbitrary_to_ground_id(&bound).unwrap(), class));
+    assert!(!store.is_instance_of(store.arbitrary_to_ground_id(&free).unwrap(), class));
     for (ty, p) in [(a, free), (b, bound)] {
         assert_eq!(
             store.arbitrary_to_ground_id(&p),
