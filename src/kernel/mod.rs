@@ -50,3 +50,5 @@ pub mod aliases;
 mod inference;
 
 pub mod display;
+
+pub mod closed_type;
