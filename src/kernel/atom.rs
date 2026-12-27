@@ -34,7 +34,7 @@ impl From<Atom> for OrderedAtom {
         match atom {
             Atom::True => Self::True,
             Atom::Symbol(Symbol::GlobalConstant(i)) => Self::GlobalConstant(i),
-            Atom::Symbol(Symbol::LocalConstant(i)) => Self::LocalConstant(i),
+            Atom::Symbol(Symbol::ScopedConstant(i)) => Self::LocalConstant(i),
             Atom::Symbol(Symbol::Monomorph(i)) => Self::Monomorph(i),
             Atom::Variable(i) => Self::Variable(i),
             Atom::Symbol(Symbol::Synthetic(i)) => Self::Synthetic(i),
@@ -46,7 +46,7 @@ impl From<OrderedAtom> for Atom {
         match atom {
             OrderedAtom::True => Atom::True,
             OrderedAtom::GlobalConstant(i) => Atom::Symbol(Symbol::GlobalConstant(i)),
-            OrderedAtom::LocalConstant(i) => Atom::Symbol(Symbol::LocalConstant(i)),
+            OrderedAtom::LocalConstant(i) => Atom::Symbol(Symbol::ScopedConstant(i)),
             OrderedAtom::Monomorph(i) => Atom::Symbol(Symbol::Monomorph(i)),
             OrderedAtom::Variable(i) => Atom::Variable(i),
             OrderedAtom::Synthetic(i) => Atom::Symbol(Symbol::Synthetic(i)),
@@ -92,7 +92,7 @@ impl Atom {
         let id = digits.parse().ok()?;
         match kind {
             'g' => Some(Atom::Symbol(Symbol::GlobalConstant(id))),
-            'c' => Some(Atom::Symbol(Symbol::LocalConstant(id))),
+            'c' => Some(Atom::Symbol(Symbol::ScopedConstant(id))),
             'x' => Some(Atom::Variable(id)),
             's' => Some(Atom::Symbol(Symbol::Synthetic(id))),
             'm' => Some(Atom::Symbol(Symbol::Monomorph(id))),
@@ -100,8 +100,8 @@ impl Atom {
         }
     }
 
-    pub fn is_local_constant(&self) -> bool {
-        matches!(self, Atom::Symbol(Symbol::LocalConstant(_)))
+    pub fn is_scoped_constant(&self) -> bool {
+        matches!(self, Atom::Symbol(Symbol::ScopedConstant(_)))
     }
 
     pub fn is_variable(&self) -> bool {
@@ -215,7 +215,7 @@ fn parse_displayed_atoms_without_panicking_on_bad_indices() {
     for atom in [
         Atom::True,
         Atom::Symbol(Symbol::GlobalConstant(1)),
-        Atom::Symbol(Symbol::LocalConstant(2)),
+        Atom::Symbol(Symbol::ScopedConstant(2)),
         Atom::Variable(3),
         Atom::Symbol(Symbol::Monomorph(4)),
         Atom::Symbol(Symbol::Synthetic(AtomId::MAX)),

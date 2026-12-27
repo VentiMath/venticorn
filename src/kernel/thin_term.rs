@@ -123,8 +123,8 @@ impl ThinTerm {
     pub fn has_any_variable(&self) -> bool {
         self.iter_atoms().any(Atom::is_variable)
     }
-    pub fn has_local_constant(&self) -> bool {
-        self.iter_atoms().any(Atom::is_local_constant)
+    pub fn has_scoped_constant(&self) -> bool {
+        self.iter_atoms().any(Atom::is_scoped_constant)
     }
     pub fn has_synthetic(&self) -> bool {
         self.iter_atoms()

@@ -297,7 +297,7 @@ impl Edge {
             Edge::Atom(a) => match a {
                 Atom::True => TRUE,
                 Atom::Symbol(crate::atom::Symbol::GlobalConstant(_)) => GLOBAL_CONSTANT,
-                Atom::Symbol(crate::atom::Symbol::LocalConstant(_)) => LOCAL_CONSTANT,
+                Atom::Symbol(crate::atom::Symbol::ScopedConstant(_)) => LOCAL_CONSTANT,
                 Atom::Symbol(crate::atom::Symbol::Monomorph(_)) => MONOMORPH,
                 Atom::Variable(_) => VARIABLE,
                 Atom::Symbol(crate::atom::Symbol::Synthetic(_)) => SYNTHETIC,
@@ -317,7 +317,7 @@ impl Edge {
             Edge::Atom(a) => match a {
                 Atom::True => 0,
                 Atom::Symbol(crate::atom::Symbol::GlobalConstant(c)) => *c,
-                Atom::Symbol(crate::atom::Symbol::LocalConstant(c)) => *c,
+                Atom::Symbol(crate::atom::Symbol::ScopedConstant(c)) => *c,
                 Atom::Symbol(crate::atom::Symbol::Monomorph(m)) => *m,
                 Atom::Variable(i) => *i,
                 Atom::Symbol(crate::atom::Symbol::Synthetic(s)) => *s,
@@ -334,7 +334,7 @@ impl Edge {
         match byte1 {
             TRUE => Edge::Atom(Atom::True),
             GLOBAL_CONSTANT => Edge::Atom(Atom::Symbol(crate::atom::Symbol::GlobalConstant(id))),
-            LOCAL_CONSTANT => Edge::Atom(Atom::Symbol(crate::atom::Symbol::LocalConstant(id))),
+            LOCAL_CONSTANT => Edge::Atom(Atom::Symbol(crate::atom::Symbol::ScopedConstant(id))),
             MONOMORPH => Edge::Atom(Atom::Symbol(crate::atom::Symbol::Monomorph(id))),
             VARIABLE => Edge::Atom(Atom::Variable(id)),
             SYNTHETIC => Edge::Atom(Atom::Symbol(crate::atom::Symbol::Synthetic(id))),

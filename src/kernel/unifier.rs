@@ -727,7 +727,7 @@ mod tests {
     fn multi_argument_prefixes_respect_every_repeated_variable() {
         let a = Term::atom(
             crate::term::TypeId::new(2),
-            Atom::Symbol(crate::atom::Symbol::LocalConstant(0)),
+            Atom::Symbol(crate::atom::Symbol::ScopedConstant(0)),
         );
         let x = Term::atom(crate::term::TypeId::new(2), Atom::Variable(1));
         let pattern = Term::new(
@@ -765,7 +765,7 @@ mod tests {
                 &[2],
                 Term::atom(
                     crate::term::TypeId::new(2),
-                    Atom::Symbol(crate::atom::Symbol::LocalConstant(1)),
+                    Atom::Symbol(crate::atom::Symbol::ScopedConstant(1)),
                 ),
             );
         }
@@ -773,14 +773,14 @@ mod tests {
             &[2],
             Term::atom(
                 crate::term::TypeId::new(2),
-                Atom::Symbol(crate::atom::Symbol::LocalConstant(0)),
+                Atom::Symbol(crate::atom::Symbol::ScopedConstant(0)),
             ),
         );
         full = full.replace_at_path(
             &[1],
             Term::atom(
                 crate::term::TypeId::new(3),
-                Atom::Symbol(crate::atom::Symbol::LocalConstant(0)),
+                Atom::Symbol(crate::atom::Symbol::ScopedConstant(0)),
             ),
         );
         assert!(!Unifier::new().unify(Scope::LEFT, &pattern, Scope::RIGHT, &full));
@@ -792,7 +792,7 @@ mod tests {
         let f = Term::atom(crate::term::TypeId::new(11), Atom::Variable(0));
         let a = Term::atom(
             crate::term::TypeId::new(2),
-            Atom::Symbol(crate::atom::Symbol::LocalConstant(0)),
+            Atom::Symbol(crate::atom::Symbol::ScopedConstant(0)),
         );
         let prefix = Term::new(
             crate::term::TypeId::new(11),
@@ -838,7 +838,7 @@ mod tests {
             &[1, 0, 0],
             Term::atom(
                 bad.get_term_type(),
-                Atom::Symbol(crate::atom::Symbol::LocalConstant(1)),
+                Atom::Symbol(crate::atom::Symbol::ScopedConstant(1)),
             ),
         );
         assert!(!Unifier::new().unify(Scope::LEFT, &left, Scope::RIGHT, &wrong));

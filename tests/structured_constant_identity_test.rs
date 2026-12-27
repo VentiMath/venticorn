@@ -133,7 +133,7 @@ fn renderer_refuses_wrong_canonical_owner_and_disguised_instance_variants() {
         if id == owner {
             let mut unknown = std::collections::HashMap::new();
             assert!(bindings
-                .find_unknown_local_constants(&AcornValue::Constant(wrong.clone()), &mut unknown)
+                .find_unknown_scoped_constants(&AcornValue::Constant(wrong.clone()), &mut unknown)
                 .is_err());
             assert!(unknown.is_empty());
         }

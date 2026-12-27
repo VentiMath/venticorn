@@ -35,7 +35,7 @@ fn canonical_constant_interning_keeps_owners_and_atom_locality() {
     let mut local = ConstantMap::new();
     assert_eq!(
         local.add_constant_named(right, true),
-        Atom::Symbol(venticorn::atom::Symbol::LocalConstant(0))
+        Atom::Symbol(venticorn::atom::Symbol::ScopedConstant(0))
     );
 }
 
@@ -94,7 +94,7 @@ fn checked_alias_proposals_leave_existing_atoms_unchanged_on_failure() {
     let other = map.add_constant_named(third.clone(), true);
     assert_eq!(
         other,
-        Atom::Symbol(venticorn::atom::Symbol::LocalConstant(0))
+        Atom::Symbol(venticorn::atom::Symbol::ScopedConstant(0))
     );
     assert!(!map.maybe_add_alias(&old, &third));
     assert_eq!(map.add_constant_named(old, false), atom);
@@ -120,7 +120,7 @@ fn borrowed_atom_names_keep_the_original_canonical_target_after_aliasing() {
     let local = instance(13);
     assert_eq!(
         map.add_constant_named(local.clone(), true),
-        Atom::Symbol(venticorn::atom::Symbol::LocalConstant(0))
+        Atom::Symbol(venticorn::atom::Symbol::ScopedConstant(0))
     );
     assert_eq!(map.get_local_name(0), &local);
     assert_eq!(

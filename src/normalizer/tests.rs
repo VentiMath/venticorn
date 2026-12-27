@@ -1168,7 +1168,7 @@ fn registration_stops_at_the_first_unknown_witness() {
         .unwrap();
     assert!(matches!(
         known.head(),
-        Atom::Symbol(crate::atom::Symbol::LocalConstant(_))
+        Atom::Symbol(crate::atom::Symbol::ScopedConstant(_))
     ));
     assert!(n
         .term_from_value(&flag("b"), NewConstantType::Disallowed)

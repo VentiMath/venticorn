@@ -104,7 +104,7 @@ impl SymbolTable {
     pub fn symbol_type(&self, symbol: Symbol) -> Option<TypeId> {
         match symbol {
             Symbol::GlobalConstant(i) => self.global_types.get(usize::from(i)).copied().flatten(),
-            Symbol::LocalConstant(i) => self.local_types.get(usize::from(i)).copied().flatten(),
+            Symbol::ScopedConstant(i) => self.local_types.get(usize::from(i)).copied().flatten(),
             Symbol::Monomorph(i) => self
                 .types
                 .type_id(&self.id_to_monomorph.get(usize::from(i))?.instance_type),
@@ -249,7 +249,7 @@ impl SymbolTable {
         let type_id = self.add_type(&constant.instance_type);
         let (table, i) = match atom {
             Symbol::GlobalConstant(i) => (&mut self.global_types, usize::from(i)),
-            Symbol::LocalConstant(i) => (&mut self.local_types, usize::from(i)),
+            Symbol::ScopedConstant(i) => (&mut self.local_types, usize::from(i)),
             _ => return Err("expected an ordinary symbol".into()),
         };
         if table.len() <= i {
@@ -453,7 +453,7 @@ mod tests {
         );
         assert_eq!(
             map.add_constant(local.clone(), true),
-            Atom::Symbol(crate::atom::Symbol::LocalConstant(0))
+            Atom::Symbol(crate::atom::Symbol::ScopedConstant(0))
         );
         assert_eq!(map.name_for_global_id(0), &global);
         assert_eq!(map.name_for_local_id(0), &local);
@@ -523,7 +523,7 @@ mod alias_tests {
         table.term_from_constant(&local, true).unwrap();
         assert_eq!(table.symbol_type(Symbol::GlobalConstant(0)), None);
         assert_eq!(table.symbol_type(Symbol::GlobalConstant(1)), Some(BOOL));
-        assert_eq!(table.symbol_type(Symbol::LocalConstant(0)), Some(EMPTY));
+        assert_eq!(table.symbol_type(Symbol::ScopedConstant(0)), Some(EMPTY));
         assert_eq!(table.symbol_type(Symbol::Monomorph(0)), None);
         assert!(table.declare_synthetic(TypeId::MAX).is_err());
         assert_eq!(table.declare_synthetic(BOOL).unwrap(), Symbol::Synthetic(0));

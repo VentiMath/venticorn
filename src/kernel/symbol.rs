@@ -7,7 +7,8 @@ use std::fmt;
 )]
 pub enum Symbol {
     GlobalConstant(AtomId),
-    LocalConstant(AtomId),
+    #[serde(rename = "LocalConstant")]
+    ScopedConstant(AtomId),
     Monomorph(AtomId),
     Synthetic(AtomId),
 }
@@ -16,7 +17,7 @@ impl fmt::Display for Symbol {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::GlobalConstant(i) => write!(f, "g{}", i),
-            Self::LocalConstant(i) => write!(f, "c{}", i),
+            Self::ScopedConstant(i) => write!(f, "c{}", i),
             Self::Monomorph(i) => write!(f, "m{}", i),
             Self::Synthetic(i) => write!(f, "s{}", i),
         }
