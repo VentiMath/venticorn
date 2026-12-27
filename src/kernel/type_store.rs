@@ -1,7 +1,12 @@
 // Modified for Venticorn.
 use std::collections::HashMap;
 
-use crate::acorn_type::AcornType;
+use crate::acorn_type::{AcornType, Typeclass};
+use crate::proof_scope::ProofScope;
+
+/// An index into this store's canonical class names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct TypeclassId(usize);
 
 use crate::clause::Clause;
 use crate::literal::Literal;
@@ -22,6 +27,9 @@ pub struct TypeStore {
 
     // type_id_to_type[type_id] is the AcornType
     type_id_to_type: Vec<AcornType>,
+    classes: Vec<Typeclass>,
+    class_ids: HashMap<Typeclass, TypeclassId>,
+    scope: ProofScope,
 }
 
 impl Default for TypeStore {
@@ -35,6 +43,9 @@ impl TypeStore {
         let mut map = TypeStore {
             type_to_type_id: HashMap::new(),
             type_id_to_type: vec![],
+            classes: vec![],
+            class_ids: HashMap::new(),
+            scope: ProofScope::default(),
         };
         map.add_type(&AcornType::Empty);
         map.add_type(&AcornType::Bool);
@@ -128,4 +139,57 @@ mod tests {
         assert_eq!(map.get_type(EMPTY), &AcornType::Empty);
         assert_eq!(map.get_type(BOOL), &AcornType::Bool);
     }
+}
+
+impl TypeStore {
+    pub fn add_typeclass(&mut self, class: &Typeclass) -> TypeclassId {
+        *self.class_ids.entry(class.clone()).or_insert_with(|| {
+            let id = TypeclassId(self.classes.len());
+            self.classes.push(class.clone());
+            id
+        })
+    }
+    pub fn get_typeclass_id(&self, class: &Typeclass) -> Option<TypeclassId> {
+        self.class_ids.get(class).copied()
+    }
+    pub fn get_typeclass(&self, id: TypeclassId) -> Option<&Typeclass> {
+        self.classes.get(id.0)
+    }
+    /// Registering a name never grants a class relationship.
+    pub fn typeclass_extends(&self, child: TypeclassId, base: TypeclassId) -> bool {
+        match (self.get_typeclass(child), self.get_typeclass(base)) {
+            (Some(c), Some(b)) => self.scope.extends(c, b),
+            _ => false,
+        }
+    }
+    pub fn is_instance_of(&self, ty: TypeId, class: TypeclassId) -> bool {
+        let Some(class) = self.get_typeclass(class) else {
+            return false;
+        };
+        match self.try_get_type(ty) {
+            Some(AcornType::Data(data, args)) if args.is_empty() => {
+                self.scope.has_class_membership(data, class)
+            }
+            Some(AcornType::Arbitrary(p)) => p
+                .typeclass
+                .as_ref()
+                .is_some_and(|c| c == class || self.scope.extends(c, class)),
+            _ => false,
+        }
+    }
+}
+#[test]
+fn interning_a_class_does_not_authorize_an_instance() {
+    let mut store = TypeStore::new();
+    let class = |n| Typeclass {
+        module_id: crate::module::ModuleId(n),
+        name: "Ordered".into(),
+    };
+    let a = store.add_typeclass(&class(3));
+    let b = store.add_typeclass(&class(4));
+    assert_ne!(a, b);
+    assert_eq!(a, store.add_typeclass(&class(3)));
+    assert_eq!(store.get_typeclass(b), Some(&class(4)));
+    assert!(!store.is_instance_of(BOOL, b));
+    assert!(!store.typeclass_extends(a, b));
 }
