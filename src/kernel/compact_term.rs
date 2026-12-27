@@ -1029,3 +1029,60 @@ fn binary_paths_cross_nested_compact_arguments() {
     }
     assert!(t.as_ref().at_path(&[A, A, F]).is_none());
 }
+
+impl ThinTermRef<'_> {
+    /// Encode a whole spine once. Reserve the markers before emitting
+    /// children so adding another argument never copies the function.
+    pub fn expression(self) -> Result<super::expression::Expression<Atom>, &'static str> {
+        use super::expression::{Component, Expression};
+        fn emit(
+            term: ThinTermRef<'_>,
+            out: &mut Vec<Component<Atom>>,
+            depth: usize,
+        ) -> Result<(), &'static str> {
+            if depth > 256 {
+                return Err("application nesting limit");
+            }
+            let count = term.iter_args().count();
+            let start = out.len();
+            if start + count + 1 > usize::from(u16::MAX) {
+                return Err("expression too large");
+            }
+            out.resize(start + count, Component::Apply { span: 0 });
+            out.push(Component::Atom(*term.get_head_atom()));
+            for (index, arg) in (start..start + count).rev().zip(term.iter_args()) {
+                emit(arg, out, depth + 1)?;
+                let span = u16::try_from(out.len() - index).map_err(|_| "expression too large")?;
+                out[index] = Component::Apply { span };
+            }
+            Ok(())
+        }
+        let mut out = Vec::new();
+        emit(self, &mut out, 0)?;
+        Expression::from_components(out)
+    }
+}
+#[test]
+fn compact_and_binary_application_paths_agree() {
+    use crate::term::PathStep::{Argument as A, Function as F};
+    let term = ThinTerm::parse("c0(c1(c2),c3(c4,c5))");
+    let binary = term.as_ref().expression().unwrap();
+    for path in [
+        vec![],
+        vec![F],
+        vec![F, A],
+        vec![F, A, F],
+        vec![A, F, A],
+        vec![A, A, F],
+    ] {
+        let old = term
+            .as_ref()
+            .at_path(&path)
+            .map(|v| v.expression().unwrap());
+        let new = path.iter().try_fold(binary.view(), |v, p| {
+            let (f, x) = v.split_application()?;
+            Some(if *p == F { f } else { x })
+        });
+        assert_eq!(old.as_ref().map(|t| t.view()), new);
+    }
+}
