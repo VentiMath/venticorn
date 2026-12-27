@@ -87,3 +87,35 @@ impl<A: Copy> Expression<A> {
         Ok(Self(data))
     }
 }
+
+#[test]
+fn malformed_trees_cannot_create_views() {
+    use Component::{Apply, Atom};
+    for data in [
+        vec![],
+        vec![Atom(0), Atom(1)],
+        vec![Apply { span: 2 }, Atom(1)],
+        vec![Apply { span: 4 }, Atom(1), Atom(2)],
+        vec![
+            Apply { span: 5 },
+            Apply { span: 2 },
+            Atom(0),
+            Atom(1),
+            Atom(2),
+        ],
+    ] {
+        assert!(Expression::from_components(data).is_err());
+    }
+}
+impl<'a, A: Copy> View<'a, A> {
+    /// Return the application head and the arguments in source order.
+    pub fn spine(mut self) -> (Self, Vec<Self>) {
+        let mut args = vec![];
+        while let Some((f, x)) = self.split_application() {
+            args.push(x);
+            self = f;
+        }
+        args.reverse();
+        (self, args)
+    }
+}
