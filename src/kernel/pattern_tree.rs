@@ -12,7 +12,7 @@ enum Edge {
     Term(TypeId),
     Pair(TypeId, TypeId),
     Clause(usize),
-    Literal(bool, TypeId, TypeId),
+    Polarity(bool),
     Application(TypeId, TypeId, usize),
     Symbol(Atom, TypeId),
     Slot(AtomId, TypeId),
@@ -256,11 +256,8 @@ fn a_failed_variable_branch_restores_the_nested_query() {
 
 impl<T> ApplicationTree<T> {
     fn signature(c: &crate::clause::Clause) -> impl Iterator<Item = Edge> + '_ {
-        std::iter::once(Edge::Clause(c.len())).chain(
-            c.literals.iter().map(|l| {
-                Edge::Literal(l.positive, l.left.get_term_type(), l.right.get_term_type())
-            }),
-        )
+        std::iter::once(Edge::Clause(c.len()))
+            .chain(c.literals.iter().map(|l| Edge::Polarity(l.positive)))
     }
     /// The caller supplies an admissible ordering of literals and sides.
     pub fn insert_clause(&mut self, c: crate::clause::Clause, value: T) {
