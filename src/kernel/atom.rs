@@ -202,3 +202,8 @@ fn parse_displayed_atoms_without_panicking_on_bad_indices() {
         assert_eq!(Atom::parse(text), None, "{text}");
     }
 }
+
+#[test]
+fn atom_fits_in_four_bytes() {
+    assert_eq!(std::mem::size_of::<Atom>(), 4);
+}
