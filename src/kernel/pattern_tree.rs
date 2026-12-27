@@ -9,14 +9,16 @@ use crate::{clause::Clause, literal::Literal};
 use fxhash::FxHashMap;
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 enum Edge {
-    Term(TypeId),
-    Pair(TypeId, TypeId),
     Clause(usize),
     Polarity(bool),
     Application(TypeId, TypeId, usize),
     Symbol(Atom, TypeId),
     Slot(AtomId, TypeId),
 }
+// Disjoint entry points keep categories separate without a marker per key.
+const CLAUSES: usize = 0;
+const TERMS: usize = 1;
+const PAIRS: usize = 2;
 #[derive(Clone, Default)]
 struct Node {
     children: FxHashMap<Edge, usize>,
@@ -43,7 +45,7 @@ impl<T> Default for ApplicationTree<T> {
 impl<T> ApplicationTree<T> {
     pub fn new() -> Self {
         Self {
-            nodes: vec![Node::default()],
+            nodes: vec![Node::default(); 3],
             values: Vec::new(),
         }
     }
@@ -112,24 +114,18 @@ impl<T> ApplicationTree<T> {
         }
     }
     pub fn insert_term(&mut self, t: &Term, value: T) {
-        let root = self.edge(0, Edge::Term(t.get_term_type()));
-        self.store(root, std::iter::once(t), |_| Some(value));
+        self.store(TERMS, std::iter::once(t), |_| Some(value));
     }
     pub fn insert_pair(&mut self, a: &Term, b: &Term, value: T) {
-        let root = self.edge(0, Edge::Pair(a.get_term_type(), b.get_term_type()));
-        self.store(root, [a, b].into_iter(), |_| Some(value));
+        self.store(PAIRS, [a, b].into_iter(), |_| Some(value));
     }
     pub fn find_term(&self, t: &Term) -> Option<&T> {
-        self.find(Edge::Term(t.get_term_type()), vec![Task::Term(t)])
+        self.find(TERMS, vec![Task::Term(t)])
     }
     pub fn find_pair(&self, a: &Term, b: &Term) -> Option<&T> {
-        self.find(
-            Edge::Pair(a.get_term_type(), b.get_term_type()),
-            vec![Task::Term(b), Task::Term(a)],
-        )
+        self.find(PAIRS, vec![Task::Term(b), Task::Term(a)])
     }
-    fn find(&self, category: Edge, mut tasks: Vec<Task<'_>>) -> Option<&T> {
-        let &root = self.nodes[0].children.get(&category)?;
+    fn find(&self, root: usize, mut tasks: Vec<Task<'_>>) -> Option<&T> {
         self.walk(root, &mut tasks, &mut vec![], 100, &mut |_, _| true)
             .map(|id| &self.values[id])
     }
@@ -265,7 +261,7 @@ impl<T> ApplicationTree<T> {
     }
     /// Encode directly from the current permutation before its caller restores it.
     pub(crate) fn insert_ordered(&mut self, c: &Clause, value: T) {
-        let root = Self::signature(c).fold(0, |id, e| self.edge(id, e));
+        let root = Self::signature(c).fold(CLAUSES, |id, e| self.edge(id, e));
         self.store(
             root,
             c.literals.iter().flat_map(|l| [&l.left, &l.right]),
@@ -273,8 +269,8 @@ impl<T> ApplicationTree<T> {
         );
     }
     pub fn find_clause(&self, c: &crate::clause::Clause) -> Option<&T> {
-        let root =
-            Self::signature(c).try_fold(0, |id, e| self.nodes[id].children.get(&e).copied())?;
+        let root = Self::signature(c)
+            .try_fold(CLAUSES, |id, e| self.nodes[id].children.get(&e).copied())?;
         let mut tasks = c
             .literals
             .iter()
@@ -330,8 +326,7 @@ fn ordered_lookup_respects_shared_slots_and_orientation() {
 impl<T> ApplicationTree<Vec<T>> {
     /// Equivalent patterns share a leaf. Keep the original order of rules.
     pub fn insert_or_append(&mut self, t: &Term, value: T) {
-        let root = self.edge(0, Edge::Term(t.get_term_type()));
-        self.store(root, std::iter::once(t), |values| match values {
+        self.store(TERMS, std::iter::once(t), |values| match values {
             Some(v) => {
                 v.push(value);
                 None
@@ -346,7 +341,8 @@ impl<T> ApplicationTree<Vec<T>> {
         t: &'a Term,
         mut select: impl FnMut(&[T], &[Task<'a>]) -> bool,
     ) {
-        if let Some(&root) = self.nodes[0].children.get(&Edge::Term(t.get_term_type())) {
+        {
+            let root = TERMS;
             self.walk(
                 root,
                 &mut vec![Task::Term(t)],
