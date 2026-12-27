@@ -339,7 +339,10 @@ impl Unifier {
         if n == 0 || n >= long.args().len() {
             return false;
         }
-        let (prefix, suffix) = long.args().split_at(long.args().len() - n);
+        let (prefix, suffix) = long
+            .application()
+            .split_suffix(n)
+            .expect("longer application");
         if short
             .args()
             .iter()
@@ -348,12 +351,7 @@ impl Unifier {
         {
             return false;
         }
-        let function = Term::new(
-            short.get_head_type(),
-            long.get_head_type(),
-            long.head(),
-            prefix.to_vec(),
-        );
+        let function = prefix.to_term_with_result(short.get_head_type());
         self.unify_variable(short_scope, id, long_scope, &function)
             && short
                 .args()
