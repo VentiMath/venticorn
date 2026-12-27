@@ -315,7 +315,7 @@ impl Clause {
                     ids.push(*id);
                 }
             }
-            for arg in term.iter_args() {
+            for arg in term.args() {
                 visit(arg, ids);
             }
         }

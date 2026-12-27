@@ -680,7 +680,7 @@ impl ThinTerm {
                 return Err("application nesting limit");
             }
             out.push(Leaf(t.head()));
-            for arg in t.iter_args() {
+            for arg in t.args() {
                 let start = out.len();
                 if !arg.is_atomic() {
                     out.push(Application { span: 0 });
