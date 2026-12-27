@@ -501,3 +501,22 @@ fn compact_resolution_and_duplicate_traces_agree_with_typed_rules() {
     let out = one.equality_resolutions(&kernel).unwrap();
     assert_eq!(out, vec![ThinClause::impossible()]);
 }
+
+impl ThinClause {
+    pub fn parse_with_context(
+        s: &str,
+        local: &LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        if s.trim() == "<empty>" {
+            return Ok(Self::impossible());
+        }
+        let literals = s
+            .split(" or ")
+            .map(ThinLiteral::try_parse)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut c = Self::from_literals_unnormalized(literals, local.clone(), kernel)?;
+        c.normalize()?;
+        Ok(c)
+    }
+}

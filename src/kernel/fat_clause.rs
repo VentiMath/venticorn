@@ -842,3 +842,20 @@ fn factoring_rejects_a_foreign_signature_before_simplifying() {
         .equality_factorings_in(&local, &super::kernel_context::KernelContext::new())
         .is_err());
 }
+
+impl Clause {
+    pub fn parse_with_context(
+        s: &str,
+        local: &super::local_context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        if s.trim() == "<empty>" {
+            return Ok(Self::impossible());
+        }
+        let literals = s
+            .split(" or ")
+            .map(|s| Literal::parse_with_context(s, local, kernel))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self::new(literals))
+    }
+}

@@ -406,3 +406,19 @@ fn reversing_a_literal_uses_one_permutation() {
     assert_eq!(left.atomic_variable(), Some(0));
     assert_eq!(out.var_types, vec![crate::term::BOOL]);
 }
+
+impl Literal {
+    pub fn parse_with_context(
+        s: &str,
+        local: &super::local_context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        let lit = super::thin_literal::ThinLiteral::try_parse(s)?;
+        let left = lit.left.materialize(local, kernel)?;
+        let right = lit.right.materialize(local, kernel)?;
+        if left.get_term_type() != right.get_term_type() {
+            return Err("incompatible literal types");
+        }
+        Ok(Self::new(lit.positive, left, right))
+    }
+}

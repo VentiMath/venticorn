@@ -306,3 +306,15 @@ fn reverse_compact_literal_preserves_shared_function_slot() {
     assert_eq!(b, ThinTerm::parse("x0(x1)"));
     assert_eq!(slots.var_types, vec![crate::term::EMPTY, crate::term::BOOL]);
 }
+
+impl ThinLiteral {
+    pub fn parse_with_context(
+        s: &str,
+        local: &LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Self, &'static str> {
+        let lit = Self::try_parse(s)?;
+        lit.validate_in(local, kernel)?;
+        Ok(lit)
+    }
+}
