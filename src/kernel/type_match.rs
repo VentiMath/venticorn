@@ -1,0 +1,126 @@
+//! Scoped substitutions for checked, first-order type expressions.
+//! The inputs are borrowed. No kernel IDs or term variables are allocated.
+use super::{
+    type_expression::{TypeAtom, TypeView},
+    type_store::TypeStore,
+    unifier::Scope,
+};
+use std::collections::{HashMap, HashSet};
+type Scoped<'a> = (Scope, TypeView<'a>);
+type Key = (Scope, u16);
+
+#[derive(Clone)]
+pub struct TypeMatch<'k, 'a> {
+    store: &'k TypeStore,
+    bindings: HashMap<Key, Scoped<'a>>,
+}
+fn variable((scope, v): Scoped<'_>) -> Option<Key> {
+    match v.atom()? {
+        TypeAtom::Variable(id) => Some((scope, id)),
+        _ => None,
+    }
+}
+impl<'k, 'a> TypeMatch<'k, 'a> {
+    pub fn new(store: &'k TypeStore) -> Self {
+        Self {
+            store,
+            bindings: HashMap::new(),
+        }
+    }
+    fn root(&self, mut t: Scoped<'a>) -> Scoped<'a> {
+        while let Some(next) = variable(t).and_then(|key| self.bindings.get(&key)) {
+            t = *next;
+        }
+        t
+    }
+    fn occurs(&self, key: Key, value: Scoped<'a>) -> bool {
+        let mut work = vec![value];
+        let mut seen = HashSet::new();
+        while let Some((scope, v)) = work.pop() {
+            if let Some(k) = variable((scope, v)) {
+                if k == key {
+                    return true;
+                }
+                if seen.insert(k) {
+                    if let Some(t) = self.bindings.get(&k) {
+                        work.push(*t);
+                    }
+                }
+            } else if let Some((l, r)) = v.split_application().or_else(|| v.split_pi()) {
+                work.extend([(scope, l), (scope, r)]);
+            }
+        }
+        false
+    }
+    /// Keep earlier assignments intact if any part of this pair disagrees.
+    pub fn unify(&mut self, x: Scoped<'a>, y: Scoped<'a>) -> Result<bool, &'static str> {
+        self.store.check_type_expression(x.1)?;
+        self.store.check_type_expression(y.1)?;
+        let mut trial = self.clone();
+        if !trial.solve(x, y) {
+            return Ok(false);
+        }
+        self.bindings = trial.bindings;
+        Ok(true)
+    }
+    fn solve(&mut self, x: Scoped<'a>, y: Scoped<'a>) -> bool {
+        let mut pending = vec![(x, y)];
+        let mut visited = HashSet::new();
+        while let Some((x, y)) = pending.pop() {
+            let x = self.root(x);
+            let y = self.root(y);
+            if x == y || !visited.insert((x, y)) {
+                continue;
+            }
+            if let Some((k, t)) = variable(x)
+                .map(|k| (k, y))
+                .or_else(|| variable(y).map(|k| (k, x)))
+            {
+                if self.occurs(k, t) {
+                    return false;
+                }
+                self.bindings.insert(k, t);
+                continue;
+            }
+            let (a, l) = x;
+            let (b, r) = y;
+            if let (Some(left), Some(right)) = (l.atom(), r.atom()) {
+                if left != right {
+                    return false;
+                }
+                continue;
+            }
+            let Some(((f, u), (g, v))) = l
+                .split_application()
+                .zip(r.split_application())
+                .or_else(|| l.split_pi().zip(r.split_pi()))
+            else {
+                return false;
+            };
+            pending.push(((a, u), (b, v)));
+            pending.push(((a, f), (b, g)));
+        }
+        true
+    }
+}
+
+#[test]
+fn match_parameterized_arrows_and_reject_indirect_cycles() {
+    use super::type_expression::TypeExpression as T;
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut k = TypeStore::new();
+    let id = k
+        .declare_constructor(Datatype::new(ModuleId(2), "List".into()), 1)
+        .unwrap();
+    let list = |t| T::atom(TypeAtom::Ground(id)).apply(t).unwrap();
+    let x = T::variable(0);
+    let y = T::variable(1);
+    let pattern = x.clone().pi(list(x.clone())).unwrap();
+    let goal = T::boolean().pi(list(T::boolean())).unwrap();
+    let cycle = list(x.clone());
+    let mut m = TypeMatch::new(&k);
+    let (a, b) = (Scope::LEFT, Scope::RIGHT);
+    assert_eq!(m.unify((a, pattern.view()), (b, goal.view())), Ok(true));
+    assert_eq!(m.unify((b, x.view()), (a, y.view())), Ok(true));
+    assert_eq!(m.unify((a, y.view()), (b, cycle.view())), Ok(false));
+}

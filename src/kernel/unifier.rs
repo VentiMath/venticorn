@@ -1041,3 +1041,36 @@ fn higher_order_unification_preserves_residual_function_types() {
     assert_eq!(u.unify_compact(a, &application, b, &conflict), Ok(false));
     assert_eq!(u.apply_compact(a, &application).unwrap(), concrete);
 }
+
+impl ScopedUnifier<'_> {
+    /// Match an open annotation against an actual input in its declaring scope.
+    pub fn matches_type(
+        &self,
+        scope: Scope,
+        t: &Term,
+        pattern: super::type_expression::TypeView<'_>,
+    ) -> Result<bool, &'static str> {
+        let actual = t.type_expression(self.input(scope)?, self.kernel)?;
+        super::type_match::TypeMatch::new(self.kernel.type_store())
+            .unify((Scope::OUTPUT, pattern), (scope, actual.view()))
+    }
+}
+#[test]
+fn match_an_open_argument_against_an_input_declaration() {
+    use super::type_expression::{TypeAtom, TypeExpression as T};
+    use crate::{
+        acorn_type::{AcornType, Datatype},
+        module::ModuleId,
+    };
+    let mut k = KernelContext::new();
+    let data = Datatype::new(ModuleId(5), "List".into());
+    let id = k.declare_constructor(data.clone(), 1).unwrap();
+    let ty = k.add_type(&AcornType::Data(data, vec![AcornType::Bool]));
+    let pattern = T::atom(TypeAtom::Ground(id)).apply(T::variable(0)).unwrap();
+    let mut u = ScopedUnifier::new(&k);
+    let a = u.add_input(LocalContext::new(vec![ty]));
+    assert_eq!(
+        u.matches_type(a, &Term::atom(ty, Atom::Variable(0)), pattern.view()),
+        Ok(true)
+    );
+}
