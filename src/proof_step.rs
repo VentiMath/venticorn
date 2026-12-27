@@ -820,3 +820,13 @@ impl ProofStep {
         self.depth >= 30 || (self.truthiness == Truthiness::Factual && self.proof_size > 2)
     }
 }
+
+impl ProofStep {
+    pub fn validate_conclusion(
+        &self,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        self.clause
+            .validate_in(&self.clause.get_local_context()?, kernel)
+    }
+}

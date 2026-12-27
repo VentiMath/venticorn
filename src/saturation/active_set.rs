@@ -1433,3 +1433,22 @@ mod tests {
             .is_none());
     }
 }
+
+impl ActiveSet {
+    /// Validate before activation mutates the rewrite, resolution and congruence indexes.
+    pub fn activate_in(
+        &mut self,
+        step: ProofStep,
+        kernel: &crate::kernel::kernel_context::KernelContext,
+    ) -> Result<(usize, Vec<ProofStep>), &'static str> {
+        step.validate_conclusion(kernel)?;
+        Ok(self.activate(step))
+    }
+}
+#[test]
+fn a_bad_signature_leaves_the_active_set_untouched() {
+    let mut set = ActiveSet::new();
+    let k = crate::kernel::kernel_context::KernelContext::new();
+    assert!(set.activate_in(ProofStep::mock("g0 = g1"), &k).is_err());
+    assert_eq!(set.iter_steps().count(), 0);
+}
