@@ -266,3 +266,31 @@ fn backwards_rewriting_keeps_the_type_of_an_unmatched_argument() {
         Ok(BOOL)
     );
 }
+
+#[test]
+fn reversed_projection_uses_the_argument_type_instead_of_the_result_type() {
+    use crate::{
+        acorn_type::AcornType,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+        term::BOOL,
+    };
+    let input = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let fun = AcornType::new_functional(vec![input.clone(), AcornType::Bool], AcornType::Bool);
+    let (mut k, _) = KernelContext::test_constants(&[fun, AcornType::Bool], true);
+    let arg = k.add_type(&input);
+    let local = LocalContext::new(vec![arg, BOOL]);
+    let pattern = Literal::parse_with_context("c0(x0, x1) = x1", &local, &k).unwrap();
+    let mut tree = RewriteTree::new();
+    tree.insert_literal(0, &pattern);
+    let target = Term::parse_with_context("c1", &local, &k).unwrap();
+    let rs = tree.get_rewrites(&target, 0);
+    assert_eq!(rs.len(), 1);
+    assert_eq!(rs[0].term.var_type(1), Some(arg));
+    assert_ne!(arg, BOOL);
+    assert_eq!(
+        rs[0]
+            .term
+            .get_term_type_with_context(&LocalContext::new(vec![BOOL, arg]), &k),
+        Ok(BOOL)
+    );
+}
