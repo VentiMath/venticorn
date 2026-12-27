@@ -98,6 +98,15 @@ impl TypeStore {
         id
     }
 
+    /// Resolve a declaration without extending the type store.
+    pub fn get_closed_type(
+        &self,
+        ty: &AcornType,
+    ) -> Result<super::closed_type::ClosedType, String> {
+        self.type_id(ty)
+            .ok_or_else(|| format!("unregistered type: {ty}"))
+    }
+
     pub(crate) fn type_id(&self, ty: &AcornType) -> Option<TypeId> {
         self.type_to_type_id.get(ty).copied()
     }
@@ -372,4 +381,15 @@ fn a_function_argument_is_a_single_child_of_its_constructor() {
         store.get_constructor_id(outer),
         store.get_constructor_id(store.type_id(&inner).unwrap())
     );
+}
+
+#[test]
+fn lookup_never_registers_a_missing_arrow() {
+    let mut store = TypeStore::new();
+    let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Empty);
+    assert!(store.get_closed_type(&ty).is_err());
+    let closed = store.add_type(&ty);
+    assert_eq!(store.get_closed_type(&ty), Ok(closed));
+    assert_eq!(closed.apply(&store, BOOL), Some(EMPTY));
+    assert_eq!(closed.apply(&store, EMPTY), None);
 }
