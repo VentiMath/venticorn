@@ -270,22 +270,24 @@ impl VariableMap {
     }
 
     pub(crate) fn ground_term(&self, t: &Term) -> Option<Term> {
-        let mut out = match t.head {
-            Atom::Variable(i) => {
-                let bound = self.get_mapping(i)?;
-                if bound.term_type != t.head_type || bound.has_any_variable() {
-                    return None;
-                }
-                let mut out = bound.clone();
-                out.term_type = t.term_type;
-                out
+        let replacement = if let Atom::Variable(i) = t.head {
+            let bound = self.get_mapping(i)?;
+            if bound.term_type != t.head_type || bound.has_any_variable() {
+                return None;
             }
-            _ => Term::new(t.term_type, t.head_type, t.head, Vec::new()),
+            Some(bound)
+        } else {
+            None
         };
-        for arg in &t.args {
-            out.push_arg(self.ground_term(arg)?);
+        let head = replacement.unwrap_or(t);
+        let mut args = Vec::with_capacity(t.args.len() + replacement.map_or(0, |p| p.args.len()));
+        if let Some(prefix) = replacement {
+            args.extend_from_slice(&prefix.args);
         }
-        Some(out)
+        for arg in &t.args {
+            args.push(self.ground_term(arg)?);
+        }
+        Some(Term::new(t.term_type, head.head_type, head.head, args))
     }
 
     /// Apply a possibly partial substitution once, without normalization.
@@ -297,25 +299,14 @@ impl VariableMap {
             Atom::Variable(i) => self.get_mapping(i),
             _ => None,
         };
-        let mut answer = if let Some(prefix) = replacement {
-            let mut args = Vec::with_capacity(prefix.args.len() + term.args.len());
+        let mut args =
+            Vec::with_capacity(term.args.len() + replacement.map_or(0, |p| p.args.len()));
+        if let Some(prefix) = replacement {
             args.extend_from_slice(&prefix.args);
-            Term::new(term.term_type, prefix.head_type, prefix.head, args)
-        } else {
-            Term::new(
-                term.term_type,
-                term.head_type,
-                term.head,
-                Vec::with_capacity(term.args.len()),
-            )
-        };
-
-        // Recurse on the arguments
-        for arg in &term.args {
-            answer.push_arg(self.instantiate(arg));
         }
-
-        answer
+        args.extend(term.args.iter().map(|arg| self.instantiate(arg)));
+        let head = replacement.unwrap_or(term);
+        Term::new(term.term_type, head.head_type, head.head, args)
     }
 }
 
