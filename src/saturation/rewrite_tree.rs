@@ -252,27 +252,31 @@ impl RewriteTree {
     /// Match on borrowed subterms and allocate only the instantiated result.
     pub fn get_rewrites(&self, input: &Term, next_var: AtomId) -> Vec<Rewrite> {
         fn instantiate(t: &Term, bindings: &[Task<'_>], next: AtomId) -> Term {
-            let mut head_type = t.get_head_type();
-            let mut head = t.head();
-            let mut args = Vec::new();
-            if let crate::atom::Atom::Variable(v) = head {
-                if let Some(&bound) = bindings.get(usize::from(v)) {
-                    let prefix = bound.instantiate();
-                    if t.is_atomic() {
-                        return prefix;
+            let head = match t.head() {
+                crate::atom::Atom::Variable(v) => {
+                    if let Some(&bound) = bindings.get(usize::from(v)) {
+                        let prefix = bound.instantiate();
+                        if t.is_atomic() {
+                            return prefix;
+                        }
+                        return prefix.apply_args(
+                            t.args().iter().map(|a| instantiate(a, bindings, next)),
+                            t.get_term_type(),
+                        );
                     }
-                    head = prefix.head();
-                    head_type = prefix.get_head_type();
-                    args = prefix.into_arguments();
-                } else {
                     let offset = v - bindings.len() as AtomId;
-                    head = crate::atom::Atom::Variable(
+                    crate::atom::Atom::Variable(
                         next.checked_add(offset).expect("rewrite variable overflow"),
-                    );
+                    )
                 }
-            }
-            args.extend(t.iter_args().map(|a| instantiate(a, bindings, next)));
-            Term::new(t.get_term_type(), head_type, head, args)
+                atom => atom,
+            };
+            let args = t
+                .args()
+                .iter()
+                .map(|a| instantiate(a, bindings, next))
+                .collect();
+            Term::new(t.get_term_type(), t.get_head_type(), head, args)
         }
         let mut result = vec![];
         self.tree.select_matches(input, |rules, bindings| {
