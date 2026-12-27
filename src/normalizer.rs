@@ -1087,6 +1087,14 @@ impl Normalizer {
         let truthiness = proposition.truthiness();
         let local = truthiness != Truthiness::Factual;
         let clauses = self.normalize_value(proposition.value(), local)?;
+        // Check the complete batch before committing the first assumption.
+        #[cfg(any(test, feature = "validate"))]
+        for clause in &clauses {
+            let local = clause.get_local_context()?;
+            clause
+                .validate_in(&local, self.kernel_context())
+                .map_err(|error| format!("invalid normalized assumption {clause}: {error}"))?;
+        }
         let defined = match &proposition.source().source_type {
             _ if clauses.iter().all(Clause::is_impossible) => None,
             SourceType::ConstantDefinition(value, _) => {
