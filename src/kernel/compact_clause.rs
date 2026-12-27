@@ -168,7 +168,7 @@ impl ThinClause {
 fn materialize_checks_argument_order_signatures_and_orientation() {
     use super::compact_term::{
         ThinTerm,
-        ThinTermComponent::{Atom as Leaf, Composite},
+        ThinTermComponent::{Application, Atom as Leaf},
     };
     use crate::acorn_type::AcornType;
     use crate::term::{BOOL, EMPTY};
@@ -179,7 +179,7 @@ fn materialize_checks_argument_order_signatures_and_orientation() {
     ));
     let f = Leaf(Atom::Variable(0));
     let a = Leaf(Atom::True);
-    let term = ThinTerm::new(vec![f, Composite { span: 3 }, f, a]).unwrap();
+    let term = ThinTerm::new(vec![f, Application { span: 3 }, f, a]).unwrap();
     let lit = ThinLiteral::oriented(false, ThinTerm::atom(Atom::True), term);
     let valid = ThinClause::new(vec![lit.clone()], LocalContext::new(vec![function]));
     let clause = valid.materialize(&table).unwrap();

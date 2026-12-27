@@ -13,7 +13,7 @@ pub enum TermComponent {
     /// The u8 is the number of args in the term.
     /// The u16 is the number of term components in the term, including this one.
     /// Must be at least 3. Otherwise this would just be an atom.
-    Composite(TypeId, u8, u16),
+    Application(TypeId, u8, u16),
 
     Atom(TypeId, Atom),
 }
@@ -22,15 +22,15 @@ impl TermComponent {
     /// The number of TermComponents in the component starting with this one
     pub fn size(&self) -> usize {
         match self {
-            TermComponent::Composite(_, _, size) => *size as usize,
+            TermComponent::Application(_, _, size) => *size as usize,
             TermComponent::Atom(_, _) => 1,
         }
     }
 
     pub fn alter_size(&self, delta: i32) -> TermComponent {
         match self {
-            TermComponent::Composite(term_type, num_args, size) => {
-                TermComponent::Composite(*term_type, *num_args, (*size as i32 + delta) as u16)
+            TermComponent::Application(term_type, num_args, size) => {
+                TermComponent::Application(*term_type, *num_args, (*size as i32 + delta) as u16)
             }
             TermComponent::Atom(_, _) => panic!("cannot increase size of atom"),
         }
@@ -45,7 +45,7 @@ impl TermComponent {
         let initial_size = output.len();
 
         // The zeros are a placeholder. We'll fill in the real info later.
-        output.push(TermComponent::Composite(TypeId::default(), 0, 0));
+        output.push(TermComponent::Application(TypeId::default(), 0, 0));
         output.push(TermComponent::Atom(term.get_head_type(), term.head()));
         for arg in term.args() {
             TermComponent::flatten_next(arg, output);
@@ -53,7 +53,7 @@ impl TermComponent {
 
         // Now we can fill in the real size
         let real_size = output.len() - initial_size;
-        output[initial_size] = TermComponent::Composite(
+        output[initial_size] = TermComponent::Application(
             term.get_term_type(),
             term.args().len() as u8,
             real_size as u16,
@@ -79,11 +79,11 @@ impl TermComponent {
     /// Returns the next unused index and the term.
     fn unflatten_next(components: &[TermComponent], i: usize) -> (usize, Term) {
         match components[i] {
-            TermComponent::Composite(term_type, num_args, size) => {
+            TermComponent::Application(term_type, num_args, size) => {
                 let size = size as usize;
                 let (head_type, head) = match components[i + 1] {
                     TermComponent::Atom(head_type, head) => (head_type, head),
-                    _ => panic!("Composite term must have an atom as its head"),
+                    _ => panic!("Application term must have an atom as its head"),
                 };
 
                 let mut args = Vec::new();
@@ -94,10 +94,10 @@ impl TermComponent {
                     args.push(arg);
                 }
                 if j != i + size {
-                    panic!("Composite term has wrong size");
+                    panic!("Application term has wrong size");
                 }
                 if args.len() != num_args as usize {
-                    panic!("Composite term has wrong number of args");
+                    panic!("Application term has wrong number of args");
                 }
                 (j, Term::new(term_type, head_type, head, args))
             }
@@ -129,7 +129,7 @@ impl TermComponent {
             return Err(format!("ran off the end, position {}", position));
         }
         match components[position] {
-            TermComponent::Composite(_, num_args, size) => {
+            TermComponent::Application(_, num_args, size) => {
                 if size < 3 {
                     return Err(format!("composite terms must have size at least 3"));
                 }
@@ -138,7 +138,7 @@ impl TermComponent {
                         "composite terms must have a head, but we ran off the end"
                     ));
                 }
-                if let TermComponent::Composite(..) = components[position + 1] {
+                if let TermComponent::Application(..) = components[position + 1] {
                     return Err(format!("composite terms must have an atom as their head"));
                 }
                 // The position we expect to end up in after parsing
@@ -208,7 +208,7 @@ impl TermComponent {
             }
 
             match component {
-                TermComponent::Composite(..) => {
+                TermComponent::Application(..) => {
                     path.push(output.len());
                     output.push(component.clone());
                 }
@@ -233,14 +233,15 @@ impl TermComponent {
                         // we need to flatten the two terms together.
                         if replacement.len() > 1 && output.len() > 0 {
                             let last_index = output.len() - 1;
-                            if let TermComponent::Composite(t, num_args, size) = output[last_index]
+                            if let TermComponent::Application(t, num_args, size) =
+                                output[last_index]
                             {
                                 match replacement[0] {
-                                    TermComponent::Composite(_, replacement_num_args, _) => {
+                                    TermComponent::Application(_, replacement_num_args, _) => {
                                         // This composite now has more args, both old and new ones.
                                         let new_num_args = num_args + replacement_num_args;
                                         output[last_index] =
-                                            TermComponent::Composite(t, new_num_args, size);
+                                            TermComponent::Application(t, new_num_args, size);
 
                                         // We don't need the replacement head any more.
                                         replacement = &replacement[1..];
@@ -539,11 +540,11 @@ where
 
     // Case 3: we could exactly match just the first component
     let edge = match components[0] {
-        TermComponent::Composite(_, num_args, _) => {
+        TermComponent::Application(_, num_args, _) => {
             if let TermComponent::Atom(head_type, _) = components[1] {
                 Edge::Head(num_args, head_type)
             } else {
-                panic!("Composite term must have an atom as its head");
+                panic!("Application term must have an atom as its head");
             }
         }
         TermComponent::Atom(_, a) => {
