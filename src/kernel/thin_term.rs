@@ -248,8 +248,7 @@ impl ThinTerm {
     }
 
     /// Reconstruct each typed node for the checked conversion boundary.
-    #[cfg(feature = "thin")]
-    pub(super) fn materialize(
+    pub fn materialize(
         &self,
         context: &LocalContext,
         table: &SymbolTable,
@@ -778,4 +777,63 @@ fn substitution_does_not_rewrite_inserted_variables() {
     let r = t.replace_variables(&m).unwrap();
     assert_eq!(r, ThinTerm::parse("c0(c1(x1, c2(c3)), c1(x1), c4(x2))"));
     assert!(!r.has_any_applied_variable());
+}
+
+impl ThinTerm {
+    pub fn get_term_at_path(&self, path: &[usize]) -> Option<ThinTermRef<'_>> {
+        path.iter()
+            .try_fold(self.as_ref(), |t, &i| t.iter_args().nth(i))
+    }
+
+    pub fn from_spine(mut spine: impl Iterator<Item = Self>) -> Result<Self, &'static str> {
+        let mut t = spine.next().ok_or("empty application spine")?;
+        for arg in spine {
+            if !arg.is_atomic() {
+                let span = u16::try_from(arg.components.len() + 1)
+                    .map_err(|_| "application span overflow")?;
+                t.components.push(Composite { span });
+            }
+            t.components.extend(arg.components);
+        }
+        Ok(t)
+    }
+
+    /// Rebuild only the ancestors of a selected subterm, preserving each outer suffix.
+    pub fn replace_at_path(&self, path: &[usize], replacement: Self) -> Result<Self, &'static str> {
+        let mut parents = Vec::new();
+        let mut node = self.as_ref();
+        for &i in path {
+            parents.push((node, i));
+            node = node.iter_args().nth(i).ok_or("invalid argument path")?;
+        }
+        let mut out = replacement;
+        for (parent, index) in parents.into_iter().rev() {
+            let mut arg = Some(out);
+            let spine = std::iter::once(Self::atom(*parent.get_head_atom())).chain(
+                parent.iter_args().enumerate().map(|(i, t)| {
+                    if index == i {
+                        arg.take().unwrap()
+                    } else {
+                        t.to_owned()
+                    }
+                }),
+            );
+            out = Self::from_spine(spine)?;
+        }
+        Ok(out)
+    }
+}
+#[test]
+fn path_replacement_resizes_only_enclosing_applications() {
+    let t = ThinTerm::parse("c0(c1(x0, c2), c4)");
+    let arg = ThinTerm::parse("c3(c6, c5)");
+    assert_eq!(
+        t.get_term_at_path(&[0, 1]).unwrap().to_owned(),
+        ThinTerm::parse("c2")
+    );
+    assert!(t.replace_at_path(&[0, 2], arg.clone()).is_err());
+    assert_eq!(
+        t.replace_at_path(&[0, 0], arg).unwrap(),
+        ThinTerm::parse("c0(c1(c3(c6, c5), c2), c4)")
+    );
 }
