@@ -216,6 +216,19 @@ impl SearchState {
         self.final_step = Some(ProofStep::passive_contradiction(&self.useful_passive));
     }
 
+    // Give specific inferences a head start. A small rewrite backlog is
+    // cheap to release. For sparse queues with many more deferred choices,
+    // bring them into play early enough to explore their consequences.
+    fn expansion_delay(facts: usize, live: usize, deferred: usize) -> i32 {
+        if deferred < live / 2 || (live < 10_000 && deferred >= live.saturating_mul(3)) {
+            500
+        } else if facts < 1000 {
+            1000
+        } else {
+            1500
+        }
+    }
+
     // Activates the next clause from the queue, unless we're already done.
     // Returns whether the prover finished.
     fn activate_next(&mut self, threshold: i32) -> bool {
@@ -228,8 +241,27 @@ impl SearchState {
             return true;
         }
 
-        // A variable alone matches every subterm of its type. Delay this
-        // fan-out until search needs it, sharing the original search budget.
+        // Sample the queue once. Cache the choice across interactive slices,
+        // but always respect a smaller remaining search budget.
+        let threshold = if threshold > 500
+            && self.nonfactual_activations >= 500
+            && self.active_set.expansions_pending()
+        {
+            let release = *self.expansion_threshold.get_or_insert_with(|| {
+                let facts = self
+                    .active_set
+                    .len()
+                    .saturating_sub(self.nonfactual_activations as usize);
+                Self::expansion_delay(
+                    facts,
+                    self.passive_set.len(),
+                    self.active_set.expansion_count(),
+                )
+            });
+            threshold.min(release)
+        } else {
+            threshold
+        };
         if self.active_set.expansions_pending()
             && (self.nonfactual_activations >= threshold || self.passive_set.is_empty())
         {
@@ -323,18 +355,11 @@ impl SearchState {
         if let Err(error) = &self.setup {
             return Outcome::Error(error.clone());
         }
-        // Larger premise sets create many more reverse matches. Give
-        // specific rewrites a longer head start there, reserving at least
-        // half of a normal activation budget for the unrestricted search.
-        // Keep short and shallow searches eager. A resumed editor search
-        // uses the same threshold as its first slice.
+        // Even a busy queue must leave part of the budget for broader matches.
         let threshold = if params.shallow_only || params.activation_limit < 1000 {
             0
         } else {
-            (*self
-                .expansion_threshold
-                .get_or_insert_with(|| self.passive_set.len().clamp(500, 1000) as i32))
-            .min(params.activation_limit / 2)
+            (params.activation_limit - params.activation_limit / 4).min(1500)
         };
         let start_time = std::time::Instant::now();
         loop {
@@ -1662,4 +1687,18 @@ fn no_search_can_exhaust_with_pending_expansions() {
     assert!(search.active_set.expansions_pending());
     search.activate_next(1000);
     assert!(!search.active_set.expansions_pending());
+}
+
+#[test]
+fn sample_queue_and_premise_pressure_before_expanding() {
+    // Cheap backlog, sparse queue with a large backlog, ordinary search, and
+    // large fact base. The scheduler must not overflow on synthetic counts.
+    assert_eq!(SearchState::expansion_delay(1500, 8_000, 800), 500);
+    assert_eq!(SearchState::expansion_delay(1500, 8_000, 25_000), 500);
+    assert_eq!(SearchState::expansion_delay(400, 12_000, 20_000), 1000);
+    assert_eq!(SearchState::expansion_delay(2000, 12_000, 20_000), 1500);
+    assert_eq!(
+        SearchState::expansion_delay(2000, usize::MAX, usize::MAX),
+        1500
+    );
 }
