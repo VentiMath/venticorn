@@ -611,3 +611,25 @@ fn prepared_queries_keep_ground_order_and_reject_unknown_symbols() {
     assert_eq!(set.find_in(&c, &k), Ok(Some(7)));
     assert!(set.find_in(&Clause::parse("c0 = c1"), &k).is_err());
 }
+
+#[test]
+fn shared_predicates_preserve_polarity_after_substitution() {
+    let mut set = GeneralizationSet::new();
+    set.insert(Clause::parse("g10(x0, x1) or x0(x1)"), 1);
+    assert_eq!(
+        set.find_generalization(Clause::parse("not g10(c1, c5) or c1(c5)")),
+        None
+    );
+    set.insert(Clause::parse("not g10(x0, x1) or x0(x1)"), 2);
+    for (query, expected) in [
+        ("not g10(c1, g11(c1)) or c1(g11(c1))", Some(2)),
+        ("g10(c1, g11(c1)) or c1(g11(c1))", Some(1)),
+        ("not g10(c1, g11(c1)) or c1(g11(c2))", None),
+    ] {
+        assert_eq!(
+            set.find_generalization(Clause::parse(query)),
+            expected,
+            "{query}"
+        );
+    }
+}
