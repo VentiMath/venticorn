@@ -142,11 +142,7 @@ impl ThinClause {
         &self,
         table: &super::symbol_table::SymbolTable,
     ) -> Result<crate::clause::Clause, &'static str> {
-        for ty in &self.context.var_types {
-            table
-                .try_get_type(*ty)
-                .ok_or("invalid variable declaration")?;
-        }
+        self.context.validate_in(table.type_store())?;
         let mut literals = Vec::with_capacity(self.literals.len());
         for literal in &self.literals {
             let left = literal.left.materialize(&self.context, table)?;
@@ -356,11 +352,7 @@ impl ThinClause {
         &self,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<(), &'static str> {
-        for ty in &self.context.var_types {
-            kernel
-                .try_get_type(*ty)
-                .ok_or("invalid variable declaration")?;
-        }
+        self.context.validate_in(kernel.type_store())?;
         for literal in &self.literals {
             literal.validate_in(&self.context, kernel)?;
         }

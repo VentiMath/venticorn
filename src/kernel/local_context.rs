@@ -147,3 +147,44 @@ fn project_mixed_scopes_in_encounter_order() {
     assert!(ctx.project(&[3]).is_err());
     assert!(ctx.project(&[]).unwrap().is_empty());
 }
+
+impl LocalContext {
+    /// Borrow the canonical declaration, including the full residual arrow.
+    /// A scope stores a single ID per variable, so projections cannot leave
+    /// a stale copy of a declaration behind.
+    pub fn closed_type<'a>(
+        &self,
+        slot: usize,
+        store: &'a super::type_store::TypeStore,
+    ) -> Option<&'a super::closed_type::ClosedType> {
+        store.closed_type(self.get_var_type(slot)?)
+    }
+    pub(crate) fn validate_in(
+        &self,
+        store: &super::type_store::TypeStore,
+    ) -> Result<(), &'static str> {
+        for slot in 0..self.len() {
+            self.closed_type(slot, store)
+                .ok_or("invalid variable declaration")?;
+        }
+        Ok(())
+    }
+}
+#[test]
+fn a_projected_function_keeps_its_signature() {
+    use crate::{acorn_type::AcornType, term::BOOL};
+    let mut store = super::type_store::TypeStore::new();
+    let f = store.add_type(&AcornType::functional(
+        vec![AcornType::Bool],
+        AcornType::Bool,
+    ));
+    let ctx = LocalContext::new(vec![BOOL, f]).project(&[1]).unwrap();
+    assert_eq!(
+        ctx.closed_type(0, &store).unwrap().as_pi(),
+        Some((BOOL, BOOL))
+    );
+    assert_eq!(ctx.closed_type(1, &store), None);
+    assert!(ctx
+        .validate_in(&super::type_store::TypeStore::new())
+        .is_err());
+}
