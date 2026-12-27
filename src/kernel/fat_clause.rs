@@ -1082,3 +1082,33 @@ impl Clause {
         Ok(())
     }
 }
+
+impl Clause {
+    /// Check input declarations before a factoring and verify the renumbered outputs.
+    pub fn equality_factorings_in(
+        &self,
+        local: &super::local_context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Vec<Self>, &'static str> {
+        self.validate_in(local, kernel)?;
+        let clauses = self.equality_factorings();
+        for c in &clauses {
+            c.validate_in(&c.get_local_context()?, kernel)?;
+        }
+        Ok(clauses)
+    }
+}
+#[test]
+fn factoring_rejects_a_foreign_signature_before_simplifying() {
+    use crate::acorn_type::AcornType;
+    let (k, terms) =
+        super::kernel_context::KernelContext::test_constants(&[AcornType::Bool], false);
+    let c = Clause {
+        literals: vec![Literal::positive(terms[0].clone())],
+    };
+    let local = c.get_local_context().unwrap();
+    assert!(c.equality_factorings_in(&local, &k).unwrap().is_empty());
+    assert!(c
+        .equality_factorings_in(&local, &super::kernel_context::KernelContext::new())
+        .is_err());
+}
