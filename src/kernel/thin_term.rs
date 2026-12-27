@@ -96,7 +96,7 @@ fn validate_nested_spans_on_input() {
 }
 
 use super::atom::AtomId;
-use super::context::LocalContext;
+use super::local_context::LocalContext;
 use super::symbol::Symbol;
 use super::symbol_table::SymbolTable;
 use crate::term::{TypeId, BOOL};
@@ -642,14 +642,14 @@ fn parse_nested_applications_without_ambiguous_suffixes() {
 impl ThinTerm {
     pub fn get_head_type_with_context(
         &self,
-        local: &super::context::LocalContext,
+        local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<TypeId, &'static str> {
         self.get_head_type(local, kernel)
     }
     pub fn get_term_type_with_context(
         &self,
-        local: &super::context::LocalContext,
+        local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<TypeId, &'static str> {
         self.get_term_type(local, kernel)

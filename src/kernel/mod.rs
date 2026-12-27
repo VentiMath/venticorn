@@ -23,7 +23,8 @@ pub mod symbol_table;
 
 pub mod symbol;
 
-pub mod context;
+pub mod local_context;
+pub use local_context as context;
 
 pub mod thin_literal;
 

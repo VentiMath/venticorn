@@ -948,8 +948,8 @@ impl std::fmt::Display for Unifier {
     }
 }
 
-use super::context::LocalContext;
 use super::kernel_context::KernelContext;
+use super::local_context::LocalContext;
 
 /// Checked boundary for terms whose declarations are external to the term.
 /// Each input gets its own namespace. The unifier allocates output slots.
