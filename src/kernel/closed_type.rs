@@ -19,6 +19,11 @@ pub enum ClosedType {
         output: TypeId,
     },
 }
+impl GroundTypeId {
+    pub fn to_type_id(self) -> TypeId {
+        self.0
+    }
+}
 impl ClosedType {
     pub fn as_ground(&self) -> Option<GroundTypeId> {
         match self {
