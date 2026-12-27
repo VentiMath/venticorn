@@ -771,6 +771,9 @@ impl TermGraph {
     }
 
     fn resolve_literal(&self, literal: &Literal) -> Option<LiteralInfo> {
+        if literal.has_any_variable() {
+            return None;
+        }
         Some(LiteralInfo {
             positive: literal.positive,
             left: self.congruent_term_id(&literal.left)?,
@@ -805,6 +808,9 @@ impl TermGraph {
     /// Entailment includes explosion. Evaluation keeps the actual truth
     /// value separate so callers can still demand independent evidence.
     pub fn check_clause(&self, clause: &Clause) -> bool {
+        if clause.has_any_variable() {
+            return false;
+        }
         self.has_contradiction()
             || self.evaluate_clause(clause) == Some(true)
             || self.contains_disjunction(clause)
@@ -813,6 +819,9 @@ impl TermGraph {
     /// A true alternative decides a disjunction even after an unknown one.
     /// False requires every alternative to be refuted.
     pub fn evaluate_clause(&self, clause: &Clause) -> Option<bool> {
+        if clause.has_any_variable() {
+            return None;
+        }
         let mut answer = Some(false);
         for l in &clause.literals {
             match self.evaluate_literal(l) {
@@ -1990,4 +1999,16 @@ fn compatibility_constructor_preserves_graph_verdicts() {
         graph.insert_clause(&Clause::parse("c1 = c2"), StepId(1));
         assert_eq!(graph.evaluate_clause(&Clause::parse("c0 = c2")), Some(true));
     }
+}
+
+#[test]
+fn mixed_queries_do_not_enter_ground_reasoning() {
+    let mut graph = TermGraph::new();
+    let ground = Clause::parse("c0 = c1");
+    graph.insert_clause(&ground, StepId(0));
+    let query = Clause::parse("c0 = c1 or x0 = c1");
+    assert!(graph.check_clause(&ground));
+    assert!(!graph.check_clause(&query));
+    assert_eq!(graph.evaluate_clause(&query), None);
+    assert_eq!(graph.evaluate_literal(&Literal::parse("x0 = c1")), None);
 }
