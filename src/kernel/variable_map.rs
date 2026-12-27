@@ -94,6 +94,12 @@ impl<T: Clone + Eq> Bindings<T> {
     }
 }
 impl VariableMap {
+    pub(crate) fn substitute_in_place(&mut self, id: AtomId, term: &Term) {
+        for current in self.map.iter_mut().flatten() {
+            current.substitute_in_place(id, term);
+        }
+    }
+
     pub fn max_output_variable(&self) -> Option<AtomId> {
         self.iter().filter_map(|(_, t)| t.max_variable()).max()
     }
@@ -207,7 +213,7 @@ impl VariableMap {
             }
         }
         for id in slots.keys() {
-            self.apply_to_all(|term| term.replace_variable(*id, &choices[id]));
+            self.substitute_in_place(*id, &choices[id]);
         }
         Ok(())
     }
