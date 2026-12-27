@@ -13,17 +13,13 @@ use crate::clause::Clause;
 use crate::literal::Literal;
 use crate::term::Term;
 
-// Compatibility exports; the term representation owns these identifiers.
-pub use crate::term::{TypeId, BOOL, EMPTY};
+use super::closed_type::{ClosedType, BOOL, EMPTY};
+type TypeId = ClosedType;
 
-// The Acorn language allows a rich variety of types, where each value has an AcornType, and where
-// functions can be polymorphic.
-// The low-level prover only understands simple typing, where each value has a TypeId, and there
-// is no polymorphism.
-// The TypeStore is a mapping between the two.
+/// Intern normalized surface declarations and their closed kernel structure.
 #[derive(Clone)]
 pub struct TypeStore {
-    // type_to_type_id[acorn_type] is the TypeId
+    // type_to_type_id[acorn_type] is the ClosedType
     type_to_type_id: HashMap<AcornType, TypeId>,
 
     // type_id_to_type[type_id] is the AcornType
@@ -56,7 +52,7 @@ impl TypeStore {
     }
 
     // Returns the id for the new type.
-    pub fn add_type(&mut self, acorn_type: &AcornType) -> TypeId {
+    pub fn add_type(&mut self, acorn_type: &AcornType) -> ClosedType {
         if let Some(type_id) = self.type_to_type_id.get(acorn_type) {
             return *type_id;
         }
@@ -89,8 +85,9 @@ impl TypeStore {
         } else {
             None
         };
-        let id =
-            TypeId::new(u16::try_from(self.type_id_to_type.len()).expect("type store exhausted"));
+        let id = ClosedType::new(
+            u16::try_from(self.type_id_to_type.len()).expect("type store exhausted"),
+        );
         self.closed
             .push(arrow.unwrap_or(ClosedTypeKind::Ground(GroundTypeId(id))));
         self.type_id_to_type.push(acorn_type.clone());
@@ -99,23 +96,20 @@ impl TypeStore {
     }
 
     /// Resolve a declaration without extending the type store.
-    pub fn get_closed_type(
-        &self,
-        ty: &AcornType,
-    ) -> Result<super::closed_type::ClosedType, String> {
+    pub fn get_closed_type(&self, ty: &AcornType) -> Result<ClosedType, String> {
         self.type_id(ty)
             .ok_or_else(|| format!("unregistered type: {ty}"))
     }
 
-    pub(crate) fn type_id(&self, ty: &AcornType) -> Option<TypeId> {
+    fn type_id(&self, ty: &AcornType) -> Option<ClosedType> {
         self.type_to_type_id.get(ty).copied()
     }
 
-    pub(crate) fn try_get_type(&self, type_id: TypeId) -> Option<&AcornType> {
+    pub(crate) fn try_get_type(&self, type_id: ClosedType) -> Option<&AcornType> {
         self.type_id_to_type.get(usize::from(type_id))
     }
 
-    pub fn get_type(&self, type_id: TypeId) -> &AcornType {
+    pub fn get_type(&self, type_id: ClosedType) -> &AcornType {
         &self.type_id_to_type[usize::from(type_id)]
     }
 
@@ -189,7 +183,7 @@ impl TypeStore {
             _ => false,
         }
     }
-    pub fn is_instance_of(&self, ty: TypeId, class: TypeclassId) -> bool {
+    pub fn is_instance_of(&self, ty: ClosedType, class: TypeclassId) -> bool {
         let Some(class) = self.get_typeclass(class) else {
             return false;
         };
@@ -239,15 +233,15 @@ impl TypeStore {
 }
 
 impl TypeStore {
-    pub fn closed_type(&self, id: TypeId) -> Option<&ClosedTypeKind> {
+    pub fn closed_type(&self, id: ClosedType) -> Option<&ClosedTypeKind> {
         self.closed.get(usize::from(id))
     }
     /// Applications and arrows cannot be used as a constructor atom.
-    pub fn get_ground_type_id(&self, id: TypeId) -> Option<GroundTypeId> {
+    pub fn get_ground_type_id(&self, id: ClosedType) -> Option<GroundTypeId> {
         self.closed_type(id)?.as_ground()
     }
     /// Return the bare constructor, independent of its arguments.
-    pub fn get_constructor_id(&self, id: TypeId) -> Option<GroundTypeId> {
+    pub fn get_constructor_id(&self, id: ClosedType) -> Option<GroundTypeId> {
         match self.closed_type(id)? {
             ClosedTypeKind::Application { constructor, .. } => Some(*constructor),
             ClosedTypeKind::Ground(g) if matches!(self.get_type(id), AcornType::Data(..)) => {
@@ -256,7 +250,7 @@ impl TypeStore {
             _ => None,
         }
     }
-    pub fn get_function_info(&self, id: TypeId) -> Option<(TypeId, TypeId)> {
+    pub fn get_function_info(&self, id: ClosedType) -> Option<(ClosedType, ClosedType)> {
         self.closed_type(id)?.as_pi()
     }
 }
@@ -268,12 +262,12 @@ fn intern_curried_suffixes_in_the_same_store() {
     let (a, rest) = types.get_function_info(id).unwrap();
     assert_eq!(types.get_ground_type_id(a).unwrap().to_closed_type(), BOOL);
     assert_eq!(types.get_ground_type_id(rest), None);
-    assert_eq!(types.get_ground_type_id(TypeId::MAX), None);
+    assert_eq!(types.get_ground_type_id(ClosedType::MAX), None);
     assert_eq!(a, BOOL);
     assert_eq!(types.get_function_info(rest), Some((BOOL, BOOL)));
     assert_eq!(types.add_type(&f), id);
     assert_eq!(types.closed.len(), types.type_id_to_type.len());
-    assert!(types.closed_type(TypeId::MAX).is_none());
+    assert!(types.closed_type(ClosedType::MAX).is_none());
 }
 
 #[test]
@@ -302,7 +296,11 @@ fn parameterized_types_keep_constructor_and_ordered_arguments() {
 impl TypeStore {
     /// Consume one arrow. Neither the argument nor the result needs to
     /// reconstruct a surface type in the middle of a kernel traversal.
-    pub(crate) fn apply_argument(&self, head: TypeId, arg: TypeId) -> Result<TypeId, &'static str> {
+    pub(crate) fn apply_argument(
+        &self,
+        head: ClosedType,
+        arg: ClosedType,
+    ) -> Result<ClosedType, &'static str> {
         self.closed_type(head)
             .ok_or("unregistered function type")?
             .apply(arg)
