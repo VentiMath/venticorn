@@ -862,3 +862,36 @@ fn a_rewrite_keeps_pattern_only_binders_after_reversing() {
     };
     assert_eq!(*info.replacement, new);
 }
+
+#[test]
+fn backward_projection_reconstructs_the_conclusion_scope() {
+    use crate::{
+        acorn_type::AcornType,
+        kernel::{kernel_context::KernelContext, local_context::LocalContext},
+        term::BOOL,
+    };
+    let input = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
+    let fun = AcornType::new_functional(vec![input.clone(), AcornType::Bool], AcornType::Bool);
+    let (mut k, _) = KernelContext::test_constants(&[fun, AcornType::Bool, AcornType::Bool], true);
+    let arg = k.add_type(&input);
+    let local = LocalContext::new(vec![arg, BOOL]);
+    let ground = LocalContext::empty();
+    let pattern = ProofStep::mock_from_clause(
+        Clause::parse_with_context("c0(x0, x1) = x1", &local, &k).unwrap(),
+    );
+    let target =
+        ProofStep::mock_from_clause(Clause::parse_with_context("c1 != c2", &ground, &k).unwrap());
+    let left =
+        target.clause.literals[0].left == Term::parse_with_context("c1", &ground, &k).unwrap();
+    let mut tree = crate::rewrite_tree::RewriteTree::new();
+    tree.insert_literal(0, &pattern.clause.literals[0]);
+    let result = tree.get_rewrites(&Term::parse_with_context("c1", &ground, &k).unwrap(), 0);
+    let step =
+        ProofStep::directed_rewrite(0, &pattern, 1, &target, left, &[], false, &result[0].term);
+    step.validate_conclusion(&k).unwrap();
+    assert_eq!(step.clause.get_local_context().unwrap().var_types, [arg]);
+    let Rule::Rewrite(trace) = step.rule else {
+        panic!("missing rewrite")
+    };
+    assert_eq!(*trace.replacement, result[0].term);
+}
