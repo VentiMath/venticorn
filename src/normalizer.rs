@@ -15,16 +15,16 @@ use crate::monomorphizer::Monomorphizer;
 use crate::names::GlobalName;
 #[cfg(test)]
 use crate::names::LocalName;
-use crate::normalization_map::{check_normalized_type, NormalizationMap};
 use crate::proof_scope::ProofScope;
 use crate::proof_step::{ProofStep, Truthiness};
 use crate::proposition::MonomorphicProposition;
 use crate::source::SourceType;
+use crate::symbol_table::{check_normalized_type, SymbolTable};
 use crate::term::{Term, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub use crate::normalization_map::NewConstantType;
+pub use crate::symbol_table::NewConstantType;
 
 use crate::kernel::extended_term::{Branching, ExtendedTerm, Guard};
 
@@ -218,7 +218,7 @@ pub struct Normalizer {
     // clause-local variable numbers used to apply it.
     lifted_lambdas: Vec<(AcornValue, Term)>,
 
-    map: NormalizationMap,
+    map: SymbolTable,
 }
 
 impl Normalizer {
@@ -233,7 +233,7 @@ impl Normalizer {
             witnesses: WitnessIndex::default(),
             closed_lambdas: Vec::new(),
             lifted_lambdas: Vec::new(),
-            map: NormalizationMap::new(),
+            map: SymbolTable::new(),
         }
     }
 

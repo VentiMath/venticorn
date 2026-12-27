@@ -43,7 +43,7 @@ pub mod monomorphizer;
 pub(crate) use elaborator::named_entity;
 pub use elaborator::names;
 pub use elaborator::node;
-pub mod normalization_map;
+pub use kernel::symbol_table;
 pub mod normalizer;
 #[cfg(feature = "onnx")]
 pub use saturation::ort_model;

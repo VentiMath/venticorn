@@ -68,7 +68,7 @@ impl From<bool> for NewConstantType {
 /// uses this single owner. Equality assumptions remain explicit proof clauses;
 /// production normalization does not activate the explicit low-level alias API.
 #[derive(Clone)]
-pub struct NormalizationMap {
+pub struct SymbolTable {
     constants: ConstantMap,
     types: TypeStore,
     // Complete instances map to their atom and effective type ID.
@@ -79,7 +79,7 @@ pub struct NormalizationMap {
     constant_types: HashMap<GlobalName, TypeId>,
 }
 
-impl NormalizationMap {
+impl SymbolTable {
     pub fn new() -> Self {
         Self {
             constants: ConstantMap::new(),
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn shared_mapping_preserves_names_phantom_actuals_and_clone_state() {
-        let mut map = NormalizationMap::new();
+        let mut map = SymbolTable::new();
         assert_eq!(map.get_type(EMPTY), &AcornType::Empty);
         assert_eq!(map.get_type(BOOL), &AcornType::Bool);
         let global = GlobalName::new(
@@ -469,7 +469,7 @@ mod alias_tests {
 
     #[test]
     fn explicit_alias_registration_requires_a_typed_target_and_fixed_matching_metadata() {
-        let mut map = NormalizationMap::new();
+        let mut map = SymbolTable::new();
         let target = constant("target", vec![], AcornType::Bool);
         let source = constant("source", vec![AcornType::Bool], AcornType::Bool);
         assert!(map
@@ -509,7 +509,7 @@ mod alias_tests {
 
     #[test]
     fn existing_atom_and_type_conflicts_leave_registered_identity_unchanged() {
-        let mut map = NormalizationMap::new();
+        let mut map = SymbolTable::new();
         let target = constant("target", vec![], AcornType::Bool);
         let target_term = map.term_from_constant(&target, false).unwrap();
         let wrong_type = ConstantInstance {
