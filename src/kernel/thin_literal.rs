@@ -211,3 +211,30 @@ impl Ord for ThinLiteral {
             .then_with(|| other.extended_kbo_cmp(self))
     }
 }
+
+impl ThinLiteral {
+    pub fn try_parse(s: &str) -> Result<Self, &'static str> {
+        let s = s.trim();
+        let mut lit = if let Some((a, b)) = s.split_once(" != ") {
+            Self::not_equals(ThinTerm::try_parse(a)?, ThinTerm::try_parse(b)?)
+        } else if let Some((a, b)) = s.split_once(" = ") {
+            Self::equals(ThinTerm::try_parse(a)?, ThinTerm::try_parse(b)?)
+        } else if let Some(t) = s.strip_prefix("not ") {
+            Self::negative(ThinTerm::try_parse(t)?)
+        } else {
+            Self::positive(ThinTerm::try_parse(s)?)
+        };
+        if !lit.is_normalized() {
+            lit.flip();
+        }
+        Ok(lit)
+    }
+    pub fn parse(s: &str) -> Self {
+        Self::try_parse(s).expect("invalid compact literal")
+    }
+}
+#[test]
+fn parse_signed_literal() {
+    assert_eq!(ThinLiteral::parse("not c0(x0)").to_string(), "not c0(x0)");
+    assert!(ThinLiteral::try_parse("x0 = x1 = c0").is_err());
+}
