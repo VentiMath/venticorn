@@ -180,10 +180,11 @@ impl VariableMap {
     /// Callers must still ground them before passing a clause to the checker.
     pub fn keep_unmapped(&mut self, clause: &Clause) -> Result<(), &'static str> {
         let mut missing = std::collections::BTreeMap::new();
-        for (ty, atom) in clause.literals.iter().flat_map(Literal::typed_atoms) {
-            let Atom::Variable(id) = atom else {
-                continue;
-            };
+        for (id, ty) in clause
+            .literals
+            .iter()
+            .flat_map(|lit| lit.left.iter_vars().chain(lit.right.iter_vars()))
+        {
             if let Some(term) = self.get_mapping(id) {
                 if term.get_term_type() != ty {
                     return Err("mistyped proof substitution");

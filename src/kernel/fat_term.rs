@@ -351,7 +351,7 @@ impl Term {
     }
 
     /// Traverse in first-occurrence order using one reusable argument stack.
-    fn subterms(&self) -> impl Iterator<Item = &Self> {
+    pub(crate) fn subterms(&self) -> impl Iterator<Item = &Self> {
         let mut pending = vec![self];
         std::iter::from_fn(move || {
             let term = pending.pop()?;
@@ -822,4 +822,30 @@ fn failed_renumbering_preserves_a_typed_term() {
         .unwrap();
     assert_eq!(scope.var_types, vec![BOOL]);
     assert_eq!(t.atomic_variable(), Some(0));
+}
+
+impl Term {
+    /// Preserve repeated occurrences and the original function type of applied heads.
+    pub fn collect_vars(
+        &self,
+        local: &super::local_context::LocalContext,
+    ) -> Result<Vec<(AtomId, TypeId)>, &'static str> {
+        self.iter_vars()
+            .map(|(id, ty)| {
+                if local.get_var_type(id.into()) != Some(ty) {
+                    return Err("variable type mismatch");
+                }
+                Ok((id, ty))
+            })
+            .collect()
+    }
+
+    pub fn typed_atoms_in(
+        &self,
+        local: &super::local_context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Vec<(TypeId, Atom)>, &'static str> {
+        self.get_term_type_with_context(local, kernel)?;
+        Ok(self.typed_atoms())
+    }
 }
