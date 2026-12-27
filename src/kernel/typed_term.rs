@@ -127,10 +127,6 @@ impl Term {
         &self.args[index]
     }
 
-    pub fn iter_args(&self) -> impl Iterator<Item = &Term> {
-        self.args.iter()
-    }
-
     pub fn num_args(&self) -> usize {
         self.args.len()
     }
@@ -708,7 +704,7 @@ impl Term {
     ) -> Result<ClosedType, &'static str> {
         let head = self.get_head_type_with_context(local, kernel)?;
         let mut result = head;
-        for arg in self.iter_args() {
+        for arg in self.args() {
             let argument = arg.get_term_type_with_context(local, kernel)?;
             result = kernel.type_store().apply_argument(result, argument)?;
         }

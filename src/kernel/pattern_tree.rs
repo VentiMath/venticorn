@@ -96,7 +96,7 @@ impl<T> ApplicationTree<T> {
                 a => Edge::Symbol(a, t.get_head_type()),
             };
             id = tree.edge(id, edge);
-            for arg in t.iter_args() {
+            for arg in t.args() {
                 id = encode(tree, id, arg, slots);
             }
             id
