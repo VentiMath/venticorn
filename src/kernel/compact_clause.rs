@@ -404,7 +404,6 @@ impl ThinClause {
 #[test]
 fn compact_reductions_use_the_parent_signature() {
     use super::compact_term::ThinTerm;
-    use crate::term::BOOL;
     let k = super::kernel_context::KernelContext::new();
     let c = ThinClause::new(
         vec![ThinLiteral::equals(
