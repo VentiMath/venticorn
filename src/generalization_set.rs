@@ -1,6 +1,6 @@
 // Modified for Venticorn.
-use crate::application_tree::ApplicationTree as PatternTree;
 use crate::clause::Clause;
+use crate::kernel::pattern_tree::ApplicationTree as PatternTree;
 use crate::literal::Literal;
 use crate::term::Term;
 use std::cmp::Ordering;
