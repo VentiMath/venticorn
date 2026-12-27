@@ -1,4 +1,5 @@
 // Modified for Venticorn.
+use super::closed_type::{ClosedType, GroundTypeId};
 use std::collections::HashMap;
 
 use crate::acorn_type::{AcornType, Typeclass};
@@ -27,6 +28,7 @@ pub struct TypeStore {
 
     // type_id_to_type[type_id] is the AcornType
     type_id_to_type: Vec<AcornType>,
+    closed: Vec<ClosedType>,
     classes: Vec<Typeclass>,
     class_ids: HashMap<Typeclass, TypeclassId>,
     scope: ProofScope,
@@ -43,6 +45,7 @@ impl TypeStore {
         let mut map = TypeStore {
             type_to_type_id: HashMap::new(),
             type_id_to_type: vec![],
+            closed: vec![],
             classes: vec![],
             class_ids: HashMap::new(),
             scope: ProofScope::default(),
@@ -76,8 +79,19 @@ impl TypeStore {
             }
             _ => {}
         }
+        // Register proper suffixes before assigning the outer ID. Only
+        // complete signatures enter the two parallel tables.
+        let arrow = if let AcornType::Function(f) = acorn_type {
+            let input = self.type_id(&f.arg_types[0]).unwrap();
+            let output = self.add_type(&f.applied_type(1));
+            Some(ClosedType::Pi { input, output })
+        } else {
+            None
+        };
         let id =
             TypeId::new(u16::try_from(self.type_id_to_type.len()).expect("type store exhausted"));
+        self.closed
+            .push(arrow.unwrap_or(ClosedType::Ground(GroundTypeId(id))));
         self.type_id_to_type.push(acorn_type.clone());
         self.type_to_type_id.insert(acorn_type.clone(), id);
         id
@@ -209,4 +223,25 @@ impl TypeStore {
             }
         }
     }
+}
+
+impl TypeStore {
+    pub fn closed_type(&self, id: TypeId) -> Option<&ClosedType> {
+        self.closed.get(usize::from(id))
+    }
+    pub fn get_function_info(&self, id: TypeId) -> Option<(TypeId, TypeId)> {
+        self.closed_type(id)?.as_pi()
+    }
+}
+#[test]
+fn intern_curried_suffixes_in_the_same_store() {
+    let mut types = TypeStore::new();
+    let f = AcornType::functional(vec![AcornType::Bool, AcornType::Bool], AcornType::Bool);
+    let id = types.add_type(&f);
+    let (a, rest) = types.get_function_info(id).unwrap();
+    assert_eq!(a, BOOL);
+    assert_eq!(types.get_function_info(rest), Some((BOOL, BOOL)));
+    assert_eq!(types.add_type(&f), id);
+    assert_eq!(types.closed.len(), types.type_id_to_type.len());
+    assert!(types.closed_type(TypeId::MAX).is_none());
 }
