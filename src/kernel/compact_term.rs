@@ -102,7 +102,7 @@ use super::atom::AtomId;
 use super::local_context::LocalContext;
 use super::symbol::Symbol;
 use super::symbol_table::SymbolTable;
-use crate::term::{TypeId, BOOL};
+use crate::term::{ClosedType, BOOL};
 
 impl ThinTerm {
     pub fn is_atomic(&self) -> bool {
@@ -230,7 +230,7 @@ impl ThinTerm {
         head: Atom,
         context: &LocalContext,
         table: &SymbolTable,
-    ) -> Result<TypeId, &'static str> {
+    ) -> Result<ClosedType, &'static str> {
         let id = match head {
             Atom::True => BOOL,
             Atom::Variable(i) => context
@@ -246,7 +246,7 @@ impl ThinTerm {
         &self,
         context: &LocalContext,
         table: &SymbolTable,
-    ) -> Result<TypeId, &'static str> {
+    ) -> Result<ClosedType, &'static str> {
         Self::head_type(*self.get_head_atom(), context, table)
     }
 
@@ -271,15 +271,15 @@ impl ThinTerm {
         &self,
         context: &LocalContext,
         table: &SymbolTable,
-    ) -> Result<TypeId, &'static str> {
+    ) -> Result<ClosedType, &'static str> {
         self.resolve(context, table, |_, _, _, _| {})
     }
     fn resolve(
         &self,
         context: &LocalContext,
         table: &SymbolTable,
-        mut visit: impl FnMut(Atom, TypeId, TypeId, usize),
-    ) -> Result<TypeId, &'static str> {
+        mut visit: impl FnMut(Atom, ClosedType, ClosedType, usize),
+    ) -> Result<ClosedType, &'static str> {
         let root = self.get_head_type(context, table)?;
         // Keep both the original head and the remaining type. A partial
         // application needs the former for reconstruction and the latter for checking.
@@ -656,14 +656,14 @@ impl ThinTerm {
         &self,
         local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
-    ) -> Result<TypeId, &'static str> {
+    ) -> Result<ClosedType, &'static str> {
         self.get_head_type(local, kernel)
     }
     pub fn get_term_type_with_context(
         &self,
         local: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
-    ) -> Result<TypeId, &'static str> {
+    ) -> Result<ClosedType, &'static str> {
         self.get_term_type(local, kernel)
     }
 }
@@ -724,7 +724,7 @@ impl ThinTerm {
     pub fn collect_vars(
         &self,
         local: &LocalContext,
-    ) -> Result<Vec<(AtomId, TypeId)>, &'static str> {
+    ) -> Result<Vec<(AtomId, ClosedType)>, &'static str> {
         self.iter_atoms()
             .filter_map(|a| match a {
                 Atom::Variable(i) => Some(*i),

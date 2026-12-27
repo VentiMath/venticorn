@@ -442,7 +442,7 @@ impl TermGraph {
     // Inserts the head of the provided term as an atom.
     // If it's already in the graph, return the existing term id.
     // Otherwise, make a new term id and give it a new group.
-    fn insert_atom(&mut self, atom: Atom, signature: crate::term::TypeId) -> TermId {
+    fn insert_atom(&mut self, atom: Atom, signature: crate::term::ClosedType) -> TermId {
         let key = Decomposition::Atomic(atom);
         if let Some(&id) = self.decompositions.get(&key) {
             return id;
