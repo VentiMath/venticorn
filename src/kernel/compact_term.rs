@@ -912,7 +912,7 @@ fn applied_variable_projection_matches_typed_order() {
     let out = t.normalize_var_ids_with_types(&scope).unwrap();
     assert_eq!(out, typed.normalize_var_ids_with_types(&scope).unwrap());
     assert_eq!(t.materialize(&out, &k).unwrap(), typed);
-    assert_eq!(out.var_types, vec![f, BOOL]);
+    assert_eq!(out.types(), vec![f, BOOL]);
 }
 
 #[test]

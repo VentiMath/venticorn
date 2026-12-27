@@ -852,10 +852,7 @@ fn a_rewrite_keeps_pattern_only_binders_after_reversing() {
     let new = Term::parse_with_context("c0(x1, c1)", &local, &k).unwrap();
     let step = ProofStep::directed_rewrite(0, &pattern, 1, &target, left, &[], false, &new);
     step.validate_conclusion(&k).unwrap();
-    assert_eq!(
-        step.clause.get_local_context().unwrap().var_types,
-        vec![BOOL]
-    );
+    assert_eq!(step.clause.get_local_context().unwrap().types(), vec![BOOL]);
     assert_eq!(step.clause, parse("c0(x0, c1) != c2"));
     let Rule::Rewrite(info) = step.rule else {
         panic!("missing rewrite")
@@ -889,7 +886,7 @@ fn backward_projection_reconstructs_the_conclusion_scope() {
     let step =
         ProofStep::directed_rewrite(0, &pattern, 1, &target, left, &[], false, &result[0].term);
     step.validate_conclusion(&k).unwrap();
-    assert_eq!(step.clause.get_local_context().unwrap().var_types, [arg]);
+    assert_eq!(step.clause.get_local_context().unwrap().types(), [arg]);
     let Rule::Rewrite(trace) = step.rule else {
         panic!("missing rewrite")
     };

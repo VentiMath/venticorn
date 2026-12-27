@@ -391,7 +391,7 @@ fn reversing_a_literal_uses_one_permutation() {
     };
     let (_, left, out) = l.normalized_reversed_in(&local).unwrap();
     assert_eq!(left.atomic_variable(), Some(0));
-    assert_eq!(out.var_types, vec![crate::term::BOOL]);
+    assert_eq!(out.types(), vec![crate::term::BOOL]);
 }
 
 impl Literal {

@@ -763,7 +763,7 @@ fn failed_renumbering_preserves_a_typed_term() {
     let scope = t
         .normalize_var_ids_with_types(&LocalContext::new(vec![EMPTY, EMPTY, BOOL]))
         .unwrap();
-    assert_eq!(scope.var_types, vec![BOOL]);
+    assert_eq!(scope.types(), vec![BOOL]);
     assert_eq!(t.atomic_variable(), Some(0));
 }
 
