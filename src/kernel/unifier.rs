@@ -36,6 +36,7 @@ impl Scope {
 // We do need a mapping for the output because we may have two complex terms in the output
 // scope that we need to unify, and during this unification we may discover that previously
 // unrelated variables now need to relate to each other.
+#[derive(Clone)]
 pub struct Unifier {
     maps: Vec<VariableMap>,
 }
@@ -945,4 +946,58 @@ impl std::fmt::Display for Unifier {
         }
         Ok(())
     }
+}
+
+use super::context::LocalContext;
+use super::kernel_context::KernelContext;
+
+/// Checked boundary for terms whose declarations are external to the term.
+/// Each input gets its own namespace. The unifier allocates output slots.
+pub struct ScopedUnifier<'k> {
+    kernel: &'k KernelContext,
+    scopes: Vec<LocalContext>,
+    engine: Unifier,
+}
+impl<'k> ScopedUnifier<'k> {
+    pub fn new(kernel: &'k KernelContext) -> Self {
+        Self {
+            kernel,
+            scopes: vec![LocalContext::empty()],
+            engine: Unifier::with_scopes(1),
+        }
+    }
+    pub fn add_input(&mut self, local: LocalContext) -> Scope {
+        self.scopes.push(local);
+        self.engine.add_scope()
+    }
+    pub fn output_context(&self) -> &LocalContext {
+        &self.scopes[0]
+    }
+    pub fn kernel_context(&self) -> &KernelContext {
+        self.kernel
+    }
+    pub fn into_maps(self) -> impl Iterator<Item = (Scope, VariableMap)> {
+        self.engine.into_maps()
+    }
+    pub fn input(&self, scope: Scope) -> Result<&LocalContext, &'static str> {
+        if scope == Scope::OUTPUT {
+            return Err("expected an input scope");
+        }
+        self.scopes.get(scope.get()).ok_or("missing input scope")
+    }
+    pub fn check_input(&self, scope: Scope, t: &Term) -> Result<(), &'static str> {
+        t.get_term_type_with_context(self.input(scope)?, self.kernel)?;
+        Ok(())
+    }
+}
+#[test]
+fn input_namespaces_are_independent() {
+    let k = KernelContext::new();
+    let mut u = ScopedUnifier::new(&k);
+    let a = u.add_input(LocalContext::new(vec![crate::term::BOOL]));
+    let b = u.add_input(LocalContext::empty());
+    let x = Term::atom(crate::term::BOOL, Atom::Variable(0));
+    assert!(u.check_input(a, &x).is_ok());
+    assert!(u.check_input(b, &x).is_err());
+    assert!(u.check_input(Scope::OUTPUT, &x).is_err());
 }
