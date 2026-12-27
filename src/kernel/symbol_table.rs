@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use crate::acorn_type::AcornType;
 use crate::acorn_value::{AcornValue, ConstantInstance};
-use crate::atom::{Atom, AtomId};
+use crate::atom::{Atom, AtomId, Symbol};
 use crate::clause::Clause;
 use crate::constant_map::ConstantMap;
 use crate::literal::Literal;
@@ -72,7 +72,7 @@ pub struct SymbolTable {
     constants: ConstantMap,
     types: TypeStore,
     // Complete instances map to their atom and effective type ID.
-    monomorph_to_id: HashMap<ConstantInstance, (Atom, TypeId)>,
+    monomorph_to_id: HashMap<ConstantInstance, (Symbol, TypeId)>,
 
     // Reverse entries retain every ordered actual and the canonical owner.
     id_to_monomorph: Vec<ConstantInstance>,
@@ -88,6 +88,10 @@ impl SymbolTable {
             monomorph_to_id: HashMap::new(),
             constant_types: HashMap::new(),
         }
+    }
+
+    pub fn get_symbol(&self, name: &GlobalName) -> Option<Symbol> {
+        self.constants.symbol_for_name(name)
     }
 
     /// Intern the complete canonical identity with the existing locality rule.
@@ -182,7 +186,7 @@ impl SymbolTable {
         let name = constant.global_name();
         let atom = self
             .constants
-            .atom_for_name(name)
+            .symbol_for_name(name)
             .ok_or_else(|| format!("unrecognized constant: {name}"))?;
         let ty = *self
             .constant_types
@@ -191,7 +195,7 @@ impl SymbolTable {
         if self.get_type(ty) != &constant.instance_type {
             return Err("constant identity already has a different type".into());
         }
-        Ok(Term::atom(ty, atom))
+        Ok(Term::atom(ty, Atom::Symbol(atom)))
     }
 
     /// Intern a fixed non-generic constant while recording its effective type.
@@ -212,9 +216,9 @@ impl SymbolTable {
             }
         }
         let type_id = self.add_type(&constant.instance_type);
-        let atom = self.add_constant_named(constant.key(), local);
+        let atom = self.constants.intern(constant.key(), local);
         self.constant_types.insert(constant.key(), type_id);
-        Ok(Term::atom(type_id, atom))
+        Ok(Term::atom(type_id, Atom::Symbol(atom)))
     }
 
     /// Explicit low-level alias registration; this operation grants no proof authority.
@@ -229,7 +233,7 @@ impl SymbolTable {
         Self::check_alias_metadata(&instance, target, constant_type)?;
         let atom = self
             .constants
-            .atom_for_name(target)
+            .symbol_for_name(target)
             .ok_or("alias target is not registered")?;
         let type_id = *self
             .constant_types
@@ -270,7 +274,7 @@ impl SymbolTable {
             return Err("alias target must be a non-parameterized constant".into());
         }
         if let Some((atom, type_id)) = self.monomorph_mapping(&instance) {
-            if self.constants.atom_for_name(target.global_name()) != Some(atom)
+            if self.constants.symbol_for_name(target.global_name()) != Some(atom)
                 || self.get_type(type_id) != &target.instance_type
             {
                 return Err("instantiated constant already has a different atom".into());
@@ -326,7 +330,7 @@ impl SymbolTable {
 
     pub(crate) fn known_monomorph(&self, instance: &ConstantInstance) -> Option<Term> {
         self.monomorph_mapping(instance)
-            .map(|(atom, ty)| Term::atom(ty, atom))
+            .map(|(atom, ty)| Term::atom(ty, Atom::Symbol(atom)))
     }
 
     // The supplied instance must be fully monomorphic.
@@ -334,21 +338,21 @@ impl SymbolTable {
         let (atom, ty) = self
             .register_monomorph(instance)
             .expect("too many monomorphic instances");
-        Term::atom(ty, atom)
+        Term::atom(ty, Atom::Symbol(atom))
     }
 
     /// Reuse explicit aliases and retain the complete parameter list in the key.
     pub(crate) fn register_monomorph(
         &mut self,
         instance: &ConstantInstance,
-    ) -> Result<(Atom, TypeId), String> {
+    ) -> Result<(Symbol, TypeId), String> {
         if let Some(mapping) = self.monomorph_mapping(instance) {
             return Ok(mapping);
         }
         let id = AtomId::try_from(self.id_to_monomorph.len())
             .map_err(|_| "too many monomorphic instances")?;
         let mapping = (
-            Atom::Symbol(crate::atom::Symbol::Monomorph(id)),
+            Symbol::Monomorph(id),
             self.add_type(&instance.instance_type),
         );
         self.id_to_monomorph.push(instance.clone());
@@ -356,14 +360,17 @@ impl SymbolTable {
         Ok(mapping)
     }
 
-    pub(crate) fn monomorph_mapping(&self, instance: &ConstantInstance) -> Option<(Atom, TypeId)> {
+    pub(crate) fn monomorph_mapping(
+        &self,
+        instance: &ConstantInstance,
+    ) -> Option<(Symbol, TypeId)> {
         self.monomorph_to_id.get(instance).copied()
     }
 
     fn record_alias(
         &mut self,
         instance: ConstantInstance,
-        atom: Atom,
+        atom: Symbol,
         type_id: TypeId,
     ) -> Result<(), String> {
         let mapping = (atom, type_id);

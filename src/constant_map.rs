@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::atom::{Atom, AtomId};
+use crate::atom::{Atom, AtomId, Symbol};
 use crate::module::ModuleId;
 use crate::names::{GlobalName, LocalName};
 
@@ -25,7 +25,7 @@ pub struct ConstantMap {
     // Inverse map of constants.
     // The GlobalName -> Atom lookup direction.
     // Explicit compatibility aliases may share an atom; normalization never adds them.
-    name_to_atom: HashMap<GlobalName, Atom>,
+    name_to_symbol: HashMap<GlobalName, Symbol>,
 }
 
 impl ConstantMap {
@@ -33,7 +33,7 @@ impl ConstantMap {
         ConstantMap {
             global_constants: vec![],
             local_constants: vec![],
-            name_to_atom: HashMap::new(),
+            name_to_symbol: HashMap::new(),
         }
     }
 
@@ -44,23 +44,29 @@ impl ConstantMap {
 
     /// Intern a complete canonical name without reparsing its display spelling.
     pub fn add_constant_named(&mut self, name: GlobalName, local: bool) -> Atom {
+        Atom::Symbol(self.intern(name, local))
+    }
+
+    pub(crate) fn intern(&mut self, name: GlobalName, local: bool) -> Symbol {
         assert!(
             !name.is_internal(),
             "skolem constants should not be stored in the ConstantMap"
         );
-        if let Some(&atom) = self.name_to_atom.get(&name) {
+        if let Some(&atom) = self.name_to_symbol.get(&name) {
             return atom;
         }
         let atom = if local {
-            let atom_id = self.local_constants.len() as AtomId;
+            let atom_id =
+                AtomId::try_from(self.local_constants.len()).expect("local constant capacity");
             self.local_constants.push(Some(name.clone()));
-            Atom::Symbol(crate::atom::Symbol::LocalConstant(atom_id))
+            Symbol::LocalConstant(atom_id)
         } else {
-            let atom_id = self.global_constants.len() as AtomId;
+            let atom_id =
+                AtomId::try_from(self.global_constants.len()).expect("global constant capacity");
             self.global_constants.push(Some(name.clone()));
-            Atom::Symbol(crate::atom::Symbol::GlobalConstant(atom_id))
+            Symbol::GlobalConstant(atom_id)
         };
-        self.name_to_atom.insert(name, atom);
+        self.name_to_symbol.insert(name, atom);
         atom
     }
 
@@ -68,12 +74,12 @@ impl ConstantMap {
         self.has_constant_named(&GlobalName::new(module, LocalName::from_legacy(name)))
     }
 
-    pub(crate) fn atom_for_name(&self, name: &GlobalName) -> Option<Atom> {
-        self.name_to_atom.get(name).copied()
+    pub(crate) fn symbol_for_name(&self, name: &GlobalName) -> Option<Symbol> {
+        self.name_to_symbol.get(name).copied()
     }
 
     pub fn has_constant_named(&self, name: &GlobalName) -> bool {
-        self.name_to_atom.contains_key(name)
+        self.name_to_symbol.contains_key(name)
     }
 
     // Compatibility operation: explicitly alias a name to an existing atom.
@@ -104,13 +110,13 @@ impl ConstantMap {
     /// This compatibility operation does not establish or record a proof premise.
     /// Rejected proposals leave the atom inventory unchanged.
     pub fn maybe_add_alias(&mut self, new: &GlobalName, old: &GlobalName) -> bool {
-        if self.name_to_atom.contains_key(new) {
+        if self.name_to_symbol.contains_key(new) {
             return false;
         }
-        let Some(&atom) = self.name_to_atom.get(old) else {
+        let Some(&atom) = self.name_to_symbol.get(old) else {
             return false;
         };
-        self.name_to_atom.insert(new.clone(), atom);
+        self.name_to_symbol.insert(new.clone(), atom);
         true
     }
 
