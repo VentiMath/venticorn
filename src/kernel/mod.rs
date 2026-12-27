@@ -15,3 +15,5 @@ pub mod unifier;
 pub mod variable_map;
 
 pub(crate) mod extended_term;
+
+pub mod symbol_table;
