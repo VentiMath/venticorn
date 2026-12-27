@@ -19,6 +19,7 @@ use crate::unifier::{Scope, Unifier};
 pub struct ActiveSet {
     // A vector for indexed reference
     steps: Vec<ProofStep>,
+    pub(super) arrows: std::sync::Arc<[Option<(crate::term::ClosedType, crate::term::ClosedType)>]>,
 
     // The long clauses (ie more than one literal) that we have proven.
     long_clauses: fxhash::FxHashSet<Clause>,
@@ -102,13 +103,14 @@ struct SubtermLocation {
 
     // This is the path from the root term to the subterm.
     // An empty path means the root, so the whole term is the relevant subterm.
-    path: Vec<usize>,
+    path: Vec<crate::term::PathStep>,
 }
 
 impl ActiveSet {
     pub fn new() -> ActiveSet {
         ActiveSet {
             steps: vec![],
+            arrows: Default::default(),
             long_clauses: fxhash::FxHashSet::default(),
             literal_set: LiteralSet::new(),
             positive_res_targets: FingerprintUnifier::new(),
@@ -376,8 +378,9 @@ impl ActiveSet {
         assert!(target_step.clause.len() == 1);
         let target_literal = &target_step.clause.literals[0];
 
+        let arrows = self.arrows.clone();
         for (target_left, u, _) in target_literal.both_term_pairs() {
-            u.visit_rewritable(|path, u_subterm| {
+            u.visit_rewritable(&arrows, |path, u_subterm| {
                 let u_subterm_id = if let Some(id) = self.subterm_map.get(&u_subterm) {
                     // We already have data for this subterm.
                     *id

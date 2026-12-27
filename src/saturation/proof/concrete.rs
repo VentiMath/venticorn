@@ -292,8 +292,13 @@ impl Proof<'_> {
                 return Err(CodeGenError::internal("rewrite target must be a unit"));
             };
             let source = target
-                .get_term_at_path(info.target_left, &info.path)
+                .get_term_at_path(
+                    info.target_left,
+                    &info.path,
+                    self.normalizer.kernel_context().type_store(),
+                )
                 .ok_or_else(|| CodeGenError::internal("bad rewrite position"))?;
+            let source = source.as_ref();
             if target.has_any_variable()
                 || source.get_term_type() != info.replacement.get_term_type()
             {
@@ -1653,7 +1658,7 @@ mod tests {
             1,
             &target,
             true,
-            &[0, 0],
+            &[crate::term::PathStep::Argument; 2],
             true,
             &Term::parse("c2(c0)"),
         );
@@ -1701,7 +1706,7 @@ mod tests {
             .is_err());
         let mut bad_path = make(true, "c2(c0)");
         if let Rule::Rewrite(info) = &mut bad_path.rule {
-            info.path = vec![42].into();
+            info.path = vec![crate::term::PathStep::Argument; 3].into();
         }
         assert!(proof
             .reconstruct_step(&bad_path, VariableMap::new())

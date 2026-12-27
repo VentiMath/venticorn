@@ -76,16 +76,21 @@ impl Literal {
         (literal, flipped)
     }
 
-    pub fn get_term_at_path(&self, left: bool, path: &[usize]) -> Option<&Term> {
+    pub fn get_term_at_path(
+        &self,
+        left: bool,
+        path: &[crate::term::PathStep],
+        types: &crate::type_store::TypeStore,
+    ) -> Option<std::borrow::Cow<'_, Term>> {
         let side = if left { &self.left } else { &self.right };
-        side.get_term_at_path(path)
+        side.application().at_path(path)?.materialize(types)
     }
 
     /// Replace a subterm and report whether the original sides traded places.
     pub fn replace_at_path(
         &self,
         left: bool,
-        path: &[usize],
+        path: &[crate::term::PathStep],
         replacement: Term,
     ) -> (Literal, bool) {
         let (side, other) = if left {
@@ -95,7 +100,8 @@ impl Literal {
         };
         let (output, flipped) = Self::new_with_flip(
             self.positive,
-            side.replace_at_path(path, replacement),
+            side.replace_application(path, replacement)
+                .expect("valid rewrite position"),
             other.clone(),
         );
         (output, flipped ^ !left)

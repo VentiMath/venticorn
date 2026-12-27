@@ -495,3 +495,10 @@ fn arbitrary_identity_includes_its_class_bound() {
         assert_eq!(store.add_type(&AcornType::Arbitrary(p)), ty);
     }
 }
+
+impl TypeStore {
+    /// Search needs only the registered arrow edges for typing partial applications.
+    pub(crate) fn arrows(&self) -> Vec<Option<(ClosedType, ClosedType)>> {
+        self.declarations.iter().map(|d| d.kind.as_pi()).collect()
+    }
+}

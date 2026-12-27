@@ -1172,7 +1172,13 @@ fn test_concrete_proof_with_equality_factoring() {
     );
 
     let c = checked_concrete_proof(&mut p, "main", "goal");
-    assert_eq!(c.direct, vec!["g(y) = h(y)", "h(y) != f(y)"]);
+    // The heuristic search rewrites the function itself by extensionality.
+    let equality = if cfg!(feature = "onnx") {
+        "g(y) = h(y)"
+    } else {
+        "g = h"
+    };
+    assert_eq!(c.direct, [equality, "h(y) != f(y)"]);
     assert_eq!(c.indirect, Vec::<String>::new());
 }
 
@@ -1210,10 +1216,16 @@ fn test_concrete_proof_with_equality_factoring_mixed_forwards() {
     let expected = if cfg!(feature = "onnx") {
         vec!["g(y) != h(y) or f(y) = h(y)", "g(y) = h(y)", "f(y) != h(y)"]
     } else {
-        vec!["g(y) = h(y)", "f(y) != h(y)"]
+        // Congruence already supplies the pointwise equality during replay.
+        vec!["f(y) != h(y)"]
     };
     assert_eq!(lines, expected);
-    assert_eq!(c.direct, vec!["g(y) = h(y)", "f(y) != h(y)"]);
+    let equality = if cfg!(feature = "onnx") {
+        "g(y) = h(y)"
+    } else {
+        "g = h"
+    };
+    assert_eq!(c.direct, [equality, "f(y) != h(y)"]);
     assert_eq!(c.indirect, Vec::<String>::new());
 }
 
