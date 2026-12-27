@@ -60,6 +60,7 @@ struct SearchState {
 
     // Number of proof steps activated, not counting Factual ones.
     nonfactual_activations: i32,
+    expansion_threshold: Option<i32>,
 
     // A failed setup invalidates any previous goal, even if a prefix already
     // produced a contradiction. Compatibility callers can still inspect the error.
@@ -126,11 +127,12 @@ impl SearchState {
     fn new(tokens: impl IntoIterator<Item = CancellationToken>) -> Self {
         Self {
             cancellation_tokens: tokens.into_iter().collect(),
-            active_set: ActiveSet::new(),
+            active_set: ActiveSet::for_search(),
             passive_set: PassiveSet::new(),
             final_step: None,
             useful_passive: vec![],
             nonfactual_activations: 0,
+            expansion_threshold: None,
             setup: Ok(None),
         }
     }
@@ -216,7 +218,7 @@ impl SearchState {
 
     // Activates the next clause from the queue, unless we're already done.
     // Returns whether the prover finished.
-    fn activate_next(&mut self) -> bool {
+    fn activate_next(&mut self, threshold: i32) -> bool {
         if self.setup.is_err() || self.final_step.is_some() {
             return true;
         }
@@ -226,6 +228,20 @@ impl SearchState {
             return true;
         }
 
+        // A variable alone matches every subterm of its type. Delay this
+        // fan-out until search needs it, sharing the original search budget.
+        if self.active_set.expansions_pending()
+            && (self.nonfactual_activations >= threshold || self.passive_set.is_empty())
+        {
+            let delayed = self.active_set.resume_expansions();
+            if !delayed.is_empty() && self.process_generated(delayed) {
+                return true;
+            }
+            if let Some(steps) = self.passive_set.get_contradiction() {
+                self.report_passive_contradiction(steps);
+                return true;
+            }
+        }
         let step = match self.passive_set.pop() {
             Some(step) => step,
             None => {
@@ -266,7 +282,9 @@ impl SearchState {
         // Generate new clauses
         let (alt_activated_id, generated_steps) = self.active_set.activate(activated_step);
         assert_eq!(activated_id, alt_activated_id);
-
+        self.process_generated(generated_steps)
+    }
+    fn process_generated(&mut self, generated_steps: Vec<ProofStep>) -> bool {
         let mut new_steps = vec![];
         for step in generated_steps {
             if step.finishes_proof() {
@@ -305,6 +323,19 @@ impl SearchState {
         if let Err(error) = &self.setup {
             return Outcome::Error(error.clone());
         }
+        // Larger premise sets create many more reverse matches. Give
+        // specific rewrites a longer head start there, reserving at least
+        // half of a normal activation budget for the unrestricted search.
+        // Keep short and shallow searches eager. A resumed editor search
+        // uses the same threshold as its first slice.
+        let threshold = if params.shallow_only || params.activation_limit < 1000 {
+            0
+        } else {
+            (*self
+                .expansion_threshold
+                .get_or_insert_with(|| self.passive_set.len().clamp(500, 1000) as i32))
+            .min(params.activation_limit / 2)
+        };
         let start_time = std::time::Instant::now();
         loop {
             if self
@@ -317,7 +348,7 @@ impl SearchState {
             if params.shallow_only && !self.passive_set.all_shallow {
                 return Outcome::Exhausted;
             }
-            if self.activate_next() {
+            if self.activate_next(threshold) {
                 // The prover terminated. Determine which outcome that is.
                 if let Some(final_step) = &self.final_step {
                     if final_step.truthiness == Truthiness::Counterfactual {
@@ -1618,4 +1649,17 @@ impl Processor {
     pub fn kernel_context(&self) -> &crate::kernel::kernel_context::KernelContext {
         self.normalizer.kernel_context()
     }
+}
+
+#[test]
+fn no_search_can_exhaust_with_pending_expansions() {
+    let mut search = SearchState::new([]);
+    search.active_set.activate(ProofStep::mock("c1(x0) = x0"));
+    let mut target = ProofStep::mock("c2 != c3");
+    target.truthiness = Truthiness::Hypothetical;
+    search.active_set.activate(target);
+    assert!(search.passive_set.is_empty());
+    assert!(search.active_set.expansions_pending());
+    search.activate_next(1000);
+    assert!(!search.active_set.expansions_pending());
 }
