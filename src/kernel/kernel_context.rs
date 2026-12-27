@@ -102,7 +102,7 @@ impl KernelContext {
     pub fn atom_str(&self, atom: &crate::atom::Atom) -> String {
         use crate::atom::Atom;
         match atom {
-            Atom::True => "true".to_string(),
+            Atom::Symbol(crate::atom::Symbol::True) => "true".to_string(),
             Atom::Symbol(crate::atom::Symbol::GlobalConstant(i)) => {
                 self.name_for_global_id(*i).to_string()
             }

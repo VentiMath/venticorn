@@ -6,6 +6,7 @@ use std::fmt;
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
 )]
 pub enum Symbol {
+    True,
     GlobalConstant(AtomId),
     #[serde(rename = "LocalConstant")]
     ScopedConstant(AtomId),
@@ -16,6 +17,7 @@ pub enum Symbol {
 impl fmt::Display for Symbol {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Self::True => f.write_str("true"),
             Self::GlobalConstant(i) => write!(f, "g{}", i),
             Self::ScopedConstant(i) => write!(f, "c{}", i),
             Self::Monomorph(i) => write!(f, "m{}", i),

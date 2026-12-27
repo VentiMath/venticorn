@@ -12,7 +12,6 @@ impl Weight {
     #[inline]
     pub(super) fn add<const COUNT: bool>(&mut self, atom: Atom) {
         match atom {
-            Atom::True => {}
             Atom::Variable(i) if COUNT => {
                 let slot = usize::from(i);
                 if self.variables.len() <= slot {
@@ -23,6 +22,7 @@ impl Weight {
             Atom::Variable(_) => {}
             Atom::Symbol(s) => {
                 let (id, tag) = match s {
+                    Symbol::True => return,
                     Symbol::GlobalConstant(i) => (i, 0),
                     Symbol::ScopedConstant(i) => (i, 1),
                     Symbol::Monomorph(i) => (i, 2),

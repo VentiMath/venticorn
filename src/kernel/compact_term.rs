@@ -232,7 +232,6 @@ impl ThinTerm {
         table: &SymbolTable,
     ) -> Result<ClosedType, &'static str> {
         let id = match head {
-            Atom::True => BOOL,
             Atom::Variable(i) => context
                 .get_var_type(usize::from(i))
                 .ok_or("unbound variable")?,

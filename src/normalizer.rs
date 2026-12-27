@@ -1124,7 +1124,7 @@ impl Normalizer {
     ) -> AcornValue {
         let acorn_type = self.map.get_type(atom_type).clone();
         match atom {
-            Atom::True => AcornValue::Bool(true),
+            Atom::Symbol(crate::atom::Symbol::True) => AcornValue::Bool(true),
             Atom::Symbol(crate::atom::Symbol::GlobalConstant(i)) => {
                 let name = self.map.name_for_global_id(*i).clone();
                 AcornValue::constant_named(name, vec![], acorn_type)

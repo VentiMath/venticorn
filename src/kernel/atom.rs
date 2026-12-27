@@ -12,7 +12,6 @@ pub use super::symbol::Symbol;
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(from = "OrderedAtom", into = "OrderedAtom")]
 pub enum Atom {
-    True,
     Variable(AtomId),
     Symbol(Symbol),
 }
@@ -66,7 +65,6 @@ impl PartialOrd for Atom {
 impl fmt::Display for Atom {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Atom::True => f.write_str("true"),
             Atom::Variable(i) => write!(f, "x{}", i),
             Atom::Symbol(s) => s.fmt(f),
         }
@@ -74,6 +72,10 @@ impl fmt::Display for Atom {
 }
 
 impl Atom {
+    /// Keep the historical spelling for existing callers and serialized terms.
+    #[allow(non_upper_case_globals)]
+    pub const True: Self = Self::Symbol(Symbol::True);
+
     pub fn new(s: &str) -> Atom {
         Atom::parse(s).unwrap_or_else(|| panic!("failed to parse atom: {s:?}"))
     }
