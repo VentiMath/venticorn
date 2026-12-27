@@ -12,7 +12,7 @@ description = "An automated theorem prover and mathematical programming language
 default = ["onnx"]
 # Accepted for existing build commands. All builds now store compact definitions.
 thin = []
-application-tree = []
+legacy-pattern-tree = []
 onnx = ["dep:ort", "dep:rand", "dep:tokenizers"]
 
 [dependencies]
