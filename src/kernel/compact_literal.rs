@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::kernel::atom::Atom;
 use crate::kernel::compact_term::ThinTerm;
 use crate::kernel::local_context::LocalContext;
-use crate::kernel::typed_term::TypeId;
+use crate::kernel::typed_term::ClosedType;
 
 /// A thin literal stores the structure of a literal without type information.
 /// Like Literal, it represents an equation (or inequality) between two terms.
@@ -249,7 +249,7 @@ impl ThinLiteral {
         &self,
         local: &LocalContext,
         kernel: &super::kernel_context::KernelContext,
-    ) -> Result<TypeId, &'static str> {
+    ) -> Result<ClosedType, &'static str> {
         let ty = self.left.get_term_type_with_context(local, kernel)?;
         if self.right.get_term_type_with_context(local, kernel)? != ty {
             return Err("incompatible literal types");

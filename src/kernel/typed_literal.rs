@@ -357,7 +357,7 @@ impl Literal {
         &self,
         local: &crate::kernel::local_context::LocalContext,
         kernel: &crate::kernel::kernel_context::KernelContext,
-    ) -> Result<crate::term::TypeId, &'static str> {
+    ) -> Result<crate::term::ClosedType, &'static str> {
         let ty = self.left.get_term_type_with_context(local, kernel)?;
         if ty != self.right.get_term_type_with_context(local, kernel)? {
             return Err("incompatible literal types");
