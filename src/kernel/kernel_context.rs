@@ -172,3 +172,39 @@ fn named_fixture_types_share_the_registered_signature() {
     let partial = f.get_head_type().apply(k.type_store(), arg).unwrap();
     assert_eq!(partial.apply(k.type_store(), arg), Some(crate::term::BOOL));
 }
+
+#[cfg(test)]
+impl KernelContext {
+    pub(crate) fn test_symbols(&mut self, names: &[&str], ty: &crate::acorn_type::AcornType) {
+        for name in names {
+            self.test_symbol(name, ty.clone());
+        }
+    }
+    pub(crate) fn test_local(
+        &mut self,
+        types: &[crate::acorn_type::AcornType],
+    ) -> super::local_context::LocalContext {
+        super::local_context::LocalContext::new(types.iter().map(|ty| self.add_type(ty)).collect())
+    }
+    pub(crate) fn test_clause(
+        &mut self,
+        text: &str,
+        variables: &[crate::acorn_type::AcornType],
+    ) -> Result<crate::clause::Clause, &'static str> {
+        let local = self.test_local(variables);
+        crate::clause::Clause::parse_with_context(text, &local, self)
+    }
+}
+#[test]
+fn fixture_clause_projects_sparse_variable_types() {
+    let mut k = KernelContext::new();
+    let item = k.test_datatype("Item");
+    k.test_symbols(&["first", "second"], &item);
+    let clause = k
+        .test_clause(
+            "x1 = c1",
+            &[crate::acorn_type::AcornType::Bool, item.clone()],
+        )
+        .unwrap();
+    assert_eq!(clause.get_local_context().unwrap(), k.test_local(&[item]));
+}
