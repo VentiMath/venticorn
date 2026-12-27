@@ -26,8 +26,7 @@ use std::sync::Arc;
 
 pub use crate::normalization_map::NewConstantType;
 
-mod extended_term;
-use extended_term::{Branching, ExtendedTerm, Guard};
+use crate::kernel::extended_term::{Branching, ExtendedTerm, Guard};
 
 /// Negation belongs to the result of the whole predicate. In particular,
 /// a negative argument cannot be turned into a negative application.

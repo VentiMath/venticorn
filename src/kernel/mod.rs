@@ -5,3 +5,13 @@ pub mod term;
 pub mod literal;
 
 pub mod clause;
+
+pub mod atom;
+
+pub mod cnf;
+
+pub mod unifier;
+
+pub mod variable_map;
+
+pub(crate) mod extended_term;
