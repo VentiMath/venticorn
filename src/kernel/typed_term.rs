@@ -312,11 +312,6 @@ impl Term {
         None
     }
 
-    // A higher order term is one that has a variable as its head.
-    pub fn is_higher_order(&self) -> bool {
-        matches!(self.head, Atom::Variable(_))
-    }
-
     /// Traverse in first-occurrence order using one reusable argument stack.
     pub(crate) fn subterms(&self) -> impl Iterator<Item = &Self> {
         let mut pending = vec![self];
