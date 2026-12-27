@@ -50,6 +50,9 @@ pub struct ActiveSet {
     // Subterm, occurrence and rule positions are append-only. Retain only
     // these handles while trying more specific deductions first.
     pending_expansions: Vec<(usize, usize, usize)>,
+    // Keep the trace for a successful prefix resolution. Recomputing
+    // unification after other activations could change its dependencies.
+    pending_resolutions: Vec<ProofStep>,
     delay_expansions: bool,
 }
 
@@ -116,10 +119,14 @@ impl ActiveSet {
             subterm_unifier: FingerprintUnifier::new(),
             rewrite_tree: RewriteTree::new(),
             pending_expansions: Vec::new(),
+            pending_resolutions: vec![],
             delay_expansions: false,
         }
     }
 
+    pub(super) fn expansion_count(&self) -> usize {
+        self.pending_expansions.len() + self.pending_resolutions.len()
+    }
     pub(super) fn expansions_pending(&self) -> bool {
         self.delay_expansions
     }
@@ -134,24 +141,27 @@ impl ActiveSet {
     /// stable active IDs regardless of which one arrived first.
     pub(super) fn resume_expansions(&mut self) -> Vec<ProofStep> {
         self.delay_expansions = false;
-        std::mem::take(&mut self.pending_expansions)
-            .into_iter()
-            .map(|(id, loc, rule)| {
-                let entry = &self.subterms[id];
-                let target = &entry.locations[loc];
-                let rewrite = &entry.rewrites[rule];
-                ProofStep::directed_rewrite(
-                    rewrite.pattern_id,
-                    self.get_step(rewrite.pattern_id),
-                    target.target_id,
-                    self.get_step(target.target_id),
-                    target.left,
-                    &target.path,
-                    rewrite.forwards,
-                    &rewrite.term,
-                )
-            })
-            .collect()
+        let mut steps = std::mem::take(&mut self.pending_resolutions);
+        steps.extend(
+            std::mem::take(&mut self.pending_expansions)
+                .into_iter()
+                .map(|(id, loc, rule)| {
+                    let entry = &self.subterms[id];
+                    let target = &entry.locations[loc];
+                    let rewrite = &entry.rewrites[rule];
+                    ProofStep::directed_rewrite(
+                        rewrite.pattern_id,
+                        self.get_step(rewrite.pattern_id),
+                        target.target_id,
+                        self.get_step(target.target_id),
+                        target.left,
+                        &target.path,
+                        rewrite.forwards,
+                        &rewrite.term,
+                    )
+                }),
+        );
+        steps
     }
     pub fn len(&self) -> usize {
         self.steps.len()
@@ -161,9 +171,29 @@ impl ActiveSet {
         clause.literals.len() > 1 && self.long_clauses.contains(clause)
     }
 
+    /// A successful match across different arities binds a function
+    /// variable to a prefix. Plain variable bindings do not count.
+    fn binds_prefix(a: &Term, b: &Term) -> bool {
+        if a.is_variable() || b.is_variable() {
+            return false;
+        }
+        a.args().len() != b.args().len()
+            || a.args()
+                .iter()
+                .zip(b.args())
+                .any(|(x, y)| Self::binds_prefix(x, y))
+    }
+
     /// Finds all resolutions that can be done with a given proof step.
     /// The "new clause" is the one that is being activated, and the "old clause" is the existing one.
     pub fn find_resolutions(&self, new_step: &ProofStep, output: &mut Vec<ProofStep>) {
+        self.visit_resolutions(new_step, |step, _, _| output.push(step))
+    }
+    fn visit_resolutions(
+        &self,
+        new_step: &ProofStep,
+        mut emit: impl FnMut(ProofStep, &Term, &Term),
+    ) {
         let new_step_id = self.next_id();
         for (i, new_literal) in new_step.clause.literals.iter().enumerate() {
             let target_map = if new_literal.positive {
@@ -207,7 +237,8 @@ impl ActiveSet {
                 };
 
                 if let Some(step) = step {
-                    output.push(step);
+                    let old = &old_step.clause.literals[target.literal_index];
+                    emit(step, &new_literal.left, old.oriented_terms(target.left).0);
                 }
             }
         }
@@ -401,9 +432,12 @@ impl ActiveSet {
                         continue;
                     }
 
+                    let pattern = pattern_step.clause.literals[0]
+                        .oriented_terms(rewrite.forwards)
+                        .0;
                     if self.delay_expansions
-                        && !rewrite.forwards
-                        && pattern_step.clause.literals[0].right.is_variable()
+                        && ((!rewrite.forwards && pattern.is_variable())
+                            || Self::binds_prefix(pattern, u_subterm))
                     {
                         self.pending_expansions.push((
                             u_subterm_id,
@@ -470,6 +504,8 @@ impl ActiveSet {
                     continue;
                 }
                 let new_subterm = unifier.apply(Scope::LEFT, t);
+                let defer = self.delay_expansions
+                    && ((!forwards && s.is_variable()) || Self::binds_prefix(s, subterm));
 
                 for (index, location) in subterm_info.locations.iter().enumerate() {
                     if location.target_id == pattern_id {
@@ -486,7 +522,7 @@ impl ActiveSet {
                         continue;
                     }
 
-                    if self.delay_expansions && !forwards && s.is_variable() {
+                    if defer {
                         self.pending_expansions.push((
                             subterm_id,
                             index,
@@ -922,7 +958,19 @@ impl ActiveSet {
             emit(clause, Rule::Extensionality(activated_id.into()), trace);
         }
 
-        self.find_resolutions(&activated_step, &mut output);
+        if self.delay_expansions {
+            let mut deferred = std::mem::take(&mut self.pending_resolutions);
+            self.visit_resolutions(&activated_step, |step, a, b| {
+                if !step.finishes_proof() && Self::binds_prefix(a, b) {
+                    deferred.push(step);
+                } else {
+                    output.push(step);
+                }
+            });
+            self.pending_resolutions = deferred;
+        } else {
+            self.find_resolutions(&activated_step, &mut output);
+        }
 
         if activated_step.clause.len() == 1 {
             self.activate_literal(&activated_step, &mut output);
@@ -970,6 +1018,69 @@ impl ActiveSet {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn distinguish_prefix_capture_from_plain_substitution() {
+        let matched = |a, b| ActiveSet::binds_prefix(&Term::parse(a), &Term::parse(b));
+        assert!(matched("x0(c2)", "c1(c3,c2)"));
+        assert!(matched("c0(c1(c3,c2))", "c0(x0(c2))"));
+        assert!(!matched("x0", "c1(c3,c2)"));
+        assert!(!matched("x0(c2)", "c1(c2)"));
+    }
+
+    #[test]
+    fn prefix_resolution_resumes_once_with_its_pivot() {
+        let premise = ProofStep::mock("x0(c2) or c4");
+        let mut goal = ProofStep::mock("not c1(c3,c2)");
+        goal.truthiness = Truthiness::Counterfactual;
+        for reverse in [false, true] {
+            let mut set = ActiveSet::for_search();
+            let (a, b) = if reverse {
+                (goal.clone(), premise.clone())
+            } else {
+                (premise.clone(), goal.clone())
+            };
+            set.activate(a);
+            let mut eager = vec![];
+            set.find_resolutions(&b, &mut eager);
+            let expected = eager
+                .iter()
+                .find(|s| s.clause == Clause::parse("c4"))
+                .unwrap();
+            let (_, early) = set.activate(b);
+            assert!(early.iter().all(|s| s.clause != expected.clause));
+            let delayed = set.resume_expansions();
+            let step = delayed
+                .iter()
+                .find(|s| s.clause == expected.clause)
+                .unwrap();
+            assert_eq!(step.trace, expected.trace);
+            assert_eq!(step.truthiness, expected.truthiness);
+            assert!(set.resume_expansions().is_empty());
+        }
+    }
+
+    #[test]
+    fn defer_prefix_rewrites_in_both_activation_orders() {
+        for reverse in [false, true] {
+            let mut set = ActiveSet::for_search();
+            let rule = ProofStep::mock("x0(c2) = c4");
+            let mut target = ProofStep::mock("c1(c3,c2) != c5");
+            target.truthiness = Truthiness::Hypothetical;
+            let (a, b) = if reverse {
+                (target, rule)
+            } else {
+                (rule, target)
+            };
+            set.activate(a);
+            let (_, early) = set.activate(b);
+            let want = Clause::parse("c4 != c5");
+            assert!(early.iter().all(|s| s.clause != want));
+            let delayed = set.resume_expansions();
+            assert_eq!(delayed.iter().filter(|s| s.clause == want).count(), 1);
+            assert_eq!(set.expansion_count(), 0);
+            assert!(set.resume_expansions().is_empty());
+        }
+    }
     #[test]
     fn restrict_binary_resolution_to_ground_pivots() {
         let set = ActiveSet::new();
