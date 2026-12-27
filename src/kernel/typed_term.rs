@@ -872,3 +872,74 @@ fn peel_an_application_without_changing_argument_order() {
     assert!(std::ptr::eq(y, &t.args()[1]) && std::ptr::eq(x, &t.args()[0]));
     assert!(matches!(h.decompose(),Decomposition::Atom(a) if a==t.head()));
 }
+
+/// One step down a left-associated application.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum PathStep {
+    Function,
+    Argument,
+}
+
+impl<'a> ApplicationRef<'a> {
+    pub(crate) fn step(self, step: PathStep) -> Option<Self> {
+        let (function, argument) = self.split()?;
+        Some(match step {
+            PathStep::Function => function,
+            PathStep::Argument => argument.application(),
+        })
+    }
+    pub fn at_path(self, path: &[PathStep]) -> Option<Self> {
+        path.iter().try_fold(self, |term, &step| term.step(step))
+    }
+    /// A proper prefix has no stored result annotation. Recover it from
+    /// the declared arrows before exposing the prefix as a typed term.
+    pub fn materialize(
+        self,
+        types: &crate::type_store::TypeStore,
+    ) -> Option<std::borrow::Cow<'a, Term>> {
+        use std::borrow::Cow;
+        if let Some(term) = self.whole() {
+            return Some(Cow::Borrowed(term));
+        }
+        let head = self.term.head_type;
+        let result = self
+            .args
+            .iter()
+            .try_fold(head, |ty, x| ty.apply(types, x.term_type))?;
+        Some(Cow::Owned(Term::new(
+            result,
+            head,
+            self.head(),
+            self.args.to_vec(),
+        )))
+    }
+}
+#[test]
+fn binary_paths_recover_typed_prefixes_without_copying_arguments() {
+    use crate::acorn_type::AcornType;
+    use PathStep::{Argument as A, Function as F};
+    let mut types = crate::type_store::TypeStore::new();
+    let ty = types.add_type(&AcornType::functional(
+        vec![AcornType::Bool, AcornType::Bool],
+        AcornType::Bool,
+    ));
+    let t = Term::new(
+        BOOL,
+        ty,
+        Atom::new("c1"),
+        vec![Term::new_true(), Term::atom(BOOL, Atom::new("c2"))],
+    );
+    let at = |p: &[PathStep]| {
+        t.application()
+            .at_path(p)
+            .and_then(|v| v.materialize(&types))
+    };
+    assert_eq!(
+        at(&[F]).unwrap().get_term_type(),
+        ty.apply(&types, BOOL).unwrap()
+    );
+    assert_eq!(at(&[F, F]).unwrap().get_term_type(), ty);
+    assert!(std::ptr::eq(at(&[F, A]).unwrap().as_ref(), &t.args[0]));
+    assert!(std::ptr::eq(at(&[A]).unwrap().as_ref(), &t.args[1]));
+    assert!(at(&[A, F]).is_none());
+}

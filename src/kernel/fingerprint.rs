@@ -6,11 +6,7 @@ use crate::atom::Atom;
 use crate::literal::Literal;
 use crate::term::{ClosedType, Term};
 
-#[derive(Clone, Copy, Debug)]
-enum Step {
-    Function,
-    Argument,
-}
+use crate::term::PathStep as Step;
 use Step::{Argument as A, Function as F};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -26,19 +22,14 @@ impl FingerprintComponent {
     fn new(term: &Term, path: &[Step]) -> Self {
         let mut view = term.application();
         for step in path {
-            let super::typed_term::Decomposition::Application(function, argument) =
-                view.decompose()
-            else {
+            let Some(next) = view.step(*step) else {
                 return if view.head().is_variable() {
                     Self::Below
                 } else {
                     Self::Nothing
                 };
             };
-            view = match step {
-                F => function,
-                A => argument.application(),
-            };
+            view = next;
         }
         let head = if view.head().is_variable() {
             Atom::Variable(0)
