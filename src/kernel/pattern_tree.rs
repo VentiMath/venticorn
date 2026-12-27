@@ -481,8 +481,8 @@ mod tests {
             let mut term = Term::parse("c1");
             for _ in 0..levels {
                 term = Term::new(
-                    crate::term::ClosedType::new(0),
-                    crate::term::ClosedType::new(0),
+                    crate::term::EMPTY,
+                    crate::term::EMPTY,
                     Term::parse("c2").head(),
                     vec![term],
                 );

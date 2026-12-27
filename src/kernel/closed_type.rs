@@ -78,8 +78,12 @@ pub enum ClosedTypeKind {
         output: ClosedType,
     },
 }
+/// Canonical ground identities for the two built-in types.
+pub const GROUND_EMPTY: GroundTypeId = GroundTypeId(EMPTY);
+pub const GROUND_BOOL: GroundTypeId = GroundTypeId(BOOL);
+
 impl GroundTypeId {
-    pub fn to_type_id(self) -> ClosedType {
+    pub const fn to_closed_type(self) -> ClosedType {
         self.0
     }
 }

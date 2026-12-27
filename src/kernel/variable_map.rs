@@ -365,7 +365,7 @@ impl std::fmt::Display for VariableMap {
 fn unresolved_types_include_nested_arguments_and_heads() {
     let mut map = VariableMap::new();
     let term = Term::new(
-        crate::term::ClosedType::new(1),
+        crate::term::BOOL,
         crate::term::ClosedType::new(3),
         Atom::Variable(7),
         vec![Term::atom(
