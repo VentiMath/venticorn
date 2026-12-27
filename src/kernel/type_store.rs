@@ -86,7 +86,7 @@ impl TypeStore {
                 None
             } else {
                 let base = self.add_type(&AcornType::Data(data.clone(), vec![]));
-                let constructor = self.closed_type(base).unwrap().as_ground().unwrap();
+                let constructor = self.get_ground_type_id(base).expect("bare constructor");
                 let arguments = args.iter().map(|arg| self.type_id(arg).unwrap()).collect();
                 Some(ClosedType::Application {
                     constructor,
@@ -241,6 +241,10 @@ impl TypeStore {
     pub fn closed_type(&self, id: TypeId) -> Option<&ClosedType> {
         self.closed.get(usize::from(id))
     }
+    /// Applications and arrows cannot be used as a constructor atom.
+    pub fn get_ground_type_id(&self, id: TypeId) -> Option<GroundTypeId> {
+        self.closed_type(id)?.as_ground()
+    }
     pub fn get_function_info(&self, id: TypeId) -> Option<(TypeId, TypeId)> {
         self.closed_type(id)?.as_pi()
     }
@@ -251,6 +255,9 @@ fn intern_curried_suffixes_in_the_same_store() {
     let f = AcornType::functional(vec![AcornType::Bool, AcornType::Bool], AcornType::Bool);
     let id = types.add_type(&f);
     let (a, rest) = types.get_function_info(id).unwrap();
+    assert_eq!(types.get_ground_type_id(a).unwrap().to_type_id(), BOOL);
+    assert_eq!(types.get_ground_type_id(rest), None);
+    assert_eq!(types.get_ground_type_id(TypeId::MAX), None);
     assert_eq!(a, BOOL);
     assert_eq!(types.get_function_info(rest), Some((BOOL, BOOL)));
     assert_eq!(types.add_type(&f), id);
