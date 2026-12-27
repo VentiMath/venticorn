@@ -447,3 +447,61 @@ fn selected_bindings_preserve_holes_and_repeated_variables() {
     assert_eq!(map.get(0), None);
     assert_eq!(map.get_mapping(2), Some(&term));
 }
+
+impl VariableMap {
+    /// A binding is typed by the source slot, but its variables live in the destination.
+    pub fn validate_in(
+        &self,
+        source: &super::context::LocalContext,
+        output: &super::context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<(), &'static str> {
+        for (id, value) in self.iter() {
+            if source.get_var_type(id) != Some(value.get_term_type_with_context(output, kernel)?) {
+                return Err("invalid substitution type");
+            }
+        }
+        Ok(())
+    }
+
+    pub fn match_in(
+        &mut self,
+        general: &Term,
+        source: &super::context::LocalContext,
+        special: &Term,
+        output: &super::context::LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<bool, &'static str> {
+        self.validate_in(source, output, kernel)?;
+        general.get_term_type_with_context(source, kernel)?;
+        special.get_term_type_with_context(output, kernel)?;
+        let mut next = self.clone();
+        if !next.match_terms(general, special) {
+            return Ok(false);
+        }
+        next.validate_in(source, output, kernel)?;
+        *self = next;
+        Ok(true)
+    }
+}
+#[test]
+fn bindings_resolve_destinations_in_their_own_scope() {
+    use super::context::LocalContext;
+    use crate::term::{BOOL, EMPTY};
+    let source = LocalContext::new(vec![BOOL]);
+    let out = LocalContext::new(vec![EMPTY, BOOL]);
+    let k = super::kernel_context::KernelContext::new();
+    let mut m = VariableMap::new();
+    assert_eq!(
+        m.match_in(
+            &Term::atom(BOOL, Atom::Variable(0)),
+            &source,
+            &Term::atom(BOOL, Atom::Variable(1)),
+            &out,
+            &k
+        ),
+        Ok(true)
+    );
+    assert!(m.validate_in(&source, &source, &k).is_err());
+    assert!(m.validate_in(&out, &out, &k).is_err());
+}
