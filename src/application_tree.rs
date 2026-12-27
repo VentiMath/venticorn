@@ -252,3 +252,37 @@ fn empty_and_signed_clauses_have_their_own_paths() {
     assert_eq!(tree.find_clause(&Clause::parse("not c1(c2)")), Some(&2));
     assert_eq!(tree.find_clause(&Clause::parse("c1(c2)")), None);
 }
+
+#[test]
+fn shared_slots_and_opposite_orientations_agree_with_ordered_lookup() {
+    use crate::{clause::Clause, literal::Literal};
+    let make = |x: &str, y: &str| Clause {
+        literals: vec![
+            Literal {
+                positive: true,
+                left: Term::parse(&format!("c1({x})")),
+                right: Term::parse("c2"),
+            },
+            Literal {
+                positive: false,
+                left: Term::parse(&format!("c3({y})")),
+                right: Term::parse("c4"),
+            },
+        ],
+    };
+    let mut old = crate::pattern_tree::PatternTree::new();
+    let mut new = ApplicationTree::new();
+    for (x, y, id) in [("x4", "x4", 1), ("c1", "x0", 2)] {
+        old.insert_clause(make(x, y), id);
+        new.insert_clause(make(x, y), id);
+    }
+    for x in ["c1", "c2", "c5(c3)"] {
+        for y in ["c1", "c2", "c5(c3)"] {
+            let mut q = make(x, y);
+            assert_eq!(new.find_clause(&q), old.find_clause(&q));
+            assert_eq!(new.find_clause(&q).is_some(), x == y || x == "c1");
+            q.literals[0].flip();
+            assert_eq!(new.find_clause(&q), None);
+        }
+    }
+}
