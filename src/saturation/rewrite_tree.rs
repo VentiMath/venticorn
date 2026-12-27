@@ -285,12 +285,21 @@ fn reversed_projection_uses_the_argument_type_instead_of_the_result_type() {
     let target = Term::parse_with_context("c1", &local, &k).unwrap();
     let rs = tree.get_rewrites(&target, 0);
     assert_eq!(rs.len(), 1);
-    assert_eq!(rs[0].term.var_type(1), Some(arg));
+    assert_eq!(rs[0].term.var_type(0), Some(arg));
     assert_ne!(arg, BOOL);
     assert_eq!(
         rs[0]
             .term
-            .get_term_type_with_context(&LocalContext::new(vec![BOOL, arg]), &k),
+            .get_term_type_with_context(&LocalContext::new(vec![arg]), &k),
         Ok(BOOL)
     );
+}
+
+#[test]
+fn substituted_prefix_does_not_reserve_output_slots() {
+    let mut tree = RewriteTree::new();
+    tree.insert_literal(9, &Literal::parse("c0(x0, x1, x2, x0) = x1"));
+    let result = tree.get_rewrites(&Term::parse("c1"), 3);
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].term, Term::parse("c0(x3, c1, x4, x3)"));
 }
