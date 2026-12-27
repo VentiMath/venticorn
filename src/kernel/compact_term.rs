@@ -987,7 +987,7 @@ fn partial_application_retains_the_full_head_signature() {
     assert_eq!(term.get_head_type(), f);
     assert_eq!(
         term.get_term_type(),
-        k.type_store().get_function_info(f).unwrap().1
+        f.kind(k.type_store()).unwrap().as_pi().unwrap().1
     );
     assert_eq!(
         term.get_term_type_with_context(&local, &k),
