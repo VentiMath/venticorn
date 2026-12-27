@@ -280,28 +280,21 @@ impl ThinTerm {
         table: &SymbolTable,
         mut visit: impl FnMut(Atom, TypeId, TypeId, usize),
     ) -> Result<TypeId, &'static str> {
-        use crate::acorn_type::AcornType;
+        let root = self.get_head_type(context, table)?;
+        // Keep both the original head and the remaining type. A partial
+        // application needs the former for reconstruction and the latter for checking.
         let mut stack = vec![(
             self.components.len(),
             *self.get_head_atom(),
-            self.get_head_type(context, table)?,
+            root,
             0usize,
+            root,
         )];
         let mut i = 1;
         loop {
-            let &(end, atom, head, arity) = stack.last().unwrap();
+            let &(end, atom, head, arity, ty) = stack.last().unwrap();
             let result = if i == end {
                 stack.pop();
-                let ty = if arity == 0 {
-                    head
-                } else {
-                    let AcornType::Function(func) = table.get_type(head) else {
-                        return Err("non-function head");
-                    };
-                    table
-                        .get_type_id(&func.applied_type(arity))
-                        .map_err(|_| "unknown application result")?
-                };
                 visit(atom, head, ty, arity);
                 if stack.is_empty() {
                     return Ok(ty);
@@ -317,12 +310,8 @@ impl ThinTerm {
                         if stack.len() >= 256 {
                             return Err("application nesting limit");
                         }
-                        stack.push((
-                            i + usize::from(span),
-                            a,
-                            Self::head_type(a, context, table)?,
-                            0,
-                        ));
+                        let head = Self::head_type(a, context, table)?;
+                        stack.push((i + usize::from(span), a, head, 0, head));
                         i += 2;
                         continue;
                     }
@@ -334,13 +323,8 @@ impl ThinTerm {
                     }
                 }
             };
-            let (_, _, parent, n) = stack.last_mut().unwrap();
-            let AcornType::Function(func) = table.get_type(*parent) else {
-                return Err("non-function head");
-            };
-            if func.arg_types.get(*n) != Some(table.get_type(result)) {
-                return Err("argument type or arity mismatch");
-            }
+            let (_, _, _, n, residual) = stack.last_mut().unwrap();
+            *residual = table.type_store().apply_argument(*residual, result)?;
             *n += 1;
         }
     }
@@ -1016,4 +1000,25 @@ fn read_legacy_application_spans_with_the_same_checks() {
     assert!(old.contains("Composite"));
     assert_eq!(serde_json::from_str::<ThinTerm>(&old).unwrap(), t);
     assert!(serde_json::from_str::<ThinTerm>(&old.replace("\"span\":3", "\"span\":2")).is_err());
+}
+
+#[test]
+fn partial_application_retains_the_full_head_signature() {
+    use crate::acorn_type::AcornType;
+    let mut k = super::kernel_context::KernelContext::new();
+    let f = k.add_type(&AcornType::functional(
+        vec![AcornType::Bool; 2],
+        AcornType::Bool,
+    ));
+    let local = LocalContext::new(vec![f]);
+    let term = ThinTerm::parse("x0(true)").materialize(&local, &k).unwrap();
+    assert_eq!(term.get_head_type(), f);
+    assert_eq!(
+        term.get_term_type(),
+        k.type_store().get_function_info(f).unwrap().1
+    );
+    assert_eq!(
+        term.get_term_type_with_context(&local, &k),
+        Ok(term.get_term_type())
+    );
 }
