@@ -1154,9 +1154,6 @@ impl<'k> ScopedUnifier<'k> {
         if output.var_types.len() > usize::from(AtomId::MAX) + 1 {
             return Err("too many output variables");
         }
-        for ty in source.var_types.iter().chain(&output.var_types) {
-            kernel.try_get_type(*ty).ok_or("unknown type")?;
-        }
         map.validate_in(&source, &output, kernel)?;
         let (mut engine, scope) = Unifier::with_map(map);
         while engine.maps[0].len() < output.var_types.len() {

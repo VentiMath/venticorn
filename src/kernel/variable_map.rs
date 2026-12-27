@@ -467,6 +467,8 @@ impl VariableMap {
         output: &super::local_context::LocalContext,
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<(), &'static str> {
+        source.validate_in(kernel.type_store())?;
+        output.validate_in(kernel.type_store())?;
         for (id, value) in self.iter() {
             if source.get_var_type(id) != Some(value.get_term_type_with_context(output, kernel)?) {
                 return Err("invalid substitution type");
@@ -534,4 +536,15 @@ fn sparse_output_ids_require_an_explicit_scope() {
         map.build_output_context().unwrap().var_types,
         vec![crate::term::EMPTY, crate::term::BOOL]
     );
+}
+
+#[test]
+fn even_an_unbound_slot_needs_a_registered_type() {
+    use super::{kernel_context::KernelContext, local_context::LocalContext};
+    let kernel = KernelContext::new();
+    let map = VariableMap::new();
+    let unknown = LocalContext::new(vec![crate::term::TypeId::MAX]);
+    let empty = LocalContext::empty();
+    assert!(map.validate_in(&unknown, &empty, &kernel).is_err());
+    assert!(map.validate_in(&empty, &unknown, &kernel).is_err());
 }
