@@ -530,3 +530,55 @@ fn arguments_share_the_original_buffer() {
     );
     assert!(t.get_arg(1).is_none());
 }
+
+impl std::fmt::Display for ThinTermRef<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Emit closing parentheses iteratively even for deeply nested input.
+        let mut ends = Vec::new();
+        for (i, c) in self.components.iter().enumerate() {
+            let end = if i == 0 {
+                self.components.len()
+            } else if let Composite { span } = self.components[i - 1] {
+                i - 1 + usize::from(span)
+            } else {
+                i + 1
+            };
+            if i > 0
+                && !matches!(self.components[i - 1], Composite { .. })
+                && (i >= 2 && !matches!(self.components[i - 2], Composite { .. }))
+            {
+                f.write_str(", ")?;
+            }
+            if let Leaf(a) = c {
+                write!(f, "{a}")?;
+                if end > i + 1 {
+                    f.write_str("(")?;
+                    ends.push(end);
+                }
+            }
+            while ends.last() == Some(&(i + 1)) {
+                f.write_str(")")?;
+                ends.pop();
+            }
+        }
+        Ok(())
+    }
+}
+impl std::fmt::Display for ThinTerm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_ref().fmt(f)
+    }
+}
+#[test]
+fn display_uses_sibling_boundaries() {
+    let t = ThinTerm::new(vec![
+        Leaf(Atom::new("g0")),
+        Composite { span: 4 },
+        Leaf(Atom::new("c1")),
+        Leaf(Atom::True),
+        Leaf(Atom::new("x0")),
+        Leaf(Atom::new("c2")),
+    ])
+    .unwrap();
+    assert_eq!(t.to_string(), "g0(c1(true, x0), c2)");
+}

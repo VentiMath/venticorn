@@ -195,3 +195,19 @@ fn materialize_checks_argument_order_signatures_and_orientation() {
         .materialize(&table)
         .is_err());
 }
+
+use std::fmt;
+impl fmt::Display for ThinClause {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.literals.is_empty() {
+            return write!(f, "<empty>");
+        }
+        for (i, literal) in self.literals.iter().enumerate() {
+            if i > 0 {
+                write!(f, " or ")?;
+            }
+            write!(f, "{}", literal)?;
+        }
+        Ok(())
+    }
+}
