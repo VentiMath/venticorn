@@ -865,14 +865,12 @@ impl Clause {
 
 #[test]
 fn checked_clause_parsing_rejects_bad_signatures_before_normalizing() {
-    use crate::{
-        acorn_type::AcornType,
-        kernel::{kernel_context::KernelContext, local_context::LocalContext},
-    };
+    use crate::{acorn_type::AcornType, kernel::kernel_context::KernelContext};
+    let mut k = KernelContext::new();
     let b = AcornType::Bool;
-    let f = AcornType::functional(vec![b.clone()], b.clone());
-    let (k, _) = KernelContext::test_constants(&[b.clone(), b, f], true);
-    let parse = |s: &str| Clause::parse_with_context(s, &LocalContext::empty(), &k);
+    k.test_symbols(&["left", "right"], &b);
+    k.test_symbol("predicate", AcornType::functional(vec![b.clone()], b));
+    let mut parse = |s: &str| k.test_clause(s, &[]);
     for text in [
         "c0(c1)",
         "c2 = c0",
