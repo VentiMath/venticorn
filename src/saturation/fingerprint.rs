@@ -245,7 +245,7 @@ impl<T> FingerprintSpecializer<T> {
                 left.get_term_type(),
                 if variable { Atom::True } else { left.head() },
             ),
-            right: TermFingerprint::first(0, Atom::True),
+            right: TermFingerprint::first(crate::term::EMPTY, Atom::True),
         };
         for (f, values) in tree.range(first..) {
             if !variable && f.left.components[0] != fingerprint.left.components[0] {
@@ -272,7 +272,7 @@ mod tests {
             Term::parse("c2(c1, x0)"),
             Term::parse("c2(x0, x1)"),
         ];
-        for ty in [0, 1, TypeId::MAX] {
+        for ty in [TypeId::new(0), TypeId::new(1), TypeId::MAX] {
             for head in [
                 Atom::True,
                 Atom::GlobalConstant(0),

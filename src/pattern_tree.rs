@@ -45,7 +45,7 @@ impl TermComponent {
         let initial_size = output.len();
 
         // The zeros are a placeholder. We'll fill in the real info later.
-        output.push(TermComponent::Composite(0, 0, 0));
+        output.push(TermComponent::Composite(TypeId::default(), 0, 0));
         output.push(TermComponent::Atom(term.get_head_type(), term.head()));
         for arg in term.args() {
             TermComponent::flatten_next(arg, output);
@@ -313,7 +313,7 @@ impl Edge {
     fn append_to(&self, v: &mut Vec<u8>) {
         v.push(self.first_byte());
         let id: u16 = match self {
-            Edge::Head(_, t) => *t,
+            Edge::Head(_, t) => t.as_u16(),
             Edge::Atom(a) => match a {
                 Atom::True => 0,
                 Atom::GlobalConstant(c) => *c,
@@ -322,8 +322,8 @@ impl Edge {
                 Atom::Variable(i) => *i,
                 Atom::Synthetic(s) => *s,
             },
-            Edge::TermCategory(t) => *t,
-            Edge::PairCategory(t) | Edge::Positive(t) | Edge::Negative(t) => *t,
+            Edge::TermCategory(t) => t.as_u16(),
+            Edge::PairCategory(t) | Edge::Positive(t) | Edge::Negative(t) => t.as_u16(),
             Edge::EndClause => 0,
         };
         v.extend_from_slice(&id.to_ne_bytes());
@@ -338,16 +338,16 @@ impl Edge {
             MONOMORPH => Edge::Atom(Atom::Monomorph(id)),
             VARIABLE => Edge::Atom(Atom::Variable(id)),
             SYNTHETIC => Edge::Atom(Atom::Synthetic(id)),
-            TERM => Edge::TermCategory(id),
-            TERM_PAIR => Edge::PairCategory(id),
-            POSITIVE => Edge::Positive(id),
-            NEGATIVE => Edge::Negative(id),
+            TERM => Edge::TermCategory(TypeId::new(id)),
+            TERM_PAIR => Edge::PairCategory(TypeId::new(id)),
+            POSITIVE => Edge::Positive(TypeId::new(id)),
+            NEGATIVE => Edge::Negative(TypeId::new(id)),
             END_CLAUSE => Edge::EndClause,
             num_args => {
                 if num_args > MAX_ARGS {
                     panic!("invalid discriminant byte");
                 }
-                Edge::Head(num_args, id)
+                Edge::Head(num_args, TypeId::new(id))
             }
         }
     }
@@ -747,7 +747,12 @@ mod tests {
         for (levels, expected) in [(48, true), (49, false)] {
             let mut term = Term::parse("c1");
             for _ in 0..levels {
-                term = Term::new(0, 0, Term::parse("c2").head(), vec![term]);
+                term = Term::new(
+                    crate::term::TypeId::new(0),
+                    crate::term::TypeId::new(0),
+                    Term::parse("c2").head(),
+                    vec![term],
+                );
             }
             let pattern = Term::parse("c0(x0, c1)").replace_at_path(&[1], term);
             let query = pattern.replace_at_path(&[0], Term::parse("c3"));
@@ -778,15 +783,18 @@ mod tests {
     #[test]
     fn category_bytes_round_trip_and_separate_terms_from_pairs() {
         for edge in [
-            Edge::Head(2, 42),
-            Edge::TermCategory(42),
-            Edge::PairCategory(42),
+            Edge::Head(2, TypeId::new(42)),
+            Edge::TermCategory(TypeId::new(42)),
+            Edge::PairCategory(TypeId::new(42)),
         ] {
             let mut bytes = Vec::new();
             edge.append_to(&mut bytes);
             assert_eq!(Edge::from_bytes(bytes[0], bytes[1], bytes[2]), edge);
         }
-        assert_ne!(term_key_prefix(42), pair_key_prefix(42));
+        assert_ne!(
+            term_key_prefix(TypeId::new(42)),
+            pair_key_prefix(TypeId::new(42))
+        );
     }
 
     #[test]
@@ -816,9 +824,19 @@ mod tests {
         assert_eq!(tree.find_clause(&query), None);
         query.literals[1].positive = false;
         let t = &query.literals[1].left;
-        query.literals[1].left = Term::new(2, t.get_head_type(), t.head(), t.args().to_vec());
+        query.literals[1].left = Term::new(
+            crate::term::TypeId::new(2),
+            t.get_head_type(),
+            t.head(),
+            t.args().to_vec(),
+        );
         let t = &query.literals[1].right;
-        query.literals[1].right = Term::new(2, t.get_head_type(), t.head(), t.args().to_vec());
+        query.literals[1].right = Term::new(
+            crate::term::TypeId::new(2),
+            t.get_head_type(),
+            t.head(),
+            t.args().to_vec(),
+        );
         assert_eq!(tree.find_clause(&query), None);
         query.literals.pop();
         assert_eq!(tree.find_clause(&query), None);

@@ -185,7 +185,12 @@ mod order_tests {
         let t = middle.get_arg(0);
         middle = middle.replace_at_path(
             &[0],
-            Term::new(t.get_term_type(), 6, t.head(), t.args().to_vec()),
+            Term::new(
+                t.get_term_type(),
+                crate::term::TypeId::new(6),
+                t.head(),
+                t.args().to_vec(),
+            ),
         );
         let cmp = |left: &Term| sub_invariant_term_cmp(left, false, &middle, false);
         assert_eq!(cmp(&pattern), None);
@@ -197,7 +202,12 @@ mod order_tests {
             let t = instance.get_arg(0);
             instance = instance.replace_at_path(
                 &[0],
-                Term::new(t.get_term_type(), 6, t.head(), t.args().to_vec()),
+                Term::new(
+                    t.get_term_type(),
+                    crate::term::TypeId::new(6),
+                    t.head(),
+                    t.args().to_vec(),
+                ),
             );
             assert_eq!(cmp(&instance), Some(expected));
         }
@@ -321,7 +331,12 @@ mod order_tests {
     fn a_bare_variable_can_acquire_a_new_head_type() {
         let x = Term::parse("x7");
         let mut f = Term::parse("c1(c0)");
-        f = Term::new(f.get_term_type(), 4, f.head(), f.args().to_vec());
+        f = Term::new(
+            f.get_term_type(),
+            crate::term::TypeId::new(4),
+            f.head(),
+            f.args().to_vec(),
+        );
         assert_eq!(sub_invariant_term_cmp(&x, false, &f, false), None);
         assert_eq!(
             sub_invariant_term_cmp(&x, true, &f, false),
@@ -371,7 +386,7 @@ mod tests {
         let lit = &mut positive.literals[0];
         for t in [&mut lit.left, &mut lit.right] {
             *t = Term::new(
-                t.get_term_type() + 1,
+                crate::term::TypeId::new(t.get_term_type().as_u16() + 1),
                 t.get_head_type(),
                 t.head(),
                 t.args().to_vec(),

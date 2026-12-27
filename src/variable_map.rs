@@ -346,16 +346,22 @@ impl std::fmt::Display for VariableMap {
 fn unresolved_types_include_nested_arguments_and_heads() {
     let mut map = VariableMap::new();
     let term = Term::new(
-        1,
-        3,
+        crate::term::TypeId::new(1),
+        crate::term::TypeId::new(3),
         Atom::Variable(7),
-        vec![Term::atom(2, Atom::Variable(4))],
+        vec![Term::atom(crate::term::TypeId::new(2), Atom::Variable(4))],
     );
     map.set(1, term);
     let mut slots = std::collections::BTreeMap::new();
     map.unresolved_types(&mut slots).unwrap();
-    assert_eq!(slots.into_iter().collect::<Vec<_>>(), vec![(4, 2), (7, 3)]);
-    map.set(2, Term::atom(4, Atom::Variable(7)));
+    assert_eq!(
+        slots.into_iter().collect::<Vec<_>>(),
+        vec![(4, TypeId::new(2)), (7, TypeId::new(3))]
+    );
+    map.set(
+        2,
+        Term::atom(crate::term::TypeId::new(4), Atom::Variable(7)),
+    );
     assert!(map
         .unresolved_types(&mut std::collections::BTreeMap::new())
         .is_err());
@@ -374,7 +380,13 @@ fn preserving_unmapped_slots_does_not_make_a_clause_ground() {
         .fill_unresolved(&[(1, Term::parse("x2"))].into())
         .is_err());
     assert!(map
-        .fill_unresolved(&[(1, Term::atom(9, Atom::Synthetic(0)))].into())
+        .fill_unresolved(
+            &[(
+                1,
+                Term::atom(crate::term::TypeId::new(9), Atom::Synthetic(0))
+            )]
+            .into()
+        )
         .is_err());
     assert_eq!(map.get_mapping(1), Some(&Term::parse("x1")));
     map.fill_unresolved(&[(1, Term::parse("c2"))].into())

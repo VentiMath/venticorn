@@ -4,11 +4,56 @@ use std::fmt;
 
 use crate::atom::{Atom, AtomId};
 
-// Identifiers for the simple types carried by prover terms.
-pub type TypeId = u16;
+/// Index into the type store. The on-disk representation remains a 16-bit integer.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(transparent)]
+#[repr(transparent)]
+pub struct TypeId(u16);
 
-pub const EMPTY: TypeId = 0;
-pub const BOOL: TypeId = 1;
+impl TypeId {
+    pub const MAX: Self = Self(u16::MAX);
+    pub const fn new(id: u16) -> Self {
+        Self(id)
+    }
+    pub const fn as_u16(self) -> u16 {
+        self.0
+    }
+}
+
+impl From<TypeId> for usize {
+    fn from(id: TypeId) -> Self {
+        usize::from(id.0)
+    }
+}
+
+impl fmt::Display for TypeId {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+pub const EMPTY: TypeId = TypeId::new(0);
+pub const BOOL: TypeId = TypeId::new(1);
+
+#[test]
+fn type_id_wire_format_and_bounds() {
+    assert_eq!(std::mem::size_of::<TypeId>(), 2);
+    assert_eq!(serde_json::to_string(&TypeId::MAX).unwrap(), "65535");
+    assert_eq!(serde_json::from_str::<TypeId>("1").unwrap(), BOOL);
+    assert!(serde_json::from_str::<TypeId>("65536").is_err());
+}
 
 // A term with no args is a plain atom.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
@@ -189,8 +234,8 @@ impl Term {
         }
 
         Term {
-            term_type: 0,
-            head_type: 0,
+            term_type: EMPTY,
+            head_type: EMPTY,
             head: Atom::new(head),
             args,
         }
@@ -722,10 +767,13 @@ impl Term {
 #[test]
 fn rebuild_partial_spines_in_order() {
     let mut head = Term::parse("c0(c1)");
-    head.term_type = 4;
-    let app = Term::from_spine(vec![head.clone(), Term::parse("c2")], 2).unwrap();
+    head.term_type = TypeId::new(4);
+    let app = Term::from_spine(vec![head.clone(), Term::parse("c2")], TypeId::new(2)).unwrap();
     assert_eq!(app.args, vec![Term::parse("c1"), Term::parse("c2")]);
-    assert_eq!((app.head_type, app.term_type), (head.head_type, 2));
-    assert!(Term::from_spine(vec![head], 3).is_err());
-    assert!(Term::from_spine(vec![], 3).is_err());
+    assert_eq!(
+        (app.head_type, app.term_type),
+        (head.head_type, TypeId::new(2))
+    );
+    assert!(Term::from_spine(vec![head], TypeId::new(3)).is_err());
+    assert!(Term::from_spine(vec![], TypeId::new(3)).is_err());
 }

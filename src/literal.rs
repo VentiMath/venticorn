@@ -193,7 +193,7 @@ impl Literal {
             .max(self.right.least_unused_variable())
     }
 
-    pub fn var_type(&self, i: AtomId) -> Option<AtomId> {
+    pub fn var_type(&self, i: AtomId) -> Option<TypeId> {
         self.left.var_type(i).or_else(|| self.right.var_type(i))
     }
 

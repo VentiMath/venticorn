@@ -566,7 +566,7 @@ mod tests {
         assert_eq!(Term::parse("c0").max_variable(), None);
         assert_eq!(Term::parse("x2(g0(x9))").max_variable(), Some(9));
         assert_eq!(
-            Term::atom(0, Atom::Variable(AtomId::MAX)).max_variable(),
+            Term::atom(crate::term::TypeId::new(0), Atom::Variable(AtomId::MAX)).max_variable(),
             Some(AtomId::MAX)
         );
     }
@@ -658,7 +658,7 @@ mod tests {
     use super::*;
 
     fn bool_fn(head: Atom, args: Vec<Term>) -> Term {
-        Term::new(BOOL, 0, head, args)
+        Term::new(BOOL, crate::term::TypeId::new(0), head, args)
     }
 
     #[test]
@@ -710,16 +710,26 @@ mod tests {
 
     #[test]
     fn multi_argument_prefixes_respect_every_repeated_variable() {
-        let a = Term::atom(2, Atom::LocalConstant(0));
-        let x = Term::atom(2, Atom::Variable(1));
-        let pattern = Term::new(4, 11, Atom::Variable(0), vec![x.clone(), x]);
+        let a = Term::atom(crate::term::TypeId::new(2), Atom::LocalConstant(0));
+        let x = Term::atom(crate::term::TypeId::new(2), Atom::Variable(1));
+        let pattern = Term::new(
+            crate::term::TypeId::new(4),
+            crate::term::TypeId::new(11),
+            Atom::Variable(0),
+            vec![x.clone(), x],
+        );
         let mut full = Term::new(
-            4,
-            10,
+            crate::term::TypeId::new(4),
+            crate::term::TypeId::new(10),
             Atom::Monomorph(2),
             vec![a.clone(), a.clone(), a.clone()],
         );
-        let prefix = Term::new(11, 10, full.head(), vec![a]);
+        let prefix = Term::new(
+            crate::term::TypeId::new(11),
+            crate::term::TypeId::new(10),
+            full.head(),
+            vec![a],
+        );
         for matches in [true, false] {
             let mut u = Unifier::new();
             assert_eq!(u.unify(Scope::LEFT, &pattern, Scope::RIGHT, &full), matches);
@@ -733,31 +743,53 @@ mod tests {
                 assert_eq!(u.get_mapping(Scope::LEFT, 0), Some(&prefix));
                 assert_eq!(binding.get_mapping(0), Some(&prefix));
             }
-            full = full.replace_at_path(&[2], Term::atom(2, Atom::LocalConstant(1)));
+            full = full.replace_at_path(
+                &[2],
+                Term::atom(crate::term::TypeId::new(2), Atom::LocalConstant(1)),
+            );
         }
-        full = full.replace_at_path(&[2], Term::atom(2, Atom::LocalConstant(0)));
-        full = full.replace_at_path(&[1], Term::atom(3, Atom::LocalConstant(0)));
+        full = full.replace_at_path(
+            &[2],
+            Term::atom(crate::term::TypeId::new(2), Atom::LocalConstant(0)),
+        );
+        full = full.replace_at_path(
+            &[1],
+            Term::atom(crate::term::TypeId::new(3), Atom::LocalConstant(0)),
+        );
         assert!(!Unifier::new().unify(Scope::LEFT, &pattern, Scope::RIGHT, &full));
         assert!(!crate::variable_map::VariableMap::new().match_ground_instance(&pattern, &full));
     }
 
     #[test]
     fn partial_application_respects_repeated_heads_in_both_directions() {
-        let f = Term::atom(11, Atom::Variable(0));
-        let a = Term::atom(2, Atom::LocalConstant(0));
-        let prefix = Term::new(11, 10, Atom::Monomorph(2), vec![a.clone()]);
+        let f = Term::atom(crate::term::TypeId::new(11), Atom::Variable(0));
+        let a = Term::atom(crate::term::TypeId::new(2), Atom::LocalConstant(0));
+        let prefix = Term::new(
+            crate::term::TypeId::new(11),
+            crate::term::TypeId::new(10),
+            Atom::Monomorph(2),
+            vec![a.clone()],
+        );
         let witness = |head, x| {
             Term::new(
-                4,
-                14,
+                crate::term::TypeId::new(4),
+                crate::term::TypeId::new(14),
                 Atom::Synthetic(5),
-                vec![head, Term::atom(2, Atom::Variable(x))],
+                vec![
+                    head,
+                    Term::atom(crate::term::TypeId::new(2), Atom::Variable(x)),
+                ],
             )
         };
-        let left = Term::new(4, 11, f.head(), vec![witness(f.clone(), 1)]);
+        let left = Term::new(
+            crate::term::TypeId::new(4),
+            crate::term::TypeId::new(11),
+            f.head(),
+            vec![witness(f.clone(), 1)],
+        );
         let right = Term::new(
-            4,
-            10,
+            crate::term::TypeId::new(4),
+            crate::term::TypeId::new(10),
             prefix.head(),
             vec![a.clone(), witness(prefix.clone(), 0)],
         );
@@ -781,12 +813,17 @@ mod tests {
         let bad = mistyped.get_arg(1);
         mistyped = mistyped.replace_at_path(
             &[1],
-            Term::new(3, bad.get_head_type(), bad.head(), bad.args().to_vec()),
+            Term::new(
+                crate::term::TypeId::new(3),
+                bad.get_head_type(),
+                bad.head(),
+                bad.args().to_vec(),
+            ),
         );
         assert!(!Unifier::new().unify(Scope::LEFT, &left, Scope::RIGHT, &mistyped));
         let recursive = Term::new(
-            4,
-            12,
+            crate::term::TypeId::new(4),
+            crate::term::TypeId::new(12),
             Atom::GlobalConstant(3),
             vec![f, left.args()[0].clone()],
         );
