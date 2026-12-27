@@ -740,16 +740,7 @@ impl ThinTerm {
             None
         }
     }
-    pub fn typed_atoms_in(
-        &self,
-        local: &LocalContext,
-        kernel: &super::kernel_context::KernelContext,
-    ) -> Result<Vec<(TypeId, Atom)>, &'static str> {
-        self.get_term_type_with_context(local, kernel)?;
-        self.iter_atoms()
-            .map(|a| Ok((Self::head_type(*a, local, kernel)?, *a)))
-            .collect()
-    }
+
     pub fn with_variable_prefix(
         &self,
         prefix: &super::atom::VariablePrefix,
