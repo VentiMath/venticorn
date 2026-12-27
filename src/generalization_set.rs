@@ -156,7 +156,7 @@ mod order_tests {
             &[0],
             Term::new(
                 t.get_term_type(),
-                crate::term::TypeId::new(6),
+                crate::term::ClosedType::new(6),
                 t.head(),
                 t.args().to_vec(),
             ),
@@ -173,7 +173,7 @@ mod order_tests {
                 &[0],
                 Term::new(
                     t.get_term_type(),
-                    crate::term::TypeId::new(6),
+                    crate::term::ClosedType::new(6),
                     t.head(),
                     t.args().to_vec(),
                 ),
@@ -305,7 +305,7 @@ mod order_tests {
         let mut f = Term::parse("c1(c0)");
         f = Term::new(
             f.get_term_type(),
-            crate::term::TypeId::new(4),
+            crate::term::ClosedType::new(4),
             f.head(),
             f.args().to_vec(),
         );

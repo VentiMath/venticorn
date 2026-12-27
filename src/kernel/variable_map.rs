@@ -1,7 +1,7 @@
 // Modified for Venticorn.
 use super::{typed_clause::Clause, typed_literal::Literal, typed_term::Term};
 use crate::atom::{Atom, AtomId};
-use crate::term::TypeId;
+use crate::term::ClosedType;
 
 // A VariableMap finds substitutions that instantiate, to turn a more general term
 // into a more specific one.
@@ -104,7 +104,7 @@ impl VariableMap {
         self.iter().filter_map(|(_, t)| t.max_variable()).max()
     }
 
-    fn match_atoms(&mut self, atom_type: TypeId, general: &Atom, special: &Atom) -> bool {
+    fn match_atoms(&mut self, atom_type: ClosedType, general: &Atom, special: &Atom) -> bool {
         if let Atom::Variable(i) = general {
             self.match_var(*i, &Term::atom(atom_type, *special))
         } else {
@@ -229,7 +229,7 @@ impl VariableMap {
     /// higher-order heads. A slot must have a single type throughout.
     pub fn unresolved_types(
         &self,
-        slots: &mut std::collections::BTreeMap<AtomId, TypeId>,
+        slots: &mut std::collections::BTreeMap<AtomId, ClosedType>,
     ) -> Result<(), &'static str> {
         for (_, term) in self.iter() {
             if term.is_atomic() && !term.is_variable() {
@@ -365,21 +365,24 @@ impl std::fmt::Display for VariableMap {
 fn unresolved_types_include_nested_arguments_and_heads() {
     let mut map = VariableMap::new();
     let term = Term::new(
-        crate::term::TypeId::new(1),
-        crate::term::TypeId::new(3),
+        crate::term::ClosedType::new(1),
+        crate::term::ClosedType::new(3),
         Atom::Variable(7),
-        vec![Term::atom(crate::term::TypeId::new(2), Atom::Variable(4))],
+        vec![Term::atom(
+            crate::term::ClosedType::new(2),
+            Atom::Variable(4),
+        )],
     );
     map.set(1, term);
     let mut slots = std::collections::BTreeMap::new();
     map.unresolved_types(&mut slots).unwrap();
     assert_eq!(
         slots.into_iter().collect::<Vec<_>>(),
-        vec![(4, TypeId::new(2)), (7, TypeId::new(3))]
+        vec![(4, ClosedType::new(2)), (7, ClosedType::new(3))]
     );
     map.set(
         2,
-        Term::atom(crate::term::TypeId::new(4), Atom::Variable(7)),
+        Term::atom(crate::term::ClosedType::new(4), Atom::Variable(7)),
     );
     assert!(map
         .unresolved_types(&mut std::collections::BTreeMap::new())
@@ -403,7 +406,7 @@ fn preserving_unmapped_slots_does_not_make_a_clause_ground() {
             &[(
                 1,
                 Term::atom(
-                    crate::term::TypeId::new(9),
+                    crate::term::ClosedType::new(9),
                     Atom::Symbol(crate::atom::Symbol::Synthetic(0))
                 )
             )]
@@ -543,7 +546,7 @@ fn even_an_unbound_slot_needs_a_registered_type() {
     use super::{kernel_context::KernelContext, local_context::LocalContext};
     let kernel = KernelContext::new();
     let map = VariableMap::new();
-    let unknown = LocalContext::new(vec![crate::term::TypeId::MAX]);
+    let unknown = LocalContext::new(vec![crate::term::ClosedType::MAX]);
     let empty = LocalContext::empty();
     assert!(map.validate_in(&unknown, &empty, &kernel).is_err());
     assert!(map.validate_in(&empty, &unknown, &kernel).is_err());
