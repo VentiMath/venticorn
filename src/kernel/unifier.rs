@@ -255,7 +255,7 @@ impl Unifier {
         }
 
         for mapping in &mut self.maps {
-            mapping.apply_to_all(|t| t.replace_variable(id, &term));
+            mapping.substitute_in_place(id, &term);
         }
         self.set_mapping(Scope::OUTPUT, id, term);
         true
@@ -1000,4 +1000,70 @@ fn input_namespaces_are_independent() {
     assert!(u.check_input(a, &x).is_ok());
     assert!(u.check_input(b, &x).is_err());
     assert!(u.check_input(Scope::OUTPUT, &x).is_err());
+}
+
+impl ScopedUnifier<'_> {
+    fn commit(&mut self, engine: Unifier) -> Result<(), &'static str> {
+        let assigned = engine.maps[0]
+            .iter()
+            .map(|(i, t)| (i as AtomId, t.get_term_type()));
+        let vars = engine
+            .maps
+            .iter()
+            .flat_map(|m| m.iter().flat_map(|(_, t)| t.iter_vars()));
+        let local = LocalContext::from_variables(assigned.chain(vars))?;
+        if local.var_types.len() != engine.maps[0].len() {
+            return Err("incomplete output context");
+        }
+        for (map, source) in engine.maps[1..].iter().zip(&self.scopes[1..]) {
+            map.validate_in(source, &local, self.kernel)?;
+        }
+        self.scopes[0] = local;
+        self.engine = engine;
+        Ok(())
+    }
+    fn reserve_variables(&self, terms: &[&Term]) -> Result<(), &'static str> {
+        let bound = terms.iter().map(|t| t.iter_vars().count()).sum::<usize>();
+        if bound + self.engine.maps[0].len() > usize::from(AtomId::MAX) + 1 {
+            return Err("too many output variables");
+        }
+        Ok(())
+    }
+    pub fn unify(&mut self, a: Scope, x: &Term, b: Scope, y: &Term) -> Result<bool, &'static str> {
+        self.check_input(a, x)?;
+        self.check_input(b, y)?;
+        self.reserve_variables(&[x, y])?;
+        let mut trial = self.engine.clone();
+        if !trial.unify(a, x, b, y) {
+            return Ok(false);
+        }
+        self.commit(trial)?;
+        Ok(true)
+    }
+    pub fn apply(&mut self, scope: Scope, t: &Term) -> Result<Term, &'static str> {
+        self.check_input(scope, t)?;
+        self.reserve_variables(&[t])?;
+        let mut trial = self.engine.clone();
+        let result = trial.apply(scope, t);
+        self.commit(trial)?;
+        result.get_term_type_with_context(self.output_context(), self.kernel)?;
+        Ok(result)
+    }
+}
+#[test]
+fn output_declarations_survive_remapping() {
+    use crate::term::BOOL;
+    let k = KernelContext::new();
+    let mut u = ScopedUnifier::new(&k);
+    let a = u.add_input(LocalContext::new(vec![BOOL]));
+    let b = u.add_input(LocalContext::new(vec![BOOL, BOOL]));
+    let x = Term::atom(BOOL, Atom::Variable(0));
+    let y = Term::atom(BOOL, Atom::Variable(1));
+    assert!(u.apply(a, &y).is_err());
+    assert!(u.unify(a, &x, b, &y).unwrap());
+    assert_eq!(u.apply(b, &y).unwrap(), x);
+    assert_eq!(u.output_context().var_types, vec![BOOL]);
+    assert!(u.unify(a, &x, b, &Term::new_true()).unwrap());
+    assert_eq!(u.apply(b, &y).unwrap(), Term::new_true());
+    assert_eq!(u.output_context().var_types, vec![BOOL]);
 }

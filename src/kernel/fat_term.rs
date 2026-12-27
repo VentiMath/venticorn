@@ -764,3 +764,31 @@ fn check_variable_annotations_against_their_scope() {
         .get_term_type_with_context(&local, &kernel)
         .is_err());
 }
+
+impl Term {
+    /// Rewrite existing arguments before adding the replacement prefix.
+    /// Variables inside that prefix belong to the replacement, not the input.
+    pub(crate) fn substitute_in_place(&mut self, id: AtomId, value: &Term) {
+        for arg in &mut self.args {
+            arg.substitute_in_place(id, value);
+        }
+        if self.head == Atom::Variable(id) {
+            self.head = value.head;
+            self.head_type = value.head_type;
+            if !value.args.is_empty() {
+                let mut args = Vec::with_capacity(value.args.len() + self.args.len());
+                args.extend_from_slice(&value.args);
+                args.append(&mut self.args);
+                self.args = args;
+            }
+        }
+    }
+}
+#[test]
+fn destructive_substitution_preserves_original_suffix_and_new_prefix() {
+    let mut term = Term::parse("x0(c1(x0), c2)");
+    let value = Term::parse("c3(x0)");
+    let expected = term.replace_variable(0, &value);
+    term.substitute_in_place(0, &value);
+    assert_eq!(term, expected);
+}
