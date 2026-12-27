@@ -263,7 +263,11 @@ impl<T> ApplicationTree<T> {
     }
     /// The caller supplies an admissible ordering of literals and sides.
     pub fn insert_clause(&mut self, c: crate::clause::Clause, value: T) {
-        let root = Self::signature(&c).fold(0, |id, e| self.edge(id, e));
+        self.insert_ordered(&c, value);
+    }
+    /// Encode directly from the current permutation before its caller restores it.
+    pub(crate) fn insert_ordered(&mut self, c: &Clause, value: T) {
+        let root = Self::signature(c).fold(0, |id, e| self.edge(id, e));
         self.store(
             root,
             c.literals.iter().flat_map(|l| [&l.left, &l.right]),

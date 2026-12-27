@@ -26,7 +26,7 @@ impl GeneralizationSet {
     pub fn insert(&mut self, mut clause: Clause, id: usize) {
         orientations(&mut clause, 0, &mut |form| {
             orders(form, 0, &mut |ordered| {
-                self.tree.insert_clause(ordered.clone(), id)
+                self.tree.insert_ordered(ordered, id)
             })
         });
     }
