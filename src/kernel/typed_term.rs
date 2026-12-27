@@ -577,32 +577,30 @@ impl Term {
         }
     }
 
-    // Finds all rewritable subterms of this term, and with their paths, appends to "answer".
-    // It is an error to call this on any variables.
-    // Otherwise, any term is rewritable except for "true".
-    fn push_rewritable_subterms<'a>(
-        &'a self,
-        prefix: &mut Vec<usize>,
-        answer: &mut Vec<(Vec<usize>, &'a Term)>,
-    ) {
-        if self.is_true() {
-            return;
+    /// Visit children before their parent. A path is borrowed until the next visit.
+    pub(crate) fn visit_rewritable<'a>(&'a self, mut visit: impl FnMut(&[usize], &'a Term)) {
+        fn walk<'a>(
+            t: &'a Term,
+            prefix: &mut Vec<usize>,
+            visit: &mut impl FnMut(&[usize], &'a Term),
+        ) {
+            if t.is_true() {
+                return;
+            }
+            assert!(!t.is_variable(), "expected no variables");
+            for (i, arg) in t.iter_args().enumerate() {
+                prefix.push(i);
+                walk(arg, prefix, visit);
+                prefix.pop();
+            }
+            visit(prefix, t);
         }
-        if self.is_variable() {
-            panic!("expected no variables");
-        }
-        for (i, arg) in self.args.iter().enumerate() {
-            prefix.push(i);
-            arg.push_rewritable_subterms(prefix, answer);
-            prefix.pop();
-        }
-        answer.push((prefix.clone(), self));
+        walk(self, &mut vec![], &mut visit)
     }
 
     pub fn rewritable_subterms(&self) -> Vec<(Vec<usize>, &Term)> {
         let mut answer = vec![];
-        let mut prefix = vec![];
-        self.push_rewritable_subterms(&mut prefix, &mut answer);
+        self.visit_rewritable(|path, t| answer.push((path.to_vec(), t)));
         answer
     }
 
@@ -870,4 +868,17 @@ fn a_deep_rewrite_preserves_both_sibling_ranges() {
     let updated = t.replace_at_path(&[1, 1], Term::parse("c7(c8)"));
     assert_eq!(updated, Term::parse("c0(c1, c2(c3, c7(c8), c5), c6)"));
     assert_eq!(t.get_term_at_path(&[1, 1]), Some(&Term::parse("c4")));
+}
+
+#[test]
+fn borrowed_rewrite_positions_keep_postorder_and_omit_true() {
+    let term = Term::parse("c0(c1(c2), true)");
+    let paths = term.rewritable_subterms();
+    assert_eq!(
+        paths.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(),
+        [vec![0, 0], vec![0], vec![]]
+    );
+    for (path, t) in paths {
+        assert!(std::ptr::eq(term.get_term_at_path(&path).unwrap(), t));
+    }
 }

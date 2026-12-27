@@ -307,9 +307,7 @@ impl ActiveSet {
         let target_literal = &target_step.clause.literals[0];
 
         for (target_left, u, _) in target_literal.both_term_pairs() {
-            let u_subterms = u.rewritable_subterms();
-
-            for (path, u_subterm) in u_subterms {
+            u.visit_rewritable(|path, u_subterm| {
                 let u_subterm_id = if let Some(id) = self.subterm_map.get(&u_subterm) {
                     // We already have data for this subterm.
                     *id
@@ -370,7 +368,7 @@ impl ActiveSet {
                         target_id,
                         target_step,
                         target_left,
-                        &path,
+                        path,
                         rewrite.forwards,
                         &rewrite.term,
                     );
@@ -381,9 +379,9 @@ impl ActiveSet {
                 self.subterms[u_subterm_id].locations.push(SubtermLocation {
                     target_id,
                     left: target_left,
-                    path,
+                    path: path.to_vec(),
                 });
-            }
+            });
         }
     }
 
