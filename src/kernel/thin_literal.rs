@@ -238,3 +238,71 @@ fn parse_signed_literal() {
     assert_eq!(ThinLiteral::parse("not c0(x0)").to_string(), "not c0(x0)");
     assert!(ThinLiteral::try_parse("x0 = x1 = c0").is_err());
 }
+
+impl ThinLiteral {
+    pub fn has_any_applied_variable(&self) -> bool {
+        self.left.has_any_applied_variable() || self.right.has_any_applied_variable()
+    }
+    pub fn validate_in(
+        &self,
+        local: &LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<TypeId, &'static str> {
+        let ty = self.left.get_term_type_with_context(local, kernel)?;
+        if self.right.get_term_type_with_context(local, kernel)? != ty {
+            return Err("incompatible literal types");
+        }
+        Ok(ty)
+    }
+    pub fn typed_atoms_in(
+        &self,
+        local: &LocalContext,
+        kernel: &super::kernel_context::KernelContext,
+    ) -> Result<Vec<(TypeId, Atom)>, &'static str> {
+        let mut atoms = self.left.typed_atoms_in(local, kernel)?;
+        atoms.extend(self.right.typed_atoms_in(local, kernel)?);
+        Ok(atoms)
+    }
+    pub fn normalized_reversed_in(
+        &self,
+        local: &LocalContext,
+    ) -> Result<(ThinTerm, ThinTerm, LocalContext), &'static str> {
+        let mut slots = vec![None; self.least_unused_variable()];
+        let mut ids = Vec::new();
+        for a in self.right.iter_atoms().chain(self.left.iter_atoms()) {
+            if let Atom::Variable(i) = a {
+                let slot = &mut slots[usize::from(*i)];
+                if slot.is_none() {
+                    *slot = Some(AtomId::try_from(ids.len()).map_err(|_| "variable overflow")?);
+                    ids.push(*i);
+                }
+            }
+        }
+        let remap: Vec<_> = slots.into_iter().map(Option::unwrap_or_default).collect();
+        Ok((
+            self.right.remap_variables(&remap)?,
+            self.left.remap_variables(&remap)?,
+            local.project(&ids)?,
+        ))
+    }
+    pub fn with_variable_prefix(
+        &self,
+        prefix: &super::atom::VariablePrefix,
+    ) -> Result<Self, &'static str> {
+        Ok(Self::new(
+            self.positive,
+            self.left.with_variable_prefix(prefix)?,
+            self.right.with_variable_prefix(prefix)?,
+        ))
+    }
+}
+#[test]
+fn reverse_compact_literal_preserves_shared_function_slot() {
+    let local = LocalContext::new(vec![crate::term::BOOL, crate::term::EMPTY]);
+    let l = ThinLiteral::equals(ThinTerm::parse("x1(x0)"), ThinTerm::parse("x1(c0)"));
+    assert!(l.has_any_applied_variable());
+    let (a, b, slots) = l.normalized_reversed_in(&local).unwrap();
+    assert_eq!(a, ThinTerm::parse("x0(c0)"));
+    assert_eq!(b, ThinTerm::parse("x0(x1)"));
+    assert_eq!(slots.var_types, vec![crate::term::EMPTY, crate::term::BOOL]);
+}
