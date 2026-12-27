@@ -9,6 +9,10 @@ pub struct GroundTypeId(pub(super) TypeId);
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub enum ClosedType {
     Ground(GroundTypeId),
+    Application {
+        constructor: GroundTypeId,
+        arguments: Box<[TypeId]>,
+    },
     /// One argument and the remaining type after consuming it.
     Pi {
         input: TypeId,

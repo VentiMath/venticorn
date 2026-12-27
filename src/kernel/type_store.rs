@@ -81,7 +81,19 @@ impl TypeStore {
         }
         // Register proper suffixes before assigning the outer ID. Only
         // complete signatures enter the two parallel tables.
-        let arrow = if let AcornType::Function(f) = acorn_type {
+        let arrow = if let AcornType::Data(data, args) = acorn_type {
+            if args.is_empty() {
+                None
+            } else {
+                let base = self.add_type(&AcornType::Data(data.clone(), vec![]));
+                let constructor = self.closed_type(base).unwrap().as_ground().unwrap();
+                let arguments = args.iter().map(|arg| self.type_id(arg).unwrap()).collect();
+                Some(ClosedType::Application {
+                    constructor,
+                    arguments,
+                })
+            }
+        } else if let AcornType::Function(f) = acorn_type {
             let input = self.type_id(&f.arg_types[0]).unwrap();
             let output = self.add_type(&f.applied_type(1));
             Some(ClosedType::Pi { input, output })
@@ -244,4 +256,27 @@ fn intern_curried_suffixes_in_the_same_store() {
     assert_eq!(types.add_type(&f), id);
     assert_eq!(types.closed.len(), types.type_id_to_type.len());
     assert!(types.closed_type(TypeId::MAX).is_none());
+}
+
+#[test]
+fn parameterized_types_keep_constructor_and_ordered_arguments() {
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut types = TypeStore::new();
+    let data = Datatype::new(ModuleId(7), "Pair".into());
+    let pair = AcornType::Data(data.clone(), vec![AcornType::Bool, AcornType::Empty]);
+    let id = types.add_type(&pair);
+    let base = types.add_type(&AcornType::Data(data, vec![]));
+    let Some(ClosedType::Application {
+        constructor,
+        arguments,
+    }) = types.closed_type(id)
+    else {
+        panic!()
+    };
+    assert_eq!(
+        Some(*constructor),
+        types.closed_type(base).unwrap().as_ground()
+    );
+    assert_eq!(arguments.as_ref(), [BOOL, EMPTY]);
+    assert_ne!(base, id);
 }
