@@ -17,3 +17,5 @@ pub mod variable_map;
 pub(crate) mod extended_term;
 
 pub mod symbol_table;
+
+pub mod symbol;
