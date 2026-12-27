@@ -113,7 +113,7 @@ enum Decomposition {
     Atomic(Atom),
 
     // A partially applied function and one argument.
-    Compound(TermId, TermId),
+    Application(TermId, TermId),
 }
 
 #[derive(Clone)]
@@ -157,8 +157,8 @@ struct GroupInfo {
     terms: Vec<TermId>,
 
     // Each way to create a term of this group by composing subterms from other groups.
-    // This might include references to deleted compounds. They are only cleaned up lazily.
-    compounds: Vec<CompoundId>,
+    // This might include references to deleted applications. They are only cleaned up lazily.
+    applications: Vec<ApplicationId>,
 
     // The other groups that we know are not equal to this one.
     // For each inequality, we store the two terms that we know are not equal,
@@ -168,7 +168,7 @@ struct GroupInfo {
 
 impl GroupInfo {
     fn heuristic_size(&self) -> usize {
-        self.terms.len() + self.compounds.len()
+        self.terms.len() + self.applications.len()
     }
 }
 
@@ -176,25 +176,25 @@ impl GroupInfo {
 // The composition relations between groups each get their own id, so we can update them when
 // we combine groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-struct CompoundId(u32);
-impl CompoundId {
+struct ApplicationId(u32);
+impl ApplicationId {
     fn get(self) -> u32 {
         self.0
     }
 }
 
-impl fmt::Display for CompoundId {
+impl fmt::Display for ApplicationId {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}", self.get())
     }
 }
 
 #[derive(Debug, Eq, Hash, PartialEq, Clone)]
-struct CompoundKey {
+struct ApplicationKey {
     function: GroupId,
     argument: GroupId,
 }
-impl CompoundKey {
+impl ApplicationKey {
     fn remap_group(&mut self, from: GroupId, to: GroupId) {
         if self.function == from {
             self.function = to;
@@ -211,19 +211,19 @@ impl CompoundKey {
         self.function == group || self.argument == group
     }
 }
-impl fmt::Display for CompoundKey {
+impl fmt::Display for ApplicationKey {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}({})", self.function, self.argument)
     }
 }
 
 #[derive(Clone)]
-struct CompoundInfo {
-    key: CompoundKey,
+struct ApplicationInfo {
+    key: ApplicationKey,
     result_term: TermId,
 }
 
-impl fmt::Display for CompoundInfo {
+impl fmt::Display for ApplicationInfo {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "key {} -> term {}", self.key, self.result_term)
     }
@@ -254,17 +254,17 @@ pub struct TermGraph {
     // groups maps GroupId to GroupInfo.
     groups: Vec<GroupSlot>,
 
-    // compounds maps CompoundId to CompoundInfo.
-    // When a compound is deleted, we replace it with None.
-    compounds: Vec<Option<CompoundInfo>>,
+    // applications maps ApplicationId to ApplicationInfo.
+    // When a application is deleted, we replace it with None.
+    applications: Vec<Option<ApplicationInfo>>,
 
     clauses: GroundClauseSet,
     // Keep the originating premise when moving a clause. This alone
     // is not a complete rewrite justification for a derived unit.
     origins: HashMap<ClauseId, StepId>,
 
-    // Keying the compounds so that we can check if a composition belongs to an existing group.
-    compound_map: FxHashMap<CompoundKey, TermId>,
+    // Keying the applications so that we can check if a composition belongs to an existing group.
+    application_map: FxHashMap<ApplicationKey, TermId>,
 
     // Each term has its decomposition stored so that we can look it back up again
     decompositions: FxHashMap<Decomposition, TermId>,
@@ -290,10 +290,10 @@ impl TermGraph {
         TermGraph {
             terms: Vec::new(),
             groups: Vec::new(),
-            compounds: Vec::new(),
+            applications: Vec::new(),
             clauses: GroundClauseSet::new(),
             origins: HashMap::new(),
-            compound_map: FxHashMap::default(),
+            application_map: FxHashMap::default(),
             decompositions: FxHashMap::default(),
             pending: Vec::new(),
             shortened: None,
@@ -358,7 +358,7 @@ impl TermGraph {
         for arg in term.args() {
             current = *self
                 .decompositions
-                .get(&Decomposition::Compound(current, self.get_term_id(arg)?))?;
+                .get(&Decomposition::Application(current, self.get_term_id(arg)?))?;
         }
         Some(current)
     }
@@ -462,7 +462,7 @@ impl TermGraph {
         self.terms.push(term_info);
         let group_info = GroupSlot::Live(GroupInfo {
             terms: vec![term_id],
-            compounds: vec![],
+            applications: vec![],
             inequalities: HashMap::new(),
         });
         self.groups.push(group_info);
@@ -473,13 +473,13 @@ impl TermGraph {
     // Inserts a term composition relationship.
     // If it's already in the graph, return the existing term id.
     // Otherwise, make a new term and group.
-    fn insert_term_compound(
+    fn insert_term_application(
         &mut self,
         term: Option<&Term>,
         function: TermId,
         argument: TermId,
     ) -> TermId {
-        let key = Decomposition::Compound(function, argument);
+        let key = Decomposition::Application(function, argument);
         if let Some(&id) = self.decompositions.get(&key) {
             let entry = &mut self.terms[id.get() as usize];
             if entry.term.is_none() {
@@ -499,7 +499,7 @@ impl TermGraph {
         self.terms.push(term_info);
         let group_info = GroupSlot::Live(GroupInfo {
             terms: vec![term_id],
-            compounds: vec![],
+            applications: vec![],
             inequalities: HashMap::new(),
         });
         self.groups.push(group_info);
@@ -509,10 +509,15 @@ impl TermGraph {
 
     // Adds a group composition relationship.
     // If we should combine groups, add them to the pending list.
-    fn insert_group_compound(&mut self, function: GroupId, argument: GroupId, result_term: TermId) {
+    fn insert_group_application(
+        &mut self,
+        function: GroupId,
+        argument: GroupId,
+        result_term: TermId,
+    ) {
         let result_group = self.get_group_id(result_term);
-        let key = CompoundKey { function, argument };
-        if let Some(&existing_result_term) = self.compound_map.get(&key) {
+        let key = ApplicationKey { function, argument };
+        if let Some(&existing_result_term) = self.application_map.get(&key) {
             let existing_result_group = self.get_group_id(existing_result_term);
             if existing_result_group != result_group {
                 self.pending.push(SemanticOperation::Identify(
@@ -525,36 +530,36 @@ impl TermGraph {
         }
 
         // Watch both argument and function for future merges.
-        let compound_info = CompoundInfo {
+        let application_info = ApplicationInfo {
             key: key.clone(),
             result_term,
         };
         for group in key.groups() {
             self.groups[group.get() as usize]
                 .live_mut()
-                .compounds
-                .push(CompoundId(
-                    u32::try_from(self.compounds.len()).expect("graph ID capacity"),
+                .applications
+                .push(ApplicationId(
+                    u32::try_from(self.applications.len()).expect("graph ID capacity"),
                 ));
         }
-        self.compounds.push(Some(compound_info));
-        self.compound_map.insert(key, result_term);
+        self.applications.push(Some(application_info));
+        self.application_map.insert(key, result_term);
         return;
     }
 
     /// Inserts a term.
-    /// Makes a new term, group, and compound if necessary.
+    /// Makes a new term, group, and application if necessary.
     pub fn insert_term(&mut self, term: &Term) -> TermId {
         let mut current = self.insert_head(term);
         for (i, arg) in term.args().iter().enumerate() {
             let argument = self.insert_term(arg);
-            let result = self.insert_term_compound(
+            let result = self.insert_term_application(
                 (i + 1 == term.args().len()).then_some(term),
                 current,
                 argument,
             );
             // Recursive insertions may have merged either class.
-            self.insert_group_compound(
+            self.insert_group_application(
                 self.get_group_id(current),
                 self.get_group_id(argument),
                 result,
@@ -658,38 +663,38 @@ impl TermGraph {
             self.terms[term_id.get() as usize].group = new_group;
         }
 
-        let mut keep_compounds = vec![];
-        for compound_id in old_info.compounds {
+        let mut keep_applications = vec![];
+        for application_id in old_info.applications {
             {
-                let compound = match &mut self.compounds[compound_id.get() as usize] {
-                    Some(compound) => compound,
+                let application = match &mut self.applications[application_id.get() as usize] {
+                    Some(application) => application,
                     None => {
-                        // This compound has already been deleted.
+                        // This application has already been deleted.
                         // Time to lazily delete the reference to it.
                         continue;
                     }
                 };
-                self.compound_map.remove(&compound.key);
-                compound.key.remap_group(old_group, new_group);
+                self.application_map.remove(&application.key);
+                application.key.remap_group(old_group, new_group);
             }
-            let compound = self.compounds[compound_id.get() as usize]
+            let application = self.applications[application_id.get() as usize]
                 .as_ref()
                 .expect("how does this happen?");
 
-            if let Some(&existing_result_term) = self.compound_map.get(&compound.key) {
-                // An compound for the new relationship already exists.
-                // Instead of inserting compound.result, we need to delete this compound, and merge the
+            if let Some(&existing_result_term) = self.application_map.get(&application.key) {
+                // An application for the new relationship already exists.
+                // Instead of inserting application.result, we need to delete this application, and merge the
                 // intended result with result_group.
                 self.pending.push(SemanticOperation::Identify(
-                    compound.result_term,
+                    application.result_term,
                     existing_result_term,
                     None,
                 ));
-                self.compounds[compound_id.get() as usize] = None;
+                self.applications[application_id.get() as usize] = None;
             } else {
-                self.compound_map
-                    .insert(compound.key.clone(), compound.result_term);
-                keep_compounds.push(compound_id);
+                self.application_map
+                    .insert(application.key.clone(), application.result_term);
+                keep_applications.push(application_id);
             }
         }
 
@@ -717,7 +722,7 @@ impl TermGraph {
         }
         let new_info = self.groups[new_group.get() as usize].live_mut();
         new_info.terms.extend(old_info.terms);
-        new_info.compounds.extend(keep_compounds);
+        new_info.applications.extend(keep_applications);
 
         self.terms[old_term.get() as usize]
             .adjacent
@@ -728,7 +733,7 @@ impl TermGraph {
     }
 
     /// A queried spelling can be new even when its arguments already
-    /// belong to a known compound. Follow equivalence classes recursively
+    /// belong to a known application. Follow equivalence classes recursively
     /// without assigning a new term or changing the graph's proof history.
     fn congruent_term_id(&self, term: &Term) -> Option<TermId> {
         let mut current = *self
@@ -736,7 +741,7 @@ impl TermGraph {
             .get(&Decomposition::Atomic(term.head()))?;
         for arg in term.args() {
             let id = self.congruent_term_id(arg)?;
-            current = *self.compound_map.get(&CompoundKey {
+            current = *self.application_map.get(&ApplicationKey {
                 function: self.get_group_id(current),
                 argument: self.get_group_id(id),
             })?;
@@ -983,10 +988,10 @@ impl TermGraph {
         self.revisit_inequality(group1, group2);
     }
 
-    fn as_compound(&self, term: TermId) -> (TermId, TermId) {
+    fn as_application(&self, term: TermId) -> (TermId, TermId) {
         match &self.terms[term.get() as usize].decomp {
-            Decomposition::Compound(function, argument) => (*function, *argument),
-            _ => panic!("not a compound"),
+            Decomposition::Application(function, argument) => (*function, *argument),
+            _ => panic!("not a application"),
         }
     }
 
@@ -1036,9 +1041,9 @@ impl TermGraph {
 
     // For every step from term1 to term2, show the rewritten subterms, as well as the
     // id of the rule that enabled it, if there is one.
-    // This is "postorder" in the sense that we show a rewritten compound term after showing
+    // This is "postorder" in the sense that we show a rewritten application term after showing
     // the rewrites for the subterms.
-    // The compound rewrites have a step id of None.
+    // The application rewrites have a step id of None.
     // The rewritten subterms have a step id with the rule that they are based on.
     fn expand_steps(&self, term1: TermId, term2: TermId, output: &mut Vec<RewriteStep>) {
         if term1 == term2 {
@@ -1047,11 +1052,11 @@ impl TermGraph {
         let path = self.get_path(term1, term2);
         for (a_id, b_id, step) in path {
             if step.is_none() {
-                // We have a compound relationship between a_id and b_id
-                let (head_a, args_a) = self.as_compound(a_id);
-                let (head_b, args_b) = self.as_compound(b_id);
-                self.expand_steps(head_a, head_b, output);
-                self.expand_steps(args_a, args_b, output);
+                // We have a application relationship between a_id and b_id
+                let (function_a, argument_a) = self.as_application(a_id);
+                let (function_b, argument_b) = self.as_application(b_id);
+                self.expand_steps(function_a, function_b, output);
+                self.expand_steps(argument_a, argument_b, output);
             }
 
             if let Some(source) = step {
@@ -1074,10 +1079,10 @@ impl TermGraph {
                     output.insert(step.pattern_id);
                 }
                 None => {
-                    let (head_a, args_a) = self.as_compound(term_a);
-                    let (head_b, args_b) = self.as_compound(term_b);
-                    self.get_step_ids_helper(head_a, head_b, output);
-                    self.get_step_ids_helper(args_a, args_b, output);
+                    let (function_a, argument_a) = self.as_application(term_a);
+                    let (function_b, argument_b) = self.as_application(term_b);
+                    self.get_step_ids_helper(function_a, function_b, output);
+                    self.get_step_ids_helper(argument_a, argument_b, output);
                 }
             }
         }
@@ -1142,13 +1147,13 @@ impl TermGraph {
                 let term_group = self.terms[term_id.get() as usize].group;
                 assert_eq!(term_group, GroupId(group_id as u32));
             }
-            for compound_id in &group_info.compounds {
-                let compound = &self.compounds[compound_id.get() as usize];
-                let compound = match compound {
-                    Some(compound) => compound,
+            for application_id in &group_info.applications {
+                let application = &self.applications[application_id.get() as usize];
+                let application = match application {
+                    Some(application) => application,
                     None => continue,
                 };
-                assert!(compound.key.touches_group(GroupId(group_id as u32)));
+                assert!(application.key.touches_group(GroupId(group_id as u32)));
             }
         }
 
@@ -1163,15 +1168,17 @@ impl TermGraph {
                 assert!(!self.validate_group_id(a).inequalities.contains_key(&b));
             }
         }
-        for (compound_id, compound) in self.compounds.iter().enumerate() {
-            let compound = match compound {
-                Some(compound) => compound,
+        for (application_id, application) in self.applications.iter().enumerate() {
+            let application = match application {
+                Some(application) => application,
                 None => continue,
             };
-            let groups = compound.key.groups();
+            let groups = application.key.groups();
             for group in groups {
                 let info = self.validate_group_id(group);
-                assert!(info.compounds.contains(&CompoundId(compound_id as u32)));
+                assert!(info
+                    .applications
+                    .contains(&ApplicationId(application_id as u32)));
             }
         }
     }
@@ -1541,7 +1548,7 @@ mod tests {
         }
     }
     #[test]
-    fn a_compound_equality_alone_triggers_opposing_units() {
+    fn a_application_equality_alone_triggers_opposing_units() {
         let mut g = TermGraph::new();
         for (i, s) in [
             "not g4(g6,g5(c1,g0))",
@@ -1567,7 +1574,7 @@ mod tests {
         assert_eq!(graph.evaluate_clause(&clause), None);
     }
     #[test]
-    fn opposing_alternatives_close_after_a_compound_merge() {
+    fn opposing_alternatives_close_after_a_application_merge() {
         let strs = [
             "c1 != g0",
             "not c2(g0)",
