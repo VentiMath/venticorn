@@ -163,3 +163,9 @@ impl ThinLiteral {
         ]
     }
 }
+
+impl ThinLiteral {
+    pub fn is_normalized(&self) -> bool {
+        self.left.extended_kbo_cmp(&self.right) != std::cmp::Ordering::Less
+    }
+}
