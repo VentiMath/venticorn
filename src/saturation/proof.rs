@@ -375,7 +375,7 @@ impl<'a> Proof<'a> {
             NodeValue::Clause(clause) => format!(
                 "clause: {}",
                 DisplayClause {
-                    normalizer: self.normalizer,
+                    context: self.normalizer.kernel_context(),
                     clause: clause,
                 }
             ),

@@ -105,3 +105,21 @@ impl KernelContext {
         k
     }
 }
+
+impl KernelContext {
+    pub fn atom_str(&self, atom: &crate::atom::Atom) -> String {
+        use crate::atom::Atom;
+        match atom {
+            Atom::True => "true".to_string(),
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(i)) => {
+                self.name_for_global_id(*i).to_string()
+            }
+            Atom::Symbol(crate::atom::Symbol::ScopedConstant(i)) => {
+                self.name_for_local_id(*i).to_string()
+            }
+            Atom::Symbol(crate::atom::Symbol::Monomorph(i)) => self.get_monomorph(*i).to_string(),
+            Atom::Variable(i) => format!("x{}", i),
+            Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => format!("s{}", i),
+        }
+    }
+}
