@@ -777,3 +777,6 @@ fn rebuild_partial_spines_in_order() {
     assert!(Term::from_spine(vec![head], TypeId::new(3)).is_err());
     assert!(Term::from_spine(vec![], TypeId::new(3)).is_err());
 }
+
+/// The fully typed representation used in search and certificate checking.
+pub use Term as FatTerm;

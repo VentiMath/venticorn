@@ -1149,3 +1149,6 @@ fn extensionality_requires_a_closed_prefix() {
     std::mem::swap(&mut unit.left, &mut unit.right);
     assert_eq!(clause.extensionality(), Some(got));
 }
+
+/// The fully typed representation used in search and certificate checking.
+pub use Clause as FatClause;
