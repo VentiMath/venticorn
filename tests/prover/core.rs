@@ -626,14 +626,17 @@ fn test_proof_indirect_from_goal() {
 
 #[test]
 fn test_no_verify_boolean_soup() {
-    // This goal is not provable.
-    // I'm not sure what ever went wrong, it's a mess of nested boolean formulas.
+    // A counterexample is a=true, b=false, c=true. A busy search may time out.
     let text = r#"
         theorem goal(a: Bool, b: Bool, c: Bool) {
             a = b or a = not c
         }
         "#;
-    verify_fails(text);
+    let outcome = verify(text).expect("boolean search failed internally");
+    assert!(
+        matches!(outcome, Outcome::Exhausted | Outcome::Timeout),
+        "unexpected outcome: {outcome}"
+    );
 }
 
 #[test]
