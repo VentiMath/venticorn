@@ -25,7 +25,7 @@ pub enum SourceType {
     // The relationship between a concrete type and its declared class.
     Instance(String, String),
 
-    // The value specializes during monomorphization; its declared source name does not.
+    // Specializing a definition preserves its declared source name.
     // Facts and derived steps share the same immutable definition.
     ConstantDefinition(std::sync::Arc<AcornValue>, String),
 

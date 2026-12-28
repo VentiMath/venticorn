@@ -380,7 +380,7 @@ impl AcornType {
             AcornType::Bool => true,
             AcornType::Data(_, actuals) => actuals.iter().all(AcornType::is_normalized),
             AcornType::Variable(..) => {
-                // Type variables should be monomorphized before passing them the prover
+                // A caller must instantiate this parameter before clause conversion.
                 false
             }
             AcornType::Empty => true,
