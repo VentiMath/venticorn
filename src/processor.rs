@@ -29,7 +29,7 @@ impl Processor {
                 format!("unavailable proof dependency {}", missing.get()),
             ));
         }
-        for fact in project.facts_from_dependencies(dependencies, filter) {
+        for fact in project.iter_dependency_facts(dependencies, filter) {
             prover.ingest_fact(fact)?;
         }
         Ok(prover)

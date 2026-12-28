@@ -1852,25 +1852,30 @@ impl Project {
 
     // An absent module in a supplied filter contributes no propositions.
     // Only the absence of the entire filter requests every exported fact.
-    pub(crate) fn facts_from_dependencies(
+    fn facts_from_dependencies(
         &self,
         dependencies: impl IntoIterator<Item = ModuleId>,
         filter: Option<&ImportFilter>,
     ) -> Vec<Fact> {
-        let mut facts = Vec::new();
-        for dependency in dependencies {
-            let selected = match filter {
-                None => None,
-                Some(filter) => match filter.get(&self.modules[dependency.index()].descriptor) {
-                    Some(names) => Some(names),
-                    None => continue,
-                },
-            };
-            if let Some(env) = self.get_env_by_id(dependency) {
-                facts.extend(env.importable_facts_filtered(selected));
-            }
-        }
-        facts
+        self.iter_dependency_facts(dependencies, filter).collect()
+    }
+
+    pub(crate) fn iter_dependency_facts<'a>(
+        &'a self,
+        dependencies: impl IntoIterator<Item = ModuleId> + 'a,
+        filter: Option<&'a ImportFilter>,
+    ) -> impl Iterator<Item = Fact> + 'a {
+        dependencies
+            .into_iter()
+            .filter_map(move |dependency| {
+                let env = self.get_env_by_id(dependency)?;
+                let selected = match filter {
+                    None => None,
+                    Some(filter) => Some(filter.get(&self.modules[dependency.index()].descriptor)?),
+                };
+                Some(env.iter_importable_facts(selected))
+            })
+            .flatten()
     }
 
     pub(crate) fn imported_facts_in_scope(
