@@ -186,3 +186,48 @@ fn a_nested_family_argument_must_match_its_second_occurrence() {
         assert_eq!(index.find_generalizations(query.view()).unwrap(), expected);
     }
 }
+
+#[test]
+fn nested_candidates_agree_with_a_full_scan_in_both_directions() {
+    let mut k = TypeStore::new();
+    let g = k
+        .declare_constructor(
+            crate::acorn_type::Datatype::new(crate::module::ModuleId(9), "Box".into()),
+            1,
+        )
+        .unwrap();
+    let mut terms = vec![
+        T::variable(0),
+        T::variable(1),
+        T::boolean(),
+        T::empty(),
+        k.test_pi("X: Type", "X -> X").unwrap(),
+    ];
+    for a in terms.clone() {
+        let mut next = vec![T::atom(TypeAtom::Ground(g)).apply(a.clone()).unwrap()];
+        for b in &terms[..5] {
+            next.push(a.clone().pi(b.clone()).unwrap());
+        }
+        terms.extend(next);
+    }
+    let mut index = SignatureIndex::new(&k);
+    for (i, t) in terms.iter().enumerate() {
+        index.insert(t.clone(), i).unwrap();
+    }
+    for q in &terms {
+        let directional = index.find_generalizations(q.view()).unwrap();
+        let both = index.find_unifying(q.view()).unwrap();
+        for (i, p) in terms.iter().enumerate() {
+            assert_eq!(
+                directional.contains(&&i),
+                TypeMatch::new(&k).specializes(p.view(), q.view())
+            );
+            assert_eq!(
+                both.contains(&&i),
+                TypeMatch::new(&k)
+                    .unify((Scope::LEFT, p.view()), (Scope::RIGHT, q.view()))
+                    .unwrap()
+            );
+        }
+    }
+}
