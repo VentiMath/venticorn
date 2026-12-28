@@ -291,3 +291,36 @@ fn projection_cannot_change_the_result_type() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn a_nullary_constructor_works_without_specializing_the_family() {
+    assert_eq!(
+        check(
+            r#"
+        inductive List[T] {
+            cons(List[T])
+            nil
+        }
+        let inhabitant[T]: List[T] satisfy {
+            true
+        }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn a_constructor_requiring_a_value_is_not_a_default() {
+    assert_eq!(
+        check(
+            r#"
+        inductive Boxed[T] {
+            wrap(T)
+        }
+        let witness[T]: Boxed[T] satisfy { true }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
