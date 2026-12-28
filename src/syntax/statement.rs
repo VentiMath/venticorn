@@ -931,6 +931,7 @@ fn parse_from_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statem
             }
             TokenType::Comma => {
                 names.push(token);
+                tokens.skip_newlines();
                 continue;
             }
             _ => {
@@ -1636,3 +1637,16 @@ impl Statement {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn imports_continue_after_commas_only() {
+    let stmt = Statement::parse_str("from foo.bar import alpha,\n beta,\n gamma").unwrap();
+    let StatementInfo::Import(import) = stmt.statement else {
+        panic!("expected import")
+    };
+    assert_eq!(
+        import.names.iter().map(|t| t.text()).collect::<Vec<_>>(),
+        ["alpha", "beta", "gamma"]
+    );
+    assert!(Statement::parse_str("from foo.bar import alpha,\n").is_err());
+}
