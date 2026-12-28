@@ -445,6 +445,18 @@ impl<'a> CodeGenerator<'a> {
                 {
                     return Ok(Expression::Singleton(numeral));
                 }
+                // A class name is not a datatype. With a shadowing native digit,
+                // preserve the original class and explicit type application.
+                if self
+                    .bindings
+                    .get_typeclass_for_name(owner)
+                    .is_some_and(|c| c.module_id == module)
+                {
+                    return Ok(Expression::generate_dot(
+                        Expression::generate_identifier(owner),
+                        Expression::Singleton(numeral),
+                    ));
+                }
                 let datatype = Datatype::new(module, owner.clone());
                 let numeric_type = if module == self.bindings.module_id() {
                     Expression::generate_identifier(owner)

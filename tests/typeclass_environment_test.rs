@@ -235,3 +235,20 @@ fn generated_class_digits_round_trip_at_the_concrete_receiver() {
         assert_eq!(eval(&generated), value);
     }
 }
+
+#[test]
+fn native_digit_must_not_capture_a_class_digit() {
+    use venticorn::expression::Expression;
+    let mut env = Environment::new_test();
+    env.add("typeclass Z: Zero {\n 0: Z\n}\ninductive State {\n first\n second\n}\nclass State {\n let 0: State = State.first\n}\ninstance State: Zero {\n let 0: State = State.second\n}\nnumerals State");
+    let project = Project::new_mock();
+    let eval = |s: &str| {
+        env.bindings
+            .evaluate_value(&Expression::expect_value(s), None, &project)
+            .unwrap()
+    };
+    let inherited = eval("Zero.0<State>");
+    assert_ne!(inherited, eval("0"));
+    let generated = env.bindings.value_to_code(&inherited).unwrap();
+    assert_eq!(eval(&generated), inherited, "{generated}");
+}
