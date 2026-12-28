@@ -664,3 +664,35 @@ fn a_reexported_law_does_not_require_the_class_name_in_scope() {
     let name = node.goal().unwrap().name.clone();
     check_proof_and_certificate(&mut p, "main", &name);
 }
+
+#[test]
+fn mapping_to_an_identity_keeps_source_and_target_classes_distinct() {
+    verify_succeeds(
+        r#"
+    typeclass M: Monoid {
+        1: M
+        mul: (M, M) -> M
+
+        mul_one_left(a: M) {
+            M.mul(M.1, a) = a
+        }
+
+        mul_one_right(a: M) {
+            M.mul(a, M.1) = a
+        }
+    }
+
+    define is_hom[G: Monoid, H: Monoid](f: G -> H) -> Bool {
+        forall(a: G, b: G) {
+            f(G.mul(a, b)) = H.mul(f(a), f(b))
+        }
+    }
+
+    let trivial_hom[G: Monoid, H: Monoid]: G -> H = function(a: G) { H.1 }
+
+    theorem trivial_hom_is_hom[G: Monoid, H: Monoid](a: G, b: G) {
+        is_hom[G, H](trivial_hom[G, H])
+    }
+    "#,
+    );
+}
