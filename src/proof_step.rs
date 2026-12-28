@@ -784,9 +784,12 @@ impl ProofStep {
     // The ids of the other clauses that this clause depends on.
     pub fn dependencies(&self) -> Vec<ProofStepId> {
         let mut answer = self.rule.premises();
-        for rule in &self.simplification_rules {
-            answer.push(ProofStepId::Active(*rule));
-        }
+        answer.extend(
+            self.simplification_rules
+                .iter()
+                .copied()
+                .map(ProofStepId::Active),
+        );
         answer
     }
 
@@ -797,13 +800,14 @@ impl ProofStep {
     /// Select the dependency policy for proof extraction or search advice.
     /// Inspiration is advice, never an additional mathematical premise.
     pub fn active_dependencies_with_inspiration(&self, include_inspiration: bool) -> Vec<usize> {
+        // Keep simplifiers in deduction order. A repeated unit may discharge
+        // several literals, while inspiration never justifies a conclusion.
         let mut dependencies: Vec<_> = self
-            .dependencies()
+            .rule
+            .premises()
             .iter()
-            .filter_map(|id| match id {
-                ProofStepId::Active(id) => Some(*id),
-                _ => None,
-            })
+            .filter_map(ProofStepId::active_id)
+            .chain(self.simplification_rules.iter().copied())
             .collect();
         if include_inspiration {
             if let Rule::Specialization(info) = &self.rule {
@@ -814,9 +818,8 @@ impl ProofStep {
     }
 
     pub fn depends_on_active(&self, id: usize) -> bool {
-        self.dependencies()
-            .iter()
-            .any(|i| *i == ProofStepId::Active(id))
+        self.simplification_rules.contains(&id)
+            || self.rule.premises().contains(&ProofStepId::Active(id))
     }
 
     // Whether this is the last step of the proof
@@ -898,4 +901,28 @@ fn backward_projection_reconstructs_the_conclusion_scope() {
         panic!("missing rewrite")
     };
     assert_eq!(*trace.replacement, result[0].term);
+}
+
+#[test]
+fn repeated_simplifications_keep_their_premises_separate_from_advice() {
+    let pattern = ProofStep::mock("c0(x0) = x0");
+    let unit = ProofStep::mock("c1 = c2");
+    let step = ProofStep::specialization_with_inspiration(
+        2,
+        Some(8),
+        &pattern,
+        Clause::parse("c0(c1) = c1"),
+    );
+    let reduced = ProofStep::simplified(
+        step,
+        &[(6, &unit), (6, &unit)],
+        Clause::parse("c0(c1) = c2"),
+    );
+    assert_eq!(reduced.active_dependencies(), vec![2, 6, 6]);
+    assert_eq!(
+        reduced.active_dependencies_with_inspiration(true),
+        vec![2, 6, 6, 8]
+    );
+    assert!(reduced.depends_on_active(6));
+    assert!(!reduced.depends_on_active(8));
 }
