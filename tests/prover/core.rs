@@ -2629,3 +2629,23 @@ fn explicit_certificate_replays_a_universal_instance() {
     );
     venticorn::checker::Checker::check_cert(&project, &node, &cert).unwrap();
 }
+
+#[cfg(feature = "bigcert")]
+#[test]
+fn explicit_certificate_rejects_a_forged_universal_premise() {
+    use venticorn::checker::Checker;
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", "type Thing: axiom\nlet t: Thing = axiom\ndefine f(x: Thing) -> Bool { axiom }\naxiom one { f(t) }\nlet flag: Bool = axiom\ntheorem goal { flag }");
+    let id = project.expect_ok("main");
+    let node = project.get_env_by_id(id).unwrap().get_node_by_name("goal");
+    let error = Checker::check_refutation(
+        &project,
+        &node,
+        &["function(x: Thing) { f(x) }(t)".to_string()],
+    )
+    .unwrap_err();
+    assert!(
+        format!("{error:?}").contains("unknown universal premise"),
+        "{error:?}"
+    );
+}
