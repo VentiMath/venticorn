@@ -785,3 +785,22 @@ fn signature_keys_keep_binder_positions_and_kinds() {
     assert!(tree.insert(&k, T::bound(1), 2).is_err());
     assert_eq!(tree.get(&T::variable(1)), None);
 }
+
+#[test]
+fn typed_patterns_do_not_confuse_equal_arity_functions() {
+    use super::kernel_context::KernelContext;
+    use crate::acorn_type::AcornType;
+    let mut k = KernelContext::new();
+    let [a, b] = k.test_datatypes(["A", "B"]);
+    for (name, t) in [("first", a.clone()), ("second", b.clone())] {
+        k.test_symbol(name, AcornType::functional(vec![t], AcornType::Bool));
+    }
+    let mut tree = ApplicationTree::new();
+    let pattern = k.test_term("c0(x0)", &[a.clone()]).unwrap();
+    tree.insert_term(&pattern, 7);
+    assert_eq!(
+        tree.find_term(&k.test_term("c0(x0)", &[a]).unwrap()),
+        Some(&7)
+    );
+    assert_eq!(tree.find_term(&k.test_term("c1(x0)", &[b]).unwrap()), None);
+}
