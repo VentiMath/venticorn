@@ -10,7 +10,10 @@ pub(crate) enum ParsedStep {
         clauses: Vec<Clause>,
         ids: Vec<crate::atom::AtomId>,
     },
-    Claim(Vec<Clause>),
+    Claim(Clause),
+    // Older source proofs can submit a conjunction. Verify all siblings
+    // against the same prior facts before admitting any of them.
+    Conjunction(Vec<Clause>),
     #[cfg(feature = "bigcert")]
     Application {
         premise: Clause,
