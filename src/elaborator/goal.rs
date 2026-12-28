@@ -1,4 +1,5 @@
 // Modified for Venticorn: preserve anonymous goal identity when code generation is unavailable.
+use std::sync::Arc;
 use tower_lsp::lsp_types::Range;
 
 use crate::acorn_value::AcornValue;
@@ -18,7 +19,7 @@ pub struct Goal {
     pub name: String,
 
     // The goal itself.
-    pub proposition: Proposition,
+    pub proposition: Arc<Proposition>,
 
     // Whether it's okay if we discover an inconsistency in the provided facts.
     // If it's not okay, we warn the user.
@@ -49,8 +50,16 @@ impl Goal {
         prop: &Proposition,
         scope: &crate::proof_scope::ProofScope,
     ) -> Result<Self, String> {
+        Self::shared_interior(env, Arc::new(prop.clone()), scope)
+    }
+
+    pub(crate) fn shared_interior(
+        env: &Environment,
+        prop: Arc<Proposition>,
+        scope: &crate::proof_scope::ProofScope,
+    ) -> Result<Self, String> {
         let range = prop.source.range;
-        let mut context = Self::new(env, prop.clone(), range.start.line, range.end.line)?;
+        let mut context = Self::from_shared(env, prop, range.start.line, range.end.line)?;
         context.proof_scope = scope.clone();
         Ok(context)
     }
@@ -76,6 +85,15 @@ impl Goal {
         first_line: u32,
         last_line: u32,
     ) -> Result<Goal, String> {
+        Self::from_shared(env, Arc::new(proposition), first_line, last_line)
+    }
+
+    fn from_shared(
+        env: &Environment,
+        proposition: Arc<Proposition>,
+        first_line: u32,
+        last_line: u32,
+    ) -> Result<Self, String> {
         use crate::code_generator::Error;
         let name = match proposition.theorem_name() {
             Some(name) => name.to_string(),

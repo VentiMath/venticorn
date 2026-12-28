@@ -699,10 +699,10 @@ impl<'a> NodeCursor<'a> {
             goal.inconsistency_okay = block.env.includes_explicit_false;
             goal
         } else {
-            let proposition = node
-                .proposition()
-                .ok_or_else(|| format!("node {} has no proposition", self))?;
-            Goal::interior(self.env(), proposition, &node.proof_scope)?
+            let NodeKind::Claim(proposition) = &node.kind else {
+                return Err(format!("node {} has no proposition", self));
+            };
+            Goal::shared_interior(self.env(), Arc::clone(proposition), &node.proof_scope)?
         };
         for (env, _) in &self.annotated_path {
             if !env.top_level {

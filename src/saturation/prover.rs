@@ -1708,7 +1708,7 @@ mod contextual_goal_role_tests {
         let mut baseline = node.goal().unwrap();
         // The theorem block has already split its premise. Exercise the direct
         // goal API with the complete admitted implication instead.
-        baseline.proposition = node.current().proposition().unwrap().clone();
+        baseline.proposition = node.current().proposition().unwrap().clone().into();
         assert!(matches!(
             baseline.value(),
             AcornValue::Binary(crate::acorn_value::BinaryOp::Implies, _, _)
@@ -1724,7 +1724,7 @@ mod contextual_goal_role_tests {
             ] {
                 let mut context = node.goal().unwrap();
                 context.proposition = baseline.proposition.clone();
-                let prop = &mut context.proposition;
+                let prop = std::sync::Arc::make_mut(&mut context.proposition);
 
                 *prop = prop.clone().with_depth(depth).with_truthiness(role);
                 assert_eq!(
