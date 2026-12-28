@@ -2771,3 +2771,37 @@ fn test_proving_with_polymorphic_destructuring() {
     "#;
     verify_succeeds(text);
 }
+
+#[test]
+fn test_destructuring_constrained_new_option_retains_the_witness() {
+    let text = r#"
+    type Int: axiom
+
+    let zero: Int = axiom
+    let one: Int = axiom
+    let is_reduced: (Int, Int) -> Bool = axiom
+
+    axiom zero_one_is_reduced {
+        is_reduced(zero, one)
+    }
+
+    inductive Option[T] {
+        none
+        some(T)
+    }
+
+    structure Rat {
+        num: Int
+        denom: Int
+    } constraint {
+        is_reduced(num, denom)
+    }
+
+    let Option.some(alt_zero) = Rat.new_option(zero, one)
+
+    theorem alt_zero_is_selected {
+        Option.some(alt_zero) = Rat.new_option(zero, one)
+    }
+    "#;
+    verify_succeeds(text);
+}
