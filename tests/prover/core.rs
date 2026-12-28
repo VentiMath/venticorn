@@ -2704,3 +2704,20 @@ fn explicit_certificate_declares_a_witness_before_using_it() {
     assert!(declaration < application);
     venticorn::checker::Checker::check_cert(&project, &node, &cert).unwrap();
 }
+
+#[cfg(feature = "bigcert")]
+#[test]
+fn explicit_premise_distinguishes_repeated_and_independent_binders() {
+    use venticorn::checker::Checker;
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", "type Thing: axiom\nlet t: Thing = axiom\ndefine f(x: Thing, y: Thing) -> Bool { axiom }\naxiom diagonal(x: Thing) { f(x, x) }\ntheorem goal { f(t, t) }");
+    let id = project.expect_ok("main");
+    let node = project.get_env_by_id(id).unwrap().get_node_by_name("goal");
+    let replay = |line: &str| Checker::check_refutation(&project, &node, &[line.to_string()]);
+    let err = replay("function(x: Thing, y: Thing) { f(x, y) }(t, t)").unwrap_err();
+    assert!(
+        format!("{err:?}").contains("unknown universal premise"),
+        "{err:?}"
+    );
+    replay("function(z: Thing) { f(z, z) }(t)").unwrap();
+}
