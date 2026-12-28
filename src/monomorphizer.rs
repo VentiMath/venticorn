@@ -336,6 +336,32 @@ impl Monomorphizer {
             .map_err(|_| "incomplete specialization".into())
     }
 
+    /// Declared slots are visible to polymorphic matching before any
+    /// concrete application requests the premise.
+    #[cfg(feature = "polymorphic")]
+    pub fn premise_context(
+        &self,
+        index: usize,
+        store: &mut crate::type_store::TypeStore,
+    ) -> Result<crate::kernel::local_context::SignatureContext, &'static str> {
+        use crate::kernel::type_expression::{TypeAtom, TypeExpression as T};
+        let law = &self
+            .prop_info
+            .get(index)
+            .ok_or("unknown premise")?
+            .proposition;
+        let mut context = crate::kernel::local_context::SignatureContext::default();
+        for p in &law.params {
+            let kind = match &p.typeclass {
+                Some(c) => T::atom(TypeAtom::Class(store.add_typeclass(c))),
+                None => T::universe(),
+            };
+            context.push(kind)?;
+        }
+        context.validate_clause(store)?;
+        Ok(context)
+    }
+
     /// Extract checked monomorphic propositions without weakening their metadata guarantee.
     pub fn take_monomorphic(&mut self) -> Vec<MonomorphicProposition> {
         std::mem::take(&mut self.output)
@@ -709,4 +735,44 @@ fn an_open_premise_without_a_generic_head_requires_an_explicit_application() {
     let fixed = index.specialize_premise(0, &[AcornType::Bool]).unwrap();
     assert_eq!(fixed.truthiness(), Truthiness::Hypothetical);
     assert!(!fixed.proposition().has_generic());
+}
+
+#[cfg(all(test, feature = "polymorphic"))]
+#[test]
+fn generic_premises_preserve_class_constraints_in_the_declared_order() {
+    use crate::{
+        acorn_type::{TypeParam, Typeclass},
+        kernel::type_expression::TypeAtom,
+        module::ModuleId,
+        source::Source,
+    };
+    let class = Typeclass {
+        module_id: ModuleId(9),
+        name: "Ordered".into(),
+    };
+    let t = TypeParam {
+        name: "T".into(),
+        typeclass: Some(class.clone()),
+    };
+    let value = AcornValue::constant(
+        ModuleId(9),
+        "flag".into(),
+        vec![AcornType::Variable(t.clone())],
+        AcornType::Bool,
+    );
+    let law = Proposition::generic(
+        value,
+        vec![TypeParam::unconstrained("U"), t],
+        Source::mock(),
+    );
+    let mut index = Monomorphizer::new();
+    index.add_fact(Fact::new(law, Truthiness::Factual));
+    let mut store = crate::type_store::TypeStore::new();
+    let ctx = index.premise_context(0, &mut store).unwrap();
+    assert!(ctx.get(0).unwrap().is_universe());
+    let cid = store.get_typeclass_id(&class).unwrap();
+    assert_eq!(ctx.get(1).unwrap().atom(), Some(TypeAtom::Class(cid)));
+    assert!(index
+        .specialize_premise(0, &[AcornType::Bool, AcornType::Bool])
+        .is_err());
 }
