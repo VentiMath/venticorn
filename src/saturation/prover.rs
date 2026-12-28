@@ -304,6 +304,15 @@ impl SearchState {
             && (deferred < live - live / 8 || deferred > live.saturating_add(live / 3))
     }
 
+    // Near the end of a long search, unfolding a comparable second
+    // queue can crowd out specific matches already waiting. Give a
+    // moderately sized frontier one more short slice before releasing it.
+    // Small queues benefit from breadth. Very large ones need that work
+    // earlier, before candidate selection becomes more expensive.
+    fn extend_specific_search(live: usize, deferred: usize) -> bool {
+        (32_768..65_536).contains(&live) && (live / 2..=live + live / 2).contains(&deferred)
+    }
+
     // Activates the next clause from the queue, unless we're already done.
     // Returns whether the prover finished.
     fn activate_next(&mut self, threshold: i32) -> bool {
@@ -346,6 +355,16 @@ impl SearchState {
                 ) {
                     self.expansion_threshold = Some(1000);
                 }
+            }
+            if self.nonfactual_activations == 1500
+                && threshold > 1500
+                && self.expansion_threshold == Some(1500)
+                && Self::extend_specific_search(
+                    self.passive_set.len(),
+                    self.active_set.expansion_count(),
+                )
+            {
+                self.expansion_threshold = Some(1750);
             }
             threshold.min(self.expansion_threshold.unwrap_or(release))
         } else {
@@ -467,7 +486,12 @@ impl SearchState {
         let threshold = if params.shallow_only || params.activation_limit < 1000 {
             0
         } else {
-            (params.activation_limit - params.activation_limit / 4).min(1500)
+            // Always leave at least one eighth for the broader queue.
+            if params.activation_limit >= 2000 {
+                1750
+            } else {
+                params.activation_limit - params.activation_limit / 4
+            }
         };
         let start_time = std::time::Instant::now();
         loop {
@@ -1876,4 +1900,14 @@ fn borrowing_an_impossible_batch_preserves_the_source_for_another_search() {
         assert!(search.final_step.unwrap().clause.is_impossible());
         assert_eq!(search.passive_set.len(), 0);
     }
+}
+
+#[test]
+fn a_final_specific_slice_requires_a_balanced_live_frontier() {
+    assert!(SearchState::extend_specific_search(40_000, 40_000));
+    assert!(!SearchState::extend_specific_search(12_000, 12_000));
+    assert!(!SearchState::extend_specific_search(100_000, 90_000));
+    assert!(!SearchState::extend_specific_search(50_000, 90_000));
+    assert!(!SearchState::extend_specific_search(50_000, 15_000));
+    assert!(!SearchState::extend_specific_search(usize::MAX, usize::MAX));
 }
