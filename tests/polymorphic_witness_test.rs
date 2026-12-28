@@ -223,3 +223,33 @@ fn a_constant_function_needs_no_domain_element() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn a_point_in_the_domain_does_not_supply_the_result() {
+    assert_eq!(
+        check(
+            r#"
+        typeclass P: Pointed {
+            point: P
+        }
+
+        let inhabitant[P: Pointed, Q]: P -> Q satisfy {
+            true
+        }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn a_boolean_result_is_always_available() {
+    assert_eq!(
+        check(
+            r#"
+        let witness[T]: T -> Bool satisfy { true }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
