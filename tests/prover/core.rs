@@ -2880,3 +2880,41 @@ fn test_cannot_avoid_inhabitedness_through_resolution_with_concrete_uninhabited_
     );
     verify_succeeds(&inhabited);
 }
+
+#[test]
+fn subgroup_witness_uses_the_goals_rigid_type() {
+    verify_succeeds(
+        r#"
+        inductive Option[T] {
+            none
+            some(T)
+        }
+
+        typeclass G: Group {
+            1: G
+        }
+
+        define subgroup_constraint[G: Group](contains: G -> Bool) -> Bool {
+            contains(G.1)
+        }
+
+        define is_identity[G: Group](g: G) -> Bool {
+            g = G.1
+        }
+
+        theorem identity_subgroup_constraint[G: Group] {
+            subgroup_constraint(is_identity[G])
+        }
+
+        structure Subgroup[G: Group] {
+            contains: G -> Bool
+        } constraint {
+            subgroup_constraint(contains)
+        }
+
+        let identity_subgroup[G: Group]: Subgroup[G] satisfy {
+            Subgroup.new_option(is_identity[G]) = Option.some(identity_subgroup)
+        }
+        "#,
+    );
+}
