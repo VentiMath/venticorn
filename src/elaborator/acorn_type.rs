@@ -755,3 +755,17 @@ fn diagnostics_distinguish_unconstrained_method_formals() {
     assert_eq!(ty.diagnostic_name(), "Result*");
     assert_eq!(ty.to_string(), "Result");
 }
+
+#[cfg(test)]
+#[test]
+fn bound_parameter_declarations_keep_the_source_spelling() {
+    let t = TypeParam {
+        name: "Domain".into(),
+        typeclass: Some(Typeclass {
+            module_id: crate::module::ModuleId(5),
+            name: "Semigroup".into(),
+        }),
+    };
+    let types = [AcornType::Variable(t.clone()), AcornType::Arbitrary(t)];
+    assert_eq!(AcornType::decs_to_str(&types, 0), "x0: Domain, x1: Domain");
+}
