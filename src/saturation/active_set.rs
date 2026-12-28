@@ -753,6 +753,10 @@ impl ActiveSet {
             }
         }
         let Some((start, first_trace)) = first else {
+            #[cfg(any(test, feature = "validate"))]
+            step.clause
+                .get_local_context()
+                .expect("inconsistent local types on an unchanged proof step");
             return Some(step);
         };
         let track_assumption = step.trace.is_none() && step.rule.is_assumption();
