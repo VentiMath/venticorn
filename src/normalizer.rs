@@ -684,6 +684,22 @@ impl Normalizer {
         Ok(Clause { literals })
     }
 
+    /// Split only top-level conjunctions. Each source clause has its own
+    /// binder scope, and a malformed suffix invalidates the whole result.
+    pub fn value_to_exact_clauses(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
+        let mut stack = vec![value];
+        let mut clauses = vec![];
+        while let Some(value) = stack.pop() {
+            if let AcornValue::Binary(BinaryOp::And, left, right) = value {
+                stack.push(right);
+                stack.push(left);
+            } else {
+                clauses.push(self.value_to_exact_clause(value)?);
+            }
+        }
+        Ok(clauses)
+    }
+
     /// Read a quantified clause, leaving other statements to their caller.
     pub fn value_to_exact_forall_clause(
         &self,
@@ -2236,4 +2252,63 @@ fn exact_parsing_preserves_function_literals_and_source_multiplicity() {
         .value_to_exact_clause(&AcornValue::and(eq.clone(), eq))
         .is_err());
     assert!(n.value_to_exact_forall_clause(&both).unwrap().is_none());
+}
+
+#[test]
+fn exact_conjunctions_round_trip_through_source_with_separate_binders() {
+    use crate::{
+        code_generator::CodeGenerator, evaluator::Evaluator, expression::Expression,
+        project::Project,
+    };
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac","type Thing: axiom\nlet zero: Thing = axiom\nlet add: (Thing,Thing) -> Thing = axiom\nlet p: Thing -> Bool = axiom\nlet q: Thing -> Bool = axiom\ntheorem goal { true }");
+    let id = project.expect_ok("main");
+    let env = project.get_env_by_id(id).unwrap();
+    let evaluator = Evaluator::new(&env.bindings, &project);
+    let parse = |s: &str| {
+        evaluator
+            .evaluate_value(
+                &Expression::parse_value_string(s).unwrap(),
+                Some(&AcornType::Bool),
+            )
+            .unwrap()
+    };
+    let mut n = Normalizer::new();
+    for name in ["zero", "add", "p", "q"] {
+        let value = evaluator
+            .evaluate_value(&Expression::parse_value_string(name).unwrap(), None)
+            .unwrap();
+        n.term_from_value(&value, false).unwrap();
+    }
+    for (text, count) in [
+        ("p(zero) or not q(zero)", 1),
+        ("(p(zero) or q(zero)) and (p(zero) or not q(zero))", 2),
+        (
+            "forall(x: Thing, y: Thing) { add(x, zero) = y or y != zero }",
+            1,
+        ),
+        (
+            "forall(x: Thing) { p(x) } and forall(y: Thing) { not q(y) }",
+            2,
+        ),
+    ] {
+        let clauses = n.value_to_exact_clauses(&parse(text)).unwrap();
+        assert_eq!(clauses.len(), count);
+        let value = clauses
+            .iter()
+            .map(|c| n.denormalize(c))
+            .reduce(AcornValue::and)
+            .unwrap();
+        let rendered = CodeGenerator::new(&env.bindings)
+            .value_to_code(&value)
+            .unwrap();
+        assert_eq!(
+            n.value_to_exact_clauses(&parse(&rendered)).unwrap(),
+            clauses,
+            "{rendered}"
+        );
+    }
+    assert!(n
+        .value_to_exact_clauses(&parse("p(zero) and (q(zero) implies p(zero))"))
+        .is_err());
 }
