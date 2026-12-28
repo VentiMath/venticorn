@@ -211,3 +211,32 @@ fn fixture_clause_projects_sparse_variable_types() {
         .unwrap();
     assert_eq!(clause.get_local_context().unwrap(), k.test_local(&[item]));
 }
+
+#[cfg(test)]
+impl KernelContext {
+    pub(crate) fn test_term(
+        &mut self,
+        text: &str,
+        variables: &[crate::acorn_type::AcornType],
+    ) -> Result<crate::term::Term, &'static str> {
+        let local = self.test_local(variables);
+        crate::term::Term::parse_with_context(text, &local, self)
+    }
+    pub(crate) fn test_datatypes<const N: usize>(
+        &mut self,
+        names: [&str; N],
+    ) -> [crate::acorn_type::AcornType; N] {
+        names.map(|name| self.test_datatype(name))
+    }
+}
+#[test]
+fn fixture_terms_check_the_declared_input_types() {
+    let mut k = KernelContext::new();
+    let [a, b] = k.test_datatypes(["A", "B"]);
+    k.test_symbol(
+        "convert",
+        crate::acorn_type::AcornType::functional(vec![a.clone()], b.clone()),
+    );
+    assert!(k.test_term("c0(x0)", &[a]).is_ok());
+    assert!(k.test_term("c0(x0)", &[b]).is_err());
+}
