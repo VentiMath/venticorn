@@ -606,7 +606,10 @@ impl ActiveSet {
         id: usize,
         mut emit: impl FnMut(Clause, Rule, Vec<LiteralTrace>),
     ) {
-        clause.visit_injectivities(|i, j, literals, flipped| {
+        // Resolving repeated positions is cheap on its own, but retaining
+        // side literals fans out into extra conditional rewrites. Keep the
+        // full rule available to replay and only narrow search generation.
+        clause.visit_injectivities(clause.literals.len() == 1, |i, j, literals, flipped| {
             let positions = (0..literals.len())
                 .map(|index| LiteralTrace::Output {
                     index,
@@ -1275,6 +1278,16 @@ mod tests {
         used.sort();
         assert_eq!(used, [first, second]);
     }
+    #[test]
+    fn search_limits_repeated_pairs_to_unit_clauses() {
+        for atom in ["c3(x0, x0) != c3(c2, c2)", "c3(x0, c2) != c3(c2, x0)"] {
+            assert_eq!(ActiveSet::injectivity(&Clause::parse(atom)).len(), 1);
+            let conditional = Clause::parse(&format!("{atom} or c4(x0)"));
+            assert!(ActiveSet::injectivity(&conditional).is_empty());
+            assert_eq!(conditional.injectivities().len(), 1);
+        }
+    }
+
     #[test]
     fn eliminate_only_the_unique_differing_argument() {
         let mut set = ActiveSet::new();

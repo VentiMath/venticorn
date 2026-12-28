@@ -1520,7 +1520,7 @@ mod tests {
     #[test]
     fn replay_repeated_disagreement() {
         let mut set = crate::active_set::ActiveSet::new();
-        let original = ProofStep::mock("c3(x0, x0) != c3(c2, c2) or c4(x0)");
+        let original = ProofStep::mock("c3(x0, x0) != c3(c2, c2)");
         let (id, steps) = set.activate(original.clone());
         let n = Normalizer::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
@@ -1534,7 +1534,7 @@ mod tests {
         let inputs = proof.reconstruct_step(step, map).unwrap();
         assert_eq!(
             inputs[0].1.specialize_clause(&original.clause),
-            Some(Clause::parse("c3(c5, c5) != c3(c2, c2) or c4(c5)"))
+            Some(Clause::parse("c3(c5, c5) != c3(c2, c2)"))
         );
     }
 
