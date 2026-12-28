@@ -294,3 +294,22 @@ fn canonical_editor_overlay_keeps_its_original_external_file_identity() {
         .unwrap();
     assert_eq!(project.sync_build().0, BuildStatus::Good);
 }
+
+#[test]
+fn import_order_does_not_assign_module_identities() {
+    let directory = TestDirectory::new();
+    directory.write("z.ac", "type Last: axiom");
+    directory.write("a.ac", "type First: axiom");
+    directory.write("m.ac", "import z");
+    let mut targeted = directory.project();
+    let z = targeted.load_module_by_name("z").unwrap();
+    assert!(targeted
+        .get_env_by_ref(&ModuleRef::Name("a".into()))
+        .is_none());
+    let a = targeted.load_module_by_name("a").unwrap();
+    assert!(a < z);
+    let mut all = directory.project();
+    all.add_all_targets().unwrap();
+    assert_eq!(all.load_module_by_name("a").unwrap(), a);
+    assert_eq!(all.load_module_by_name("z").unwrap(), z);
+}
