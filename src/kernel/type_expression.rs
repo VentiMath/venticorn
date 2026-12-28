@@ -443,7 +443,10 @@ impl TypeStore {
                     let offset = params
                         .iter()
                         .rev()
-                        .position(|q| q == p)
+                        .position(|q| {
+                            q.name == p.name
+                                && (p.typeclass.is_none() || p.typeclass == q.typeclass)
+                        })
                         .ok_or("undeclared type parameter")?;
                     Ok(TypeExpression::bound(
                         u16::try_from(offset + depth).map_err(|_| "too many binders")?,
@@ -598,12 +601,8 @@ impl TypeStore {
         ty: &crate::acorn_type::AcornType,
     ) -> Result<TypeExpression, &'static str> {
         let mut result = self.polymorphic_signature(params, ty)?;
-        for (pos, param) in params.iter().enumerate() {
-            let slot = u16::try_from(pos).map_err(|_| "too many type parameters")?;
-            let arg = match &param.typeclass {
-                None => TypeExpression::variable(slot),
-                Some(c) => TypeExpression::atom(TypeAtom::Constrained(slot, self.add_typeclass(c))),
-            };
+        for param in params {
+            let arg = self.open_parameter(params, param)?;
             result = self.specialize_signature(result.view(), arg.view())?;
         }
         Ok(result)
@@ -769,4 +768,56 @@ fn distinguish_a_valid_binder_from_a_closed_clause_type() {
     assert!(!TypeExpression::variable(0)
         .view()
         .contains_bound_reference());
+}
+
+impl TypeStore {
+    /// Use the declaration to recover omitted bounds. An occurrence can
+    /// repeat its declared restriction but cannot introduce a different one.
+    pub fn open_parameter(
+        &mut self,
+        params: &[crate::acorn_type::TypeParam],
+        occurrence: &crate::acorn_type::TypeParam,
+    ) -> Result<TypeExpression, &'static str> {
+        let mut matching = params
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.name == occurrence.name);
+        let (i, declared) = matching.next().ok_or("undeclared type parameter")?;
+        if matching.next().is_some() {
+            return Err("duplicate parameter");
+        }
+        if occurrence.typeclass.is_some() && occurrence.typeclass != declared.typeclass {
+            return Err("conflicting class restriction");
+        }
+        let slot = u16::try_from(i).map_err(|_| "too many parameters")?;
+        Ok(match &declared.typeclass {
+            Some(c) => TypeExpression::atom(TypeAtom::Constrained(slot, self.add_typeclass(c))),
+            None => TypeExpression::variable(slot),
+        })
+    }
+}
+
+#[test]
+fn occurrence_bounds_cannot_overwrite_the_declaring_class() {
+    use crate::acorn_type::{AcornType, TypeParam, Typeclass};
+    let bounded = |m| TypeParam {
+        name: "T".into(),
+        typeclass: Some(Typeclass {
+            module_id: crate::module::ModuleId(m),
+            name: "Ordered".into(),
+        }),
+    };
+    let params = [bounded(2)];
+    let mut k = TypeStore::new();
+    let open = k
+        .open_type(&params, &AcornType::Variable(TypeParam::unconstrained("T")))
+        .unwrap();
+    assert_eq!(
+        open.view().constraint(),
+        k.get_typeclass_id(params[0].typeclass.as_ref().unwrap())
+    );
+    assert!(open.view().constraint().is_some());
+    assert!(k
+        .open_type(&params, &AcornType::Variable(bounded(3)))
+        .is_err());
 }
