@@ -624,3 +624,17 @@ fn a_sparse_destination_can_be_grounded_without_inventing_intermediate_slots() {
     assert_eq!(map.get_mapping(2), Some(&Term::parse("c2")));
     assert!(map.get_mapping(1).is_none());
 }
+
+#[test]
+fn an_identity_substitution_recovers_the_original_binder_types() {
+    use crate::{acorn_type::AcornType as A, kernel::kernel_context::KernelContext};
+    let mut k = KernelContext::new();
+    let [a, b] = k.test_datatypes(["A", "B"]);
+    k.test_symbol("rel", A::functional(vec![a.clone(), b.clone()], A::Bool));
+    let source = k.test_clause("c0(x0, x1)", &[a, b]).unwrap();
+    let mut map = VariableMap::new();
+    map.keep_unmapped(&source).unwrap();
+    let expected = source.get_local_context().unwrap();
+    assert_eq!(map.build_output_context().unwrap(), expected);
+    map.validate_in(&expected, &expected, &k).unwrap();
+}
