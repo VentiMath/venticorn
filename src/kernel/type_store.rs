@@ -136,7 +136,7 @@ impl TypeStore {
         self.datatypes.get(data).copied()
     }
 
-    fn lookup(&self, ty: &AcornType) -> Option<ClosedType> {
+    pub(super) fn lookup(&self, ty: &AcornType) -> Option<ClosedType> {
         match ty {
             AcornType::Arbitrary(param) => self
                 .arbitrary_to_ground_id(param)
