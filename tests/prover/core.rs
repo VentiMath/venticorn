@@ -2737,8 +2737,12 @@ fn test_prove_constrained_new_option_equations() {
         value
     }
 
+    theorem constraint_equation(b: Bool) { Foo.constraint(b) = b }
     theorem goal_some(b: Bool) {
-        b implies Foo.new_option(b) = Option.some(Foo.new(b))
+        b implies exists(f: Foo) { Foo.new_option(b) = Option.some(f) }
+    }
+    theorem goal_some_value(b: Bool,f: Foo) {
+        Foo.new_option(b) = Option.some(f) implies f.value = b
     }
 
     theorem goal_none(b: Bool) {
@@ -2799,6 +2803,7 @@ fn test_destructuring_constrained_new_option_retains_the_witness() {
 
     let Option.some(alt_zero) = Rat.new_option(zero, one)
 
+    theorem alt_zero_num { alt_zero.num = zero }
     theorem alt_zero_is_selected {
         Option.some(alt_zero) = Rat.new_option(zero, one)
     }
