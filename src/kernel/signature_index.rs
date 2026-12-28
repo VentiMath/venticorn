@@ -231,3 +231,23 @@ fn nested_candidates_agree_with_a_full_scan_in_both_directions() {
         }
     }
 }
+
+#[test]
+fn target_variables_are_rigid_during_directional_lookup() {
+    let k = TypeStore::new();
+    let mut index = SignatureIndex::new(&k);
+    let x = T::variable(0);
+    let y = T::variable(1);
+    index.insert(x.clone().pi(x.clone()).unwrap(), 1).unwrap();
+    index
+        .insert(T::boolean().pi(T::boolean()).unwrap(), 2)
+        .unwrap();
+    let repeated = y.clone().pi(y.clone()).unwrap();
+    let independent = x.pi(y).unwrap();
+    assert_eq!(index.find_generalizations(repeated.view()).unwrap(), [&1]);
+    assert!(index
+        .find_generalizations(independent.view())
+        .unwrap()
+        .is_empty());
+    assert_eq!(index.find_unifying(independent.view()).unwrap(), [&1, &2]);
+}
