@@ -1955,26 +1955,43 @@ fn newer_certificate_stores_are_neither_replayed_nor_replaced() {
     }
 }
 
-#[test]
-fn replay_function_witness_and_its_use() {
-    let fixture = Fixture::new("function_satisfy");
-    fs::write(
-        fixture.0.join("library/main.ac"),
-        r#"
-        let identity(x: Bool) -> r: Bool satisfy { r = x }
-        theorem identity_true { identity(true) = true }
-    "#,
-    )
-    .unwrap();
+fn replay_witness(name: &str, source: &str, goals: usize) {
+    let fixture = Fixture::new(name);
+    fs::write(fixture.0.join("library/main.ac"), source).unwrap();
     for mode in ["--certs", "--reverify"] {
         let output = fixture.run(&[mode, "main"]);
         let report = text(&output);
         assert!(
-            output.status.success() && report.contains("2/2 OK"),
+            output.status.success() && report.contains(&format!("{goals}/{goals} OK")),
             "{report}"
         );
         if mode == "--reverify" {
             assert!(report.contains("0 searches performed"), "{report}");
         }
     }
+}
+
+#[test]
+fn replay_function_witness_and_its_use() {
+    replay_witness(
+        "function_satisfy",
+        r#"
+        let identity(x: Bool) -> r: Bool satisfy { r = x }
+        theorem identity_true { identity(true) = true }
+    "#,
+        2,
+    );
+}
+
+#[test]
+fn replay_generic_function_witness_after_specialization() {
+    replay_witness(
+        "generic_function",
+        r#"
+        let identity[T](x: T) -> r: T satisfy { r = x }
+        theorem identity_true { identity[Bool](true) = true }
+        theorem twice { identity[Bool](identity[Bool](false)) = false }
+    "#,
+        3,
+    );
 }
