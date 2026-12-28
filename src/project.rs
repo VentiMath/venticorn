@@ -766,8 +766,12 @@ impl Project {
     fn module_ids(&self) -> impl Iterator<Item = ModuleId> {
         // Checked allocation keeps every occupied index representable, even
         // when the exclusive upper bound itself no longer fits in u16.
-        (FIRST_NORMAL.index()..self.modules.len())
-            .map(|i| ModuleId::from_index(i).expect("allocated module id"))
+        let start = if self.module_map.contains_key(&ModuleRef::named("prelude")) {
+            ModuleId::PRELUDE.index()
+        } else {
+            FIRST_NORMAL.index()
+        };
+        (start..self.modules.len()).map(|i| ModuleId::from_index(i).expect("allocated module id"))
     }
 
     // Read all source bytes again before disk reuse/publication. An open editor
@@ -1685,9 +1689,6 @@ impl Project {
     // If "open" is passed, then we cache this file's content in open files.
     fn load_module_by_ref(&mut self, module_ref: &ModuleRef) -> Result<ModuleId, ImportError> {
         if let Some(module_id) = self.module_map.get(&module_ref) {
-            if *module_id < FIRST_NORMAL {
-                panic!("module {} should not be loadable", module_id);
-            }
             if let Module::Loading = self.get_module_by_id(*module_id) {
                 return Err(ImportError::Circular(*module_id));
             }
@@ -1709,10 +1710,18 @@ impl Project {
         }
 
         // Give this module an id before parsing it, so that we can catch circular imports.
-        let module_id = ModuleId::from_index(self.modules.len())
-            .ok_or_else(|| LoadError("too many modules in project".into()))?;
-        self.modules.push(ModuleRecord::loading(module_ref.clone()));
-        Arc::make_mut(&mut self.cache_modules).push(module_ref.clone());
+        let module_id = if module_ref.import_name() == Some("prelude") {
+            let id = ModuleId::PRELUDE;
+            self.modules[id.index()] = ModuleRecord::loading(module_ref.clone());
+            Arc::make_mut(&mut self.cache_modules)[id.index()] = module_ref.clone();
+            id
+        } else {
+            let id = ModuleId::from_index(self.modules.len())
+                .ok_or_else(|| LoadError("too many modules in project".into()))?;
+            self.modules.push(ModuleRecord::loading(module_ref.clone()));
+            Arc::make_mut(&mut self.cache_modules).push(module_ref.clone());
+            id
+        };
         self.module_map.insert(module_ref.clone(), module_id);
 
         let mut env = Environment::new(module_id);
@@ -2063,6 +2072,9 @@ fn prelude_is_a_hashed_dependency_and_bad_preludes_are_errors() {
     dep.mock("/mock/client.ac", "let bar: Bool = flag");
     dep.expect_ok("base");
     dep.expect_ok("client");
+    assert_eq!(dep.expect_ok("prelude"), ModuleId::PRELUDE);
+    assert_eq!(dep.expect_ok("base"), ModuleId::FIRST_NORMAL);
+    assert!(dep.get_hash(ModuleId::PRELUDE).is_some());
     assert_ne!(hash("true"), hash("false"));
     let mut project = Project::new_mock();
     project.mock("/mock/prelude.ac", "let flag: Bool = unknown");

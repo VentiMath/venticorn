@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::acorn_type::AcornType;
 use crate::acorn_value::{AcornValue, BinaryOp};
 use crate::goal::Goal;
-use crate::module::{ModuleHash, ModuleId, ModuleRef, FIRST_NORMAL};
+use crate::module::{ModuleHash, ModuleId, ModuleRef};
 use crate::module_cache_set::PremiseSet;
 use crate::names::{GlobalName, LocalName};
 use crate::proof_scope::{MembershipKey, ProofScope};
@@ -381,7 +381,7 @@ impl<F: Fn(ModuleId) -> Option<ModuleRef>> PolicyHasher<'_, F> {
         frame(&mut self.hash, value.as_bytes());
     }
     fn module_key(&self, id: ModuleId) -> Option<CanonicalModuleIdentity> {
-        if id == ModuleId::UNUSED || id < FIRST_NORMAL {
+        if id == ModuleId::UNUSED {
             Some(CanonicalModuleIdentity::Builtin(id))
         } else {
             let module = (self.resolve)(id)?;

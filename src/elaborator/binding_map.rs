@@ -11,7 +11,9 @@ use crate::code_generator::CodeGenerator;
 use crate::elaboration::{self, ErrorSource};
 use crate::evaluator::Evaluator;
 use crate::expression::{Declaration, Expression, Terminator, TypeParamExpr};
-use crate::module::{ModuleId, FIRST_NORMAL};
+use crate::module::ModuleId;
+#[cfg(test)]
+use crate::module::FIRST_NORMAL;
 use crate::named_entity::NamedEntity;
 use crate::names::{GlobalName, InstanceName, LocalName};
 use crate::project::Project;
@@ -281,7 +283,7 @@ pub(crate) enum ModuleSpelling<'a> {
 
 impl BindingMap {
     pub fn new(module: ModuleId) -> Self {
-        assert!(module >= FIRST_NORMAL && module != ModuleId::UNUSED);
+        assert_ne!(module, ModuleId::UNUSED);
         let mut answer = BindingMap {
             module_id: module,
             position: 0,
