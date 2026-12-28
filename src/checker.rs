@@ -766,6 +766,14 @@ impl Checker {
             _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
         };
         let value = Self::evaluate_claim(&claim, project, bindings)?;
+        #[cfg(feature = "bigcert")]
+        if let Some((premise, instance)) = symbols
+            .applied_premise(&value)
+            .map_err(CheckError::Normalization)?
+        {
+            self.check_application(premise, instance)?;
+            return Ok(());
+        }
         let clauses = symbols
             .proof_clauses(&value)
             .map_err(CheckError::Normalization)?;
@@ -779,6 +787,31 @@ impl Checker {
                 .unwrap_or_else(|_| format!("{clause} (internal)"));
             format!("no ground evidence for {rendered:?} in claim {code:?}")
         })
+    }
+
+    /// An explicit application must name a universal clause already in
+    /// this branch. A true conclusion alone cannot justify its premise.
+    #[cfg(feature = "bigcert")]
+    fn check_application(
+        &mut self,
+        mut premise: Clause,
+        mut instance: Clause,
+    ) -> Result<(), CheckError> {
+        self.last_reason = None;
+        premise.normalize_var_ids_no_flip();
+        if instance.has_any_variable()
+            || !premise.has_any_variable()
+            || !(self.indexed.contains(&premise)
+                || self
+                    .inherited
+                    .as_ref()
+                    .is_some_and(|(_, index)| index.contains(&premise)))
+        {
+            return Err(CheckError::Unproved("unknown universal premise".into()));
+        }
+        instance.normalize();
+        self.insert_with_reason(&instance, Some(StepReason::PreviousClaim));
+        Ok(())
     }
 
     fn evaluate_claim(

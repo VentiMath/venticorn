@@ -653,6 +653,42 @@ impl Normalizer {
         Ok(())
     }
 
+    /// Decode a fully applied certificate function. Preserve the argument
+    /// slots through substitution, before canonicalizing the lookup key.
+    #[cfg(feature = "bigcert")]
+    pub(crate) fn applied_premise(
+        &self,
+        value: &AcornValue,
+    ) -> Result<Option<(Clause, Clause)>, String> {
+        let AcornValue::Application(app) = value else {
+            return Ok(None);
+        };
+        let AcornValue::Lambda(params, body) = app.function.as_ref() else {
+            return Ok(None);
+        };
+        Self::validate_statement(value)?;
+        if params.len() != app.args.len() {
+            return Err("incomplete premise application".into());
+        }
+        let mut substitution = crate::variable_map::VariableMap::new();
+        for (i, (ty, arg)) in params.iter().zip(&app.args).enumerate() {
+            if ty != &arg.get_type() {
+                return Err("mistyped premise argument".into());
+            }
+            let term = self.bound_term(arg, Some(&[]))?;
+            substitution.set(
+                AtomId::try_from(i).map_err(|_| "too many premise arguments")?,
+                term,
+            );
+        }
+        let premise =
+            self.clause_from_value(&AcornValue::forall(params.clone(), body.as_ref().clone()))?;
+        let instance = substitution
+            .specialize_for_replay(&premise)
+            .ok_or("unbound variable in premise")?;
+        Ok(Some((premise, instance)))
+    }
+
     /// Decode an evaluated proof condition with no authority to declare symbols.
     pub(crate) fn proof_condition(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
         Self::validate_statement(value)?;
