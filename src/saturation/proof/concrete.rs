@@ -1919,11 +1919,15 @@ mod tests {
                     })
                     .collect(),
             );
-            assert_eq!(
-                proof.reconstruct_step(&step, VariableMap::new()).is_ok(),
-                valid,
-                "{other}"
-            );
+            let result = proof.reconstruct_step(&step, VariableMap::new());
+            assert_eq!(result.is_ok(), valid, "{other}");
+            if let Ok(inputs) = result {
+                assert_eq!(inputs.len(), 2);
+                for (i, (id, map)) in inputs.iter().enumerate() {
+                    assert_eq!(*id, ProofStepId::Active(i));
+                    assert!(map.is_empty());
+                }
+            }
         }
     }
 
