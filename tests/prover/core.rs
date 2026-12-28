@@ -3038,3 +3038,67 @@ fn test_semantics_of_multivar_let_satisfy_syntax() {
     "#;
     verify_succeeds(text);
 }
+
+fn check_disjunction(text: &str, expected: bool) {
+    use venticorn::builder::BuildStatus;
+    let mut project = Project::new_mock();
+    project.use_certs = true;
+    project.mock("/mock/main.ac", text);
+    let mut report = project.builder(|_| {});
+    project.build(&mut report);
+    assert_eq!(report.goals_done, 1);
+    assert_eq!(report.certs_created, i32::from(expected));
+    assert_eq!(
+        report.status,
+        if expected {
+            BuildStatus::Good
+        } else {
+            BuildStatus::Warning
+        }
+    );
+}
+
+#[test]
+fn test_complex_boolean() {
+    let text = r#"
+    let a: Bool = axiom
+    let b: Bool = axiom
+    let c: Bool = axiom
+    let d: Bool = axiom
+
+    axiom ax {
+        (a and b) or (c and d)
+    }
+
+    theorem goal {
+        (a and b) or (c and d)
+    }
+    "#;
+    check_disjunction(text, true);
+    let altered = text.replacen("(a and b) or (c and d)", "(a and b) or c", 1);
+    check_disjunction(&altered, false);
+}
+
+#[test]
+fn test_exists_disjunction_same_as_axiom() {
+    let text = r#"
+    type Nat: axiom
+    let f: Nat -> Bool = axiom
+    let g: Nat -> Bool = axiom
+    let h: Nat -> Bool = axiom
+    let i: Nat -> Bool = axiom
+
+    axiom ax {
+        exists(x: Nat) {
+            (f(x) and g(x)) or (h(x) and i(x))
+        }
+    }
+
+    theorem goal {
+        exists(x: Nat) {
+            (f(x) and g(x)) or (h(x) and i(x))
+        }
+    }
+    "#;
+    check_disjunction(text, true);
+}

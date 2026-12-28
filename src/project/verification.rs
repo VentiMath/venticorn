@@ -588,7 +588,36 @@ impl ProjectBuild<'_, '_, '_> {
         if self.builder.verbose && matches!(search.outcome, Outcome::Exhausted) {
             self.builder.log_global("search exhausted".into());
         }
-        let accepted = if let Some(proofs) = context.certificates.as_deref_mut() {
+        // Resolution may exhaust the queue on two non-unit clauses.
+        // Ask the independent checker whether the unnegated claim is
+        // already in scope. Never turn a timeout or setup error into success.
+        let direct = if matches!(search.outcome, Outcome::Exhausted)
+            && crate::checker::Checker::is_disjunction(&goal_context.proposition.value)
+        {
+            let cert =
+                crate::certificate::Certificate::new(goal_context.name.clone(), Some(vec![]));
+            search
+                .processor
+                .check_cert(project, node, &cert)
+                .ok()
+                .map(|_| cert)
+        } else {
+            None
+        };
+        let accepted = if let Some(cert) = direct {
+            self.builder.finish_search_with(
+                &search.processor,
+                &goal_context,
+                Outcome::Success,
+                search.elapsed,
+                Some(&mut |_| {
+                    if let Some(proofs) = context.certificates.as_deref_mut() {
+                        proofs.output.certs.push(cert.clone());
+                    }
+                    Ok(())
+                }),
+            )
+        } else if let Some(proofs) = context.certificates.as_deref_mut() {
             let output = &mut proofs.output;
             let verbose = self.builder.verbose;
             let clean = self.builder.clean_certs;
