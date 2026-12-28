@@ -14,7 +14,8 @@ fn replay_argument(value: &str) -> String {
 pub(crate) struct ProjectBuild<'p, 'b, 'a> {
     project: &'p Project,
     replay: crate::checker::ReplayCache<'p>,
-    imports: Option<Processor>,
+    // Adjacent goals often alternate between an outer scope and a rigid one.
+    imports: [Option<Processor>; 2],
     reverify: bool,
     check_hashes: bool,
     builder: &'b mut Builder<'a>,
@@ -25,7 +26,7 @@ impl<'a> Builder<'a> {
         ProjectBuild {
             project,
             replay: crate::checker::ReplayCache::new(project),
-            imports: None,
+            imports: [None, None],
             reverify: project.verify || self.reverify || self.training_output.is_some(),
             check_hashes: project.check_hashes
                 && self.check_hashes
@@ -55,13 +56,19 @@ impl ProjectBuild<'_, '_, '_> {
                 .project
                 .try_prover_at_scope(node, scope, None, include_children);
         }
-        let imports = match &self.imports {
-            Some(saved) if saved.proof_scope() == scope => saved,
-            _ => self
-                .imports
-                .insert(Processor::with_imports(self.project, scope, None)?),
+        let mut processor = if let Some(index) = self
+            .imports
+            .iter()
+            .position(|saved| saved.as_ref().is_some_and(|p| p.proof_scope() == scope))
+        {
+            self.imports.swap(0, index);
+            self.imports[0].as_ref().unwrap().clone()
+        } else {
+            let imported = Processor::with_imports(self.project, scope, None)?;
+            self.imports[1] = self.imports[0].take();
+            self.imports[0] = Some(imported.clone());
+            imported
         };
-        let mut processor = imports.clone();
         processor.ingest_locals(node, include_children)?;
         Ok(processor)
     }
@@ -1014,4 +1021,31 @@ impl ProjectBuild<'_, '_, '_> {
         }
         Ok(())
     }
+}
+
+#[test]
+fn revisiting_an_import_prefix_drops_sibling_hypotheses() {
+    let mut project = Project::new_mock();
+    project.mock("/mock/base.ac", "let flag: Bool = axiom");
+    project.mock(
+        "/mock/main.ac",
+        "import base\nif base.flag {\n base.flag\n}\nif not base.flag {\n base.flag\n}\n",
+    );
+    let id = project.expect_ok("main");
+    let nodes: Vec<_> = project.get_env_by_id(id).unwrap().iter_goals().collect();
+    assert_eq!(nodes.len(), 2);
+    let mut builder = project.builder(|_| {});
+    let mut build = builder.bind(&project);
+    for (i, expected) in [
+        (0, Outcome::Success),
+        (1, Outcome::Exhausted),
+        (0, Outcome::Success),
+    ] {
+        let node = &nodes[i];
+        let mut processor = build.full_processor(node, node.goal_scope(), true).unwrap();
+        processor.try_set_goal(&node.goal().unwrap()).unwrap();
+        assert_eq!(processor.verification_search(), expected);
+    }
+    assert!(build.imports[0].is_some());
+    assert!(build.imports[1].is_none());
 }
