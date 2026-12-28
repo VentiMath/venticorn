@@ -23,6 +23,8 @@ pub struct ProofScope {
     pub(crate) inputs: Arc<BTreeSet<AcornType>>,
     /// A nullary constructor works independently of the family arguments.
     pub(crate) nullary: Arc<BTreeSet<Datatype>>,
+    /// An interface that exports a value of its representative type.
+    pub(crate) providers: Arc<BTreeSet<Typeclass>>,
     pub(crate) imports: Arc<Vec<ModuleId>>,
 }
 
@@ -40,7 +42,13 @@ impl ProofScope {
         match ty {
             AcornType::Empty | AcornType::Variable(_) => false,
             AcornType::Bool => true,
-            AcornType::Arbitrary(_) => self.has_input(ty),
+            AcornType::Arbitrary(param) => {
+                self.has_input(ty)
+                    || param
+                        .typeclass
+                        .as_ref()
+                        .is_some_and(|bound| self.providers.contains(bound))
+            }
             AcornType::Data(owner, args) => {
                 !ty.has_generic()
                     && (self.nullary.contains(owner)
@@ -50,6 +58,10 @@ impl ProofScope {
             }
             _ => !ty.has_generic() && (!ty.has_arbitrary() || self.has_input(ty)),
         }
+    }
+
+    pub(crate) fn record_provider(&mut self, owner: Typeclass) {
+        Arc::make_mut(&mut self.providers).insert(owner);
     }
 
     pub(crate) fn record_nullary(&mut self, data: Datatype) {
@@ -129,6 +141,9 @@ impl ProofScope {
     }
 
     pub(crate) fn include_memberships(&mut self, imported: &ProofScope) {
+        if !imported.providers.is_subset(&self.providers) {
+            Arc::make_mut(&mut self.providers).extend(imported.providers.iter().cloned());
+        }
         if !imported.nullary.is_subset(&self.nullary) {
             Arc::make_mut(&mut self.nullary).extend(imported.nullary.iter().cloned());
         }

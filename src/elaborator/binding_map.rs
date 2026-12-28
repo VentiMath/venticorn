@@ -1528,6 +1528,9 @@ impl BindingMap {
     ) {
         assert_eq!(owner.module_id, self.module_id);
         assert_eq!(param.typeclass.as_ref(), Some(owner));
+        if matches!(&ty, AcornType::Variable(p) if p == param) {
+            self.proof_scope.record_provider(owner.clone());
+        }
         self.insert_declaration(
             GlobalName::typeclass_attribute(owner, member),
             vec![param.clone()],
