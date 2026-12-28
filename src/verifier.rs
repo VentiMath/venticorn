@@ -58,6 +58,7 @@ struct RunOptions {
     verbose: bool,
     dataset: bool,
     fail_fast: bool,
+    reprove: bool,
 }
 
 /// Configuration for one verification run. Each invocation discovers its
@@ -348,6 +349,13 @@ impl PreparedVerification<'_> {
         builder.log_when_slow = self.filtered;
         builder.verbose = self.options.verbose;
         builder.exit_on_warning = self.options.fail_fast;
+        builder.operation = if self.options.reprove {
+            "reproved"
+        } else if self.options.training_dir.is_some() {
+            "reverified"
+        } else {
+            "verified"
+        };
         builder.cert_override = self.options.certificate.clone();
         builder.log_secondary_errors = self.targeted;
         if let Some(line) = self.options.line {
@@ -481,6 +489,7 @@ impl VerificationArgs {
         let mut config = ProjectConfig::fresh();
         config.use_certs = true;
         let mut verifier = Verifier::with_config(config, target, false);
+        verifier.options.reprove = true;
         verifier.library = self.library;
         verifier
     }
