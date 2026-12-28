@@ -727,3 +727,42 @@ fn boolean_symbols_are_distinct_even_inside_arguments() {
         assert_eq!(tree.find_term(&parse(text)), Some(&id));
     }
 }
+
+/// Exact structural keys for open declarations. The closed term tree keeps its
+/// compact edges. Here a binder and a free parameter with the same number are
+/// distinct keys, as are signatures with different class restrictions.
+#[derive(Default)]
+pub struct SignatureTree<T> {
+    entries: FxHashMap<super::type_expression::TypeExpression, T>,
+}
+impl<T> SignatureTree<T> {
+    pub fn insert(
+        &mut self,
+        store: &super::type_store::TypeStore,
+        signature: super::type_expression::TypeExpression,
+        value: T,
+    ) -> Result<Option<T>, &'static str> {
+        store.check_type_expression(signature.view())?;
+        Ok(self.entries.insert(signature, value))
+    }
+    pub fn get(&self, signature: &super::type_expression::TypeExpression) -> Option<&T> {
+        self.entries.get(signature)
+    }
+}
+#[test]
+fn signature_keys_keep_binder_positions_and_kinds() {
+    use super::{type_expression::TypeExpression as T, type_store::TypeStore};
+    let k = TypeStore::new();
+    let mut tree = SignatureTree::default();
+    let sig = |i| {
+        k.signature(vec![T::universe(), T::universe()], T::bound(i))
+            .unwrap()
+    };
+    for i in 0..2 {
+        assert_eq!(tree.insert(&k, sig(i), i), Ok(None));
+    }
+    assert_eq!(tree.get(&sig(1)), Some(&1));
+    assert_eq!(tree.get(&sig(0)), Some(&0));
+    assert!(tree.insert(&k, T::bound(1), 2).is_err());
+    assert_eq!(tree.get(&T::variable(1)), None);
+}
