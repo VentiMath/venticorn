@@ -625,3 +625,23 @@ fn opening_a_signature_keeps_declaration_slots_and_nested_occurrences() {
     assert_eq!(k.open_type(&params, &ty), Ok(expected));
     assert!(k.open_type(&params[..1], &ty).is_err());
 }
+
+impl TypeView<'_> {
+    /// Change free slots while leaving relative Pi indices untouched.
+    pub fn remap_slots(
+        self,
+        mut slot: impl FnMut(u16) -> Option<u16>,
+    ) -> Result<TypeExpression, &'static str> {
+        use super::expression::Component;
+        let mut data = self.components().to_vec();
+        for part in &mut data {
+            if let Component::Atom(
+                TypeAtom::Variable(i) | TypeAtom::Constrained(i, _) | TypeAtom::IndexVariable(i, _),
+            ) = part
+            {
+                *i = slot(*i).ok_or("missing slot in type projection")?;
+            }
+        }
+        TypeExpression::from_components(data)
+    }
+}

@@ -328,3 +328,56 @@ fn variable_dependencies_require_a_compatible_earlier_declaration() {
         assert!(wrong.validate(&k).is_err());
     }
 }
+
+impl SignatureContext {
+    /// Retain the transitive dependency closure, numbering each declaration
+    /// after its prerequisites. Return the projected slot for every request.
+    pub fn project(&self, ids: &[u16]) -> Result<(Self, Vec<u16>), &'static str> {
+        let mut dest = Self::default();
+        let mut slots = vec![None; self.0.len()];
+        let mut output = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let mut pending = vec![(id, false)];
+            while let Some((slot, ready)) = pending.pop() {
+                let ty = self.get(slot).ok_or("unknown declaration")?;
+                if slots[usize::from(slot)].is_some() {
+                    continue;
+                }
+                if ready {
+                    let mapped = ty.remap_slots(|i| slots[usize::from(i)])?;
+                    slots[usize::from(slot)] = Some(dest.push(mapped)?);
+                } else {
+                    pending.push((slot, true));
+                    for c in ty.components().iter().rev() {
+                        if let Component::Atom(a) = c {
+                            if let Some(dep) = a.parameter() {
+                                pending.push((dep, false));
+                            }
+                        }
+                    }
+                }
+            }
+            output.push(slots[usize::from(id)].ok_or("missing projected slot")?);
+        }
+        Ok((dest, output))
+    }
+}
+#[test]
+fn projection_keeps_shared_type_dependencies_before_their_uses() {
+    let mut ctx = SignatureContext::default();
+    ctx.push(TypeExpression::boolean()).unwrap();
+    ctx.push(TypeExpression::universe()).unwrap();
+    ctx.push(TypeExpression::variable(1)).unwrap();
+    let pi = |i| {
+        TypeExpression::variable(i)
+            .pi(TypeExpression::variable(i))
+            .unwrap()
+    };
+    ctx.push(pi(1)).unwrap();
+    let (out, slots) = ctx.project(&[3, 2, 3, 1]).unwrap();
+    assert_eq!(slots, [1, 2, 1, 0]);
+    assert_eq!(out.get(1), Some(pi(0).view()));
+    assert_eq!(out.get(2), Some(TypeExpression::variable(0).view()));
+    out.validate(&super::type_store::TypeStore::new()).unwrap();
+    assert!(ctx.project(&[4]).is_err());
+}
