@@ -1133,21 +1133,30 @@ impl Normalizer {
         }
         // An equality may reverse when it becomes ground. Use the original
         // substitution, in binder encounter order, without matching it again.
-        let mut ids = vec![];
-        let mut compact = source.clone();
-        for literal in &mut compact.literals {
-            literal.left.normalize_var_ids(&mut ids);
-            literal.right.normalize_var_ids(&mut ids);
+        let mut vars = DisplayVariables::default();
+        let body = source
+            .literals
+            .iter()
+            .map(|l| self.denormalize_literal(l, &mut vars))
+            .reduce(AcornValue::or)?;
+        let mut args = vec![None; vars.types.len()];
+        for (id, term) in map.iter() {
+            let id = AtomId::try_from(id).ok()?;
+            let slot = match &vars.remap {
+                Some(remap) => match remap.get(&id) {
+                    Some(&slot) => slot,
+                    None => continue,
+                },
+                None => id,
+            };
+            let Some(arg) = args.get_mut(usize::from(slot)) else {
+                continue;
+            };
+            *arg = Some(self.denormalize_term(term, &mut DisplayVariables::default()));
         }
-        let AcornValue::ForAll(types, body) = self.denormalize(&compact) else {
-            return None;
-        };
-        let args = ids
-            .into_iter()
-            .map(|id| {
-                Some(self.denormalize_term(map.get_mapping(id)?, &mut DisplayVariables::default()))
-            })
-            .collect::<Option<Vec<_>>>()?;
+        let args = args.into_iter().collect::<Option<Vec<_>>>()?;
+        let types = vars.types;
+        let body = Box::new(body);
         let applied = AcornValue::apply(AcornValue::Lambda(types, body), args);
         applied.validate().ok()?;
         Some(applied)
@@ -2143,6 +2152,8 @@ fn explicit_certificate_uses_only_occurring_variable_slots() {
         literals: vec![Literal::positive(x(7))],
     };
     let mut map = crate::variable_map::VariableMap::new();
+    // A mapping unrelated to the displayed variables must not add a binder.
+    map.set(2, Term::new_true());
     map.set(7, Term::new_true());
     let ground = map.specialize_for_replay(&premise).unwrap();
     let n = Normalizer::new();
