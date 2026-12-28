@@ -190,15 +190,6 @@ impl ReplayContext<'_, '_> {
         proof: Replay<'_>,
         trace: Option<&mut Vec<CertificateStep>>,
     ) -> Result<usize, CheckError> {
-        self.check_prefix(project, proof, trace)?.require_closed()
-    }
-
-    fn check_prefix(
-        self,
-        project: &Project,
-        proof: Replay<'_>,
-        trace: Option<&mut Vec<CertificateStep>>,
-    ) -> Result<Progress, CheckError> {
         // A nested assumption can conflict with an enclosing fact.
         // Check direct evidence independently of the inconsistent graph.
         // Never let a submitted proof hide extra lines behind this rule.
@@ -208,17 +199,19 @@ impl ReplayContext<'_, '_> {
                 || (proof.indirect.is_empty() && proof.direct.is_none_or(|lines| lines.is_empty())))
             && self.node.has_enclosing_evidence()
         {
-            return Ok(Progress::Closed(0));
+            return Ok(0);
         }
-        self.checker.replay(
-            proof,
-            project,
-            || self.node.replay_bindings(),
-            self.symbols,
-            &self.negated,
-            self.explicit_false,
-            trace,
-        )
+        self.checker
+            .replay(
+                proof,
+                project,
+                || self.node.replay_bindings(),
+                self.symbols,
+                &self.negated,
+                self.explicit_false,
+                trace,
+            )?
+            .require_closed()
     }
 }
 
@@ -506,15 +499,6 @@ impl Checker {
         proof: Replay<'_>,
     ) -> Result<usize, CheckError> {
         let context = node.goal().map_err(CheckError::Unsupported)?;
-        Self::check_in_context(project, node, context, proof)
-    }
-
-    fn check_in_context(
-        project: &Project,
-        node: &crate::block::NodeCursor<'_>,
-        context: crate::goal::Goal,
-        proof: Replay<'_>,
-    ) -> Result<usize, CheckError> {
         Self::prepare_replay(project, node, context, false, None)?.check(project, proof, None)
     }
 
