@@ -382,7 +382,7 @@ impl ThinClause {
         k: &super::kernel_context::KernelContext,
     ) -> Result<Option<Self>, &'static str> {
         self.materialize(k)?
-            .extensionality()
+            .extensionality_with(|ty, arg| ty.apply(k.type_store(), arg))
             .map(|l| Self::encode_result(crate::clause::Clause::new(vec![l]), k))
             .transpose()
     }
@@ -534,4 +534,25 @@ fn checked_clause_parsers_share_the_same_normalized_scope() {
             crate::clause::Clause::parse_with_context(text, &local, &k)
         );
     }
+}
+
+#[test]
+fn extensionality_recovers_residual_types_for_two_fixed_prefixes() {
+    use crate::acorn_type::AcornType;
+    use AcornType::Bool;
+    let f = |n| AcornType::new_functional(vec![Bool; n], Bool);
+    let (k, _) =
+        super::kernel_context::KernelContext::test_constants(&[f(2), f(2), Bool, Bool], true);
+    let local = LocalContext::booleans(2);
+    let parse = |s| ThinClause::parse_with_context(s, &local, &k).unwrap();
+    let reduce = |s| parse(s).extensionality(&k).unwrap();
+    assert_eq!(
+        reduce("c0(c2, x0) = c1(c3, x0)")
+            .unwrap()
+            .materialize(&k)
+            .unwrap(),
+        parse("c0(c2) = c1(c3)").materialize(&k).unwrap()
+    );
+    assert!(reduce("c0(x0, x0) = c1(c3, x0)").is_none());
+    assert!(reduce("c0(c2, x0) != c1(c3, x0)").is_none());
 }

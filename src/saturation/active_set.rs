@@ -955,7 +955,12 @@ impl ActiveSet {
         if let Some(literal) = activated_step
             .initial_assumption()
             .filter(|source| *source == &activated_step.clause)
-            .and_then(Clause::extensionality)
+            .and_then(|c| {
+                c.extensionality_with(|ty, arg| {
+                    let (input, output) = self.arrows.get(usize::from(ty))?.as_ref()?;
+                    (*input == arg).then_some(*output)
+                })
+            })
         {
             let (clause, trace) = Clause::with_trace(vec![literal]);
             emit(clause, Rule::Extensionality(activated_id.into()), trace);
