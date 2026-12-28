@@ -6,8 +6,7 @@ use crate::atom::Atom;
 use crate::literal::Literal;
 use crate::term::{ClosedType, Term};
 
-use crate::term::PathStep as Step;
-use Step::{Argument as A, Function as F};
+use crate::term::ApplicationRef;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum FingerprintComponent {
@@ -19,18 +18,15 @@ enum FingerprintComponent {
     Prefix(Atom),
 }
 impl FingerprintComponent {
-    fn new(term: &Term, path: &[Step]) -> Self {
-        let mut view = term.application();
-        for step in path {
-            let Some(next) = view.step(*step) else {
-                return if view.head().is_variable() {
-                    Self::Below
-                } else {
-                    Self::Nothing
-                };
-            };
-            view = next;
+    fn missing_child(view: ApplicationRef<'_>) -> Self {
+        if view.head().is_variable() {
+            Self::Below
+        } else {
+            Self::Nothing
         }
+    }
+
+    fn sample(view: ApplicationRef<'_>) -> Self {
         let head = if view.head().is_variable() {
             Atom::Variable(0)
         } else {
@@ -82,32 +78,46 @@ impl FingerprintComponent {
     }
 }
 
-const PATHS: &[&[Step]] = &[&[], &[F], &[A], &[F, F], &[F, A], &[A, F], &[A, A]];
+// Breadth-first order: root, function and argument, then their children.
+const COMPONENTS: usize = 7;
 // The fingerprints of a term, at a selection of paths.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct TermFingerprint {
-    components: [FingerprintComponent; PATHS.len()],
+    components: [FingerprintComponent; COMPONENTS],
 }
 
 impl TermFingerprint {
     /// All keys with a fixed root are contiguous. The first suffix
     /// component is Below at the lower bound, even for a leaf.
     fn first(ty: ClosedType, head: Atom) -> Self {
-        let mut components = [FingerprintComponent::Below; PATHS.len()];
+        let mut components = [FingerprintComponent::Below; COMPONENTS];
         components[0] = FingerprintComponent::Something(ty, head);
         Self { components }
     }
 
     fn new(term: &Term) -> TermFingerprint {
-        let mut components = [FingerprintComponent::Nothing; PATHS.len()];
-        for (i, path) in PATHS.iter().enumerate() {
-            components[i] = FingerprintComponent::new(term, path);
+        let root = term.application();
+        let mut components = [FingerprintComponent::missing_child(root); COMPONENTS];
+        components[0] = FingerprintComponent::sample(root);
+        if let Some((function, argument)) = root.split() {
+            for (i, view) in [(1, function), (2, argument.application())] {
+                components[i] = FingerprintComponent::sample(view);
+                let at = 2 * i + 1;
+                if let Some((f, x)) = view.split() {
+                    components[at] = FingerprintComponent::sample(f);
+                    components[at + 1] = FingerprintComponent::sample(x.application());
+                } else {
+                    let absent = FingerprintComponent::missing_child(view);
+                    components[at] = absent;
+                    components[at + 1] = absent;
+                }
+            }
         }
         TermFingerprint { components }
     }
 
     fn could_unify(&self, other: &TermFingerprint) -> bool {
-        for i in 0..PATHS.len() {
+        for i in 0..COMPONENTS {
             if !self.components[i].could_unify(&other.components[i]) {
                 return false;
             }
@@ -116,7 +126,7 @@ impl TermFingerprint {
     }
 
     fn could_specialize(&self, other: &TermFingerprint) -> bool {
-        for i in 0..PATHS.len() {
+        for i in 0..COMPONENTS {
             if !self.components[i].could_specialize(&other.components[i]) {
                 return false;
             }
