@@ -415,3 +415,24 @@ fn two_function_arguments_must_agree_on_the_intermediate_type() {
     assert!(!m.specializes(inner.view(), wrong.view()));
     assert!(m.specializes(inner.view(), compatible.view()));
 }
+
+#[test]
+fn a_type_substitution_reaches_the_element_of_a_mapped_container() {
+    use super::type_expression::TypeExpression as T;
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut k = TypeStore::new();
+    let list = k
+        .declare_constructor(Datatype::new(ModuleId(2), "List".into()), 1)
+        .unwrap();
+    let apply = |t| T::atom(TypeAtom::Ground(list)).apply(t).unwrap();
+    let source = apply(T::variable(0));
+    let target = apply(T::boolean());
+    let mut m = TypeMatch::new(&k);
+    assert!(m
+        .unify((Scope::LEFT, source.view()), (Scope::RIGHT, target.view()))
+        .unwrap());
+    assert_eq!(
+        m.translate(Scope::LEFT, source.view(), |_, _, _| None),
+        Ok(target.clone())
+    );
+}
