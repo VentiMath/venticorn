@@ -22,7 +22,6 @@ use crate::proposition::Proposition;
 use crate::termination_checker::TerminationChecker;
 use crate::token::{self, Token, TokenIter, TokenType};
 use crate::token_map::{TokenInfo, TokenMap};
-use crate::type_unifier::TypeUnifier;
 
 // Preserve the existing public path while the checked representation has its own module.
 pub use crate::potential_value::PotentialValue;
@@ -2718,8 +2717,8 @@ impl BindingMap {
     ) -> elaboration::Result<AcornValue> {
         match potential {
             PotentialValue::Resolved(function) => function.check_apply(args, expected_type, source),
-            PotentialValue::Unresolved(unresolved) => TypeUnifier::new(&self.proof_scope)
-                .resolve_with_inference(unresolved, args, &[], expected_type, source),
+            PotentialValue::Unresolved(unresolved) => super::inference::InferenceEngine::new(self)
+                .resolve_call(unresolved, args, &[], expected_type, source),
         }
     }
 

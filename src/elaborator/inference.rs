@@ -15,6 +15,30 @@ impl<'a> InferenceEngine<'a> {
     pub(crate) fn new(bindings: &'a BindingMap) -> Self {
         Self { bindings }
     }
+    pub(crate) fn resolve_pattern(
+        &self,
+        decl: UnresolvedConstant,
+        result: &AcornType,
+        pattern: &dyn ErrorSource,
+        rhs: &dyn ErrorSource,
+    ) -> elaboration::Result<AcornValue> {
+        let AcornType::Function(signature) = decl.remaining_type() else {
+            return Err(pattern.error("a destructuring pattern needs a function"));
+        };
+        let mut inference = TypeUnifier::new(self.bindings.proof_scope());
+        inference.match_result(&signature.return_type, result, rhs)?;
+        inference.resolve_with_inference(decl, vec![], &[], None, pattern)
+    }
+
+    pub(crate) fn bind_receiver(
+        &self,
+        method: UnresolvedConstant,
+        receiver: AcornValue,
+        source: &dyn ErrorSource,
+    ) -> elaboration::Result<PotentialValue> {
+        TypeUnifier::new(self.bindings.proof_scope()).bind_receiver(method, receiver, source)
+    }
+
     pub(crate) fn resolve_call(
         &self,
         head: UnresolvedConstant,

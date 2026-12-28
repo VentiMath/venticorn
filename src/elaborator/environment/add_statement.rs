@@ -2409,17 +2409,9 @@ impl Environment {
         let (function, rhs) = match head {
             PotentialValue::Resolved(function) => (function, None),
             PotentialValue::Unresolved(decl) => {
-                let AcornType::Function(signature) = decl.remaining_type() else {
-                    return Err(ds
-                        .function
-                        .error("a destructuring pattern needs a function"));
-                };
                 let value = self.evaluator(project).evaluate_value(&ds.value, None)?;
-                let mut inference =
-                    crate::elaborator::type_unifier::TypeUnifier::new(self.bindings.proof_scope());
-                inference.match_result(&signature.return_type, &value.get_type(), &ds.value)?;
-                let function =
-                    inference.resolve_with_inference(decl, vec![], &[], None, &ds.function)?;
+                let function = super::super::inference::InferenceEngine::new(&self.bindings)
+                    .resolve_pattern(decl, &value.get_type(), &ds.function, &ds.value)?;
                 (function, Some(value))
             }
         };
