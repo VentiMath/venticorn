@@ -1726,6 +1726,47 @@ mod tests {
     }
 
     #[test]
+    fn a_resolution_binding_must_also_satisfy_the_simplifier() {
+        let n = Normalizer::new();
+        let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
+        let base = ProofStep::mock("not c0(x0) or c1(x0)");
+        let pivot = ProofStep::mock("c0(c2(c3))");
+        let reduce = ProofStep::mock("not c1(c2(x0))");
+        let wrong = ProofStep::mock("not c1(c2(c4))");
+        for (id, input) in [&base, &pivot, &reduce, &wrong].into_iter().enumerate() {
+            proof.add_step(ProofStepId::Active(id), input);
+        }
+        let mut step = ProofStep::resolution(0, &base, 1, &pivot, Clause::impossible());
+        for id in [2, 3] {
+            step.simplification_rules = vec![id];
+            step.trace = Some(
+                base.clause
+                    .literals
+                    .iter()
+                    .map(|lit| LiteralTrace::Eliminated {
+                        step: if lit.positive { id } else { 1 },
+                        flipped: false,
+                    })
+                    .collect(),
+            );
+            let inputs = proof.reconstruct_step(&step, VariableMap::new());
+            if id == 3 {
+                assert!(inputs.is_err());
+                continue;
+            }
+            let inputs = inputs.unwrap();
+            let (_, mapping) = inputs
+                .iter()
+                .find(|(key, _)| *key == ProofStepId::Active(2))
+                .unwrap();
+            assert_eq!(
+                mapping.specialize_clause(&reduce.clause),
+                Some(Clause::parse("not c1(c2(c3))"))
+            );
+        }
+    }
+
+    #[test]
     fn keep_distinct_instantiations_of_one_universal_unit() {
         let n = Normalizer::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
