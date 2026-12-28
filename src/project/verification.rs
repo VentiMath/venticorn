@@ -171,9 +171,7 @@ impl ProjectBuild<'_, '_, '_> {
                 self.builder.log_build_error(error);
                 self.builder.module_proving_complete(target);
             }
-            if self.builder.status.is_error()
-                || (self.builder.exit_on_warning && !self.builder.status.is_good())
-            {
+            if self.builder.failed_or_stopped_on_warning() {
                 self.builder.finish_build(false);
                 return;
             }
@@ -249,9 +247,7 @@ impl ProjectBuild<'_, '_, '_> {
                 goal.cache_modules = Some(project.cache_modules.clone());
             }
             self.build_line_obligation(target, line, cursor, goal, index)?;
-            if self.builder.status.is_error()
-                || (self.builder.exit_on_warning && !self.builder.status.is_good())
-            {
+            if self.builder.failed_or_stopped_on_warning() {
                 break;
             }
         }
@@ -527,7 +523,7 @@ impl ProjectBuild<'_, '_, '_> {
         let target = context.target;
         if let Some(proofs) = context.certificates.as_deref_mut() {
             if self.replay_certificate(node, &goal_context, proofs)? {
-                return Ok(!self.builder.status.is_error());
+                return Ok(!self.builder.failed_or_stopped_on_warning());
             }
         }
         debug_assert!(!self.reverify);
@@ -658,8 +654,7 @@ impl ProjectBuild<'_, '_, '_> {
             }
             self.builder.record_theorem_premises(theorem, premises);
         }
-        Ok(!self.builder.status.is_error()
-            && (!self.builder.exit_on_warning || self.builder.status.is_good()))
+        Ok(!self.builder.failed_or_stopped_on_warning())
     }
     // Skip prover construction only if every current obligation in the block
     // matches completed typed evidence, including its complete enclosing scope.
@@ -851,9 +846,7 @@ impl ProjectBuild<'_, '_, '_> {
                     break;
                 }
                 self.generate(&node, goal, &mut output)?;
-                if self.builder.status.is_error()
-                    || (self.builder.exit_on_warning && !self.builder.status.is_good())
-                {
+                if self.builder.failed_or_stopped_on_warning() {
                     break;
                 }
             }
@@ -945,7 +938,7 @@ impl ProjectBuild<'_, '_, '_> {
                     break;
                 }
                 self.require_certificate(&node, goal, proofs)?;
-                if self.builder.status.is_error() {
+                if self.builder.failed_or_stopped_on_warning() {
                     break;
                 }
             }
