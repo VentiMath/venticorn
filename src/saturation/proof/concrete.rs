@@ -815,8 +815,17 @@ impl Proof<'_> {
                         .map(|p| (p, VariableMap::new()))
                         .collect()
                 };
-                if original.is_none() && step.rule.is_assumption() && step.clause.has_any_variable()
-                {
+                // Keep the application of a derived universal when its
+                // inference is also indexed independently by the checker.
+                // A resolution or rewrite alone does not grant that evidence.
+                let indexed = match &step.rule {
+                    Rule::Assumption(_) => original.is_none(),
+                    Rule::EqualityResolution(_)
+                    | Rule::EqualityFactoring(_)
+                    | Rule::BooleanReduction(_) => step.simplification_rules.is_empty(),
+                    _ => false,
+                };
+                if indexed && step.clause.has_any_variable() {
                     record(ConcreteStepId::Output(id), &clause, &map);
                 }
                 needed.require_inputs(step, &inputs)?;
