@@ -560,7 +560,14 @@ impl RequiredInstances {
         step: &ProofStep,
         inputs: &[(ProofStepId, VariableMap)],
     ) -> Result<(), CodeGenError> {
-        if step.dependencies().iter().any(|dep| {
+        let dependencies = step.dependencies();
+        if inputs
+            .iter()
+            .any(|(source, _)| !dependencies.contains(source))
+        {
+            return Err(CodeGenError::internal("trace cites an unrelated premise"));
+        }
+        if dependencies.iter().any(|dep| {
             // This source was checked as a universal clause by
             // reconstruct_step_ref, never as a single instance.
             let universal = matches!(&step.rule, Rule::Extensionality(info)
@@ -1177,6 +1184,21 @@ mod tests {
         let first = (ProofStepId::Passive(0), VariableMap::new());
         assert!(needed.require_inputs(&last, &[first]).is_err());
         assert!(needed.take(ProofStepId::Passive(0)).is_none());
+    }
+
+    #[test]
+    fn extra_premises_cannot_enter_a_simplified_proof() {
+        let mut step = ProofStep::mock("g0");
+        step.simplification_rules.push(1);
+        let mut needed = RequiredInstances::default();
+        let inputs = [
+            (ProofStepId::Active(1), VariableMap::new()),
+            (ProofStepId::Active(2), VariableMap::new()),
+        ];
+        assert!(needed.require_inputs(&step, &inputs).is_err());
+        assert!(needed.0.is_empty());
+        needed.require_inputs(&step, &inputs[..1]).unwrap();
+        assert_eq!(needed.0.len(), 1);
     }
 
     #[test]
