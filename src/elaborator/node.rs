@@ -544,6 +544,23 @@ impl<'a> NodeCursor<'a> {
             .map_or(self.node().proof_scope(), |b| b.entry_scope())
     }
 
+    /// Blocks own an environment captured after the body. A statement can
+    /// borrow its environment only if no later name or change of authority
+    /// is visible. Adding witnesses detaches the borrowed map on first write.
+    pub(crate) fn replay_bindings(&self) -> std::borrow::Cow<'_, crate::binding_map::BindingMap> {
+        use std::borrow::Cow;
+        if let Some(block) = self.node().get_block() {
+            return Cow::Borrowed(&block.env.bindings);
+        }
+        let current = &self.env().bindings;
+        if self.node().codegen_position == current.codegen_position()
+            && self.goal_scope() == current.proof_scope()
+        {
+            return Cow::Borrowed(current);
+        }
+        Cow::Owned(self.bindings_for_codegen())
+    }
+
     pub fn bindings_for_codegen(&self) -> crate::binding_map::BindingMap {
         match self.node().get_block() {
             Some(block) => block

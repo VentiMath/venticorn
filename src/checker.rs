@@ -213,13 +213,7 @@ impl ReplayContext<'_, '_> {
         self.checker.replay(
             proof,
             project,
-            // A block captures its own environment after elaborating the body.
-            // Its parent can grow, but later declarations never enter this snapshot.
-            // Witness declarations still get a private copy on first mutation.
-            || match self.node.node().get_block() {
-                Some(block) => Cow::Borrowed(&block.env.bindings),
-                None => Cow::Owned(self.node.bindings_for_codegen()),
-            },
+            || self.node.replay_bindings(),
             self.symbols,
             &self.negated,
             self.explicit_false,
