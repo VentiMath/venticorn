@@ -2,7 +2,7 @@
 // Builder methods live beside the project so the module graph and cache stay private.
 use super::*;
 use crate::builder::BuildError;
-use crate::prover::{ProofEngine, ProverMode};
+use crate::prover::ProverMode;
 use std::rc::Rc;
 
 /// Single-quote shell arguments, including apostrophes in source text.
@@ -369,7 +369,7 @@ impl ProjectBuild<'_, '_, '_> {
                 }
                 self.builder.hinted_searches += 1;
                 let start = std::time::Instant::now();
-                let outcome = ProofEngine::search(&mut guided, ProverMode::Guided);
+                let outcome = guided.search_mode(ProverMode::Guided);
                 let elapsed = start.elapsed();
                 if self.builder.stop_if_requested(&project.build_stopped) {
                     self.builder.search_attempt_finished(&guided, elapsed);
