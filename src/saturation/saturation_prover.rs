@@ -224,7 +224,7 @@ impl SearchState {
         if deferred < live / 2 || deferred / 8 >= live || (live < 16_000 && deferred / 3 >= live) {
             500
         } else if facts < 1000 {
-            if live >= 16_000 && deferred <= live.saturating_add(live / 3) {
+            if live >= 16_000 && deferred <= live.saturating_add(live / 2) {
                 1250
             } else if facts >= 500 && live < 16_000 && deferred >= live + live * 3 / 4 {
                 750
@@ -1765,6 +1765,9 @@ fn sample_queue_and_premise_pressure_before_expanding() {
     assert_eq!(SearchState::expansion_delay(2000, 12_000, 20_000), 1500);
     assert_eq!(SearchState::expansion_delay(2000, 20_000, 160_000), 500);
     assert_eq!(SearchState::expansion_delay(700, 16_000, 20_000), 1250);
+    assert_eq!(SearchState::expansion_delay(800, 20_000, 28_000), 1250);
+    assert_eq!(SearchState::expansion_delay(800, 20_000, 30_000), 1250);
+    assert_eq!(SearchState::expansion_delay(800, 20_000, 30_001), 1000);
     assert_eq!(SearchState::expansion_delay(700, 12_000, 21_000), 750);
     assert!(SearchState::reconsider_expansion(10_000, 24_000, 33_000));
     assert!(SearchState::reconsider_expansion(10_000, 24_000, 57_000));
