@@ -1244,3 +1244,11 @@ fn test_env_typeclass_attributes_with_function_satisfy() {
         "#,
     );
 }
+
+#[test]
+fn qualified_witness_conflicts_do_not_replace_existing_declarations() {
+    let mut env = Environment::new_test();
+    env.add("type Foo: axiom\nlet bar: Bool = true\nattributes Foo {\n let bar: Bool = false\n}");
+    env.bad("attributes Foo {\n let bar: Foo satisfy { true }\n}");
+    env.add("let selected: Bool = Foo.bar\nlet outer: Bool = bar");
+}
