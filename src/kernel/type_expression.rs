@@ -335,7 +335,15 @@ impl TypeView<'_> {
     /// Type binders range over types, including class-constrained ones.
     /// They cannot supply the domain of a value quantifier.
     pub(crate) fn is_parameter_kind(self) -> bool {
-        matches!(self.atom(), Some(TypeAtom::Universe | TypeAtom::Class(_)))
+        self.is_universe() || self.class_symbol().is_some()
+    }
+    /// A class symbol is a binder domain. A parameter constrained by
+    /// the same class is a distinct expression with its own slot.
+    pub(crate) fn class_symbol(self) -> Option<super::type_store::TypeclassId> {
+        match self.atom()? {
+            TypeAtom::Class(id) => Some(id),
+            _ => None,
+        }
     }
     pub fn is_universe(self) -> bool {
         self.atom() == Some(TypeAtom::Universe)
@@ -422,6 +430,11 @@ fn declare_multiple_binders_with_class_bounds() {
     let input = TypeExpression::atom(TypeAtom::Class(class));
     assert!(input.view().is_parameter_kind());
     assert!(!input.view().is_universe());
+    let instance = TypeExpression::atom(TypeAtom::Constrained(0, class));
+    assert_eq!(input.view().class_symbol(), Some(class));
+    assert_eq!(instance.view().class_symbol(), None);
+    assert_eq!(instance.view().constraint(), Some(class));
+    assert!(!instance.view().is_parameter_kind());
     let b = TypeExpression::bound;
     let sig = s
         .signature(vec![input.clone(), TypeExpression::universe(), b(1)], b(1))
