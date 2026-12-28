@@ -186,6 +186,8 @@ impl ModuleId {
     pub const UNUSED: Self = Self::MAX;
     /// Compatibility spelling. The local name determines witness identity.
     pub const SKOLEM: Self = Self::UNUSED;
+    /// Fixed owner of the optional prelude, independent of import order.
+    pub const PRELUDE: Self = Self(0);
     pub const FIRST_NORMAL: Self = Self(1);
 
     pub const fn get(self) -> u16 {
