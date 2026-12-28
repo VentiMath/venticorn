@@ -385,6 +385,29 @@ mod tests {
     }
 
     #[test]
+    fn replay_borrows_only_the_current_lexical_environment() {
+        use std::borrow::Cow;
+        let mut p = Project::new_mock();
+        p.mock("/mock/main.ac","let flag: Bool = axiom\ntheorem demo { true } by {\nflag\nlet later: Bool = true\nlater\n}");
+        let id = p.expect_ok("main");
+        let env = p.get_env_by_id(id).unwrap();
+        let nodes: Vec<_> = env.iter_goals().collect();
+        assert!(nodes.len() >= 2);
+        let early = nodes[0].replay_bindings();
+        assert!(matches!(early, Cow::Owned(_)));
+        assert!(early.has_constant_name("flag"));
+        assert!(!early.has_constant_name("later"));
+        let mut end = nodes[1].replay_bindings();
+        assert!(matches!(end, Cow::Borrowed(_)));
+        assert!(end.has_constant_name("later"));
+        end.to_mut().add_data_type("Private");
+        assert!(!env.bindings.name_in_use("Private"));
+        let mut cache = ReplayCache::new(&p);
+        assert!(!compare(&mut cache, &p, &nodes[0], &["later"]));
+        assert!(compare(&mut cache, &p, &nodes[1], &[]));
+    }
+
+    #[test]
     fn reversing_order_and_changing_modules_rebuilds_the_lexical_prefix() {
         let mut p = Project::new_mock();
         p.mock("/mock/main.ac","let flag: Bool = axiom\ntheorem before { flag }\naxiom later { flag }\ntheorem after { flag }");
