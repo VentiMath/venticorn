@@ -69,7 +69,11 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
         self.solve((Scope::LEFT, pattern), (Scope::RIGHT, target), true)
     }
     fn permits(&self, src: TypeView<'_>, dst: TypeView<'_>) -> bool {
-        if dst.has_external_binder() {
+        // Kinds introduce binders. They are never valid substitutions for
+        // a free variable, even when encountered inside a valid Pi.
+        if matches!(dst.atom(), Some(TypeAtom::Universe | TypeAtom::Class(_)))
+            || dst.has_external_binder()
+        {
             return false;
         }
         if let Some(TypeAtom::IndexVariable(_, ty)) = src.atom() {
@@ -284,4 +288,25 @@ fn translation_resolves_input_slots_in_their_own_scope() {
         b.clone().pi(x.clone())
     );
     assert!(m.translate(Scope::RIGHT, f.view(), map).is_err());
+}
+
+#[test]
+fn a_variable_cannot_turn_a_value_argument_into_a_type_binder() {
+    use super::type_expression::TypeExpression as T;
+    let k = TypeStore::new();
+    let x = T::variable(0);
+    let value = x.clone().pi(T::boolean()).unwrap();
+    let kind = T::universe().pi(T::boolean()).unwrap();
+    let b = T::boolean();
+    let mut m = TypeMatch::new(&k);
+    for (a, b) in [(&value, &kind), (&kind, &value)] {
+        assert_eq!(
+            m.unify((Scope::LEFT, a.view()), (Scope::RIGHT, b.view())),
+            Ok(false)
+        );
+    }
+    assert_eq!(
+        m.unify((Scope::LEFT, x.view()), (Scope::RIGHT, b.view())),
+        Ok(true)
+    );
 }
