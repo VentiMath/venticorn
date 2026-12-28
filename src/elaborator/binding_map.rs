@@ -65,7 +65,7 @@ pub struct BindingMap {
     /// Datatype names have their own kind, while sharing the declaration namespace.
     name_to_typeclass: BTreeMap<String, Typeclass>,
     /// Definitions owned by this module; imported aliases do not create new owners.
-    typeclass_definitions: HashMap<Typeclass, TypeclassInfo>,
+    typeclass_definitions: HashMap<Typeclass, Arc<TypeclassInfo>>,
 
     /// Successfully admitted concrete implementations, keyed by canonical local data
     /// name and canonical class. This records declarations, not bound membership.
@@ -99,10 +99,12 @@ pub struct BindingMap {
     /// entirety of this environment.
     /// Aliases retain their canonical values in the same records, without ownership.
     /// Includes `<datatype>.<constant>` for members.
-    constant_definitions: HashMap<LocalName, ConstantDefinition>,
+    // Child scopes own their name indexes but can share definitions.
+    // Detach the affected record before changing theorem or alias metadata.
+    constant_definitions: HashMap<LocalName, Arc<ConstantDefinition>>,
     /// Complete instance declarations, including definitions, pending formals, and
     /// checked alias provenance. No duplicate ordinary record is retained.
-    instance_attribute_definitions: HashMap<InstanceName, ConstantDefinition>,
+    instance_attribute_definitions: HashMap<InstanceName, Arc<ConstantDefinition>>,
     /// Compatibility and presentation index: stores actual inserted identities.
     constant_spellings: HashMap<String, LocalName>,
 
@@ -834,7 +836,7 @@ impl BindingMap {
         if !info.bases.is_empty() {
             assert!(self
                 .typeclass_definitions
-                .insert(class.clone(), info.clone())
+                .insert(class.clone(), Arc::new(info.clone()))
                 .is_none());
         }
     }
@@ -842,7 +844,7 @@ impl BindingMap {
     pub(crate) fn add_typeclass_info(&mut self, class: Typeclass, info: TypeclassInfo) {
         assert_eq!(class.module_id, self.module_id);
         assert_eq!(info.instance_param.typeclass.as_ref(), Some(&class));
-        let staged = self.typeclass_definitions.insert(class, info);
+        let staged = self.typeclass_definitions.insert(class, Arc::new(info));
         debug_assert!(staged.is_none_or(|previous| !previous.bases.is_empty()));
     }
 
@@ -941,7 +943,7 @@ impl BindingMap {
     }
 
     pub fn get_typeclass_info(&self, class: &Typeclass) -> Option<&TypeclassInfo> {
-        self.typeclass_definitions.get(class)
+        self.typeclass_definitions.get(class).map(Arc::as_ref)
     }
 
     /// Resolve a local spelling to its defining typeclass, including imported aliases.
@@ -1111,9 +1113,11 @@ impl BindingMap {
             return None;
         }
         if let Some(key) = self.instance_key(name) {
-            self.instance_attribute_definitions.get(&key)
+            self.instance_attribute_definitions
+                .get(&key)
+                .map(Arc::as_ref)
         } else {
-            self.constant_definitions.get(name)
+            self.constant_definitions.get(name).map(Arc::as_ref)
         }
     }
 
@@ -1131,7 +1135,7 @@ impl BindingMap {
         } else {
             self.constant_definitions.get_mut(name)
         };
-        update(info.expect("stored constant metadata"));
+        update(Arc::make_mut(info.expect("stored constant metadata")));
     }
 
     fn constant_info_by_spelling(&self, spelling: &str) -> Option<&ConstantDefinition> {
@@ -1619,13 +1623,13 @@ impl BindingMap {
             &self
                 .instance_attribute_definitions
                 .entry(key)
-                .or_insert(info)
+                .or_insert_with(|| Arc::new(info))
                 .value
         } else {
             &self
                 .constant_definitions
                 .entry(local_name)
-                .or_insert(info)
+                .or_insert_with(|| Arc::new(info))
                 .value
         }
     }
@@ -1670,9 +1674,11 @@ impl BindingMap {
             constructor: None,
         };
         if let Some(key) = self.instance_key(alias) {
-            self.instance_attribute_definitions.insert(key, info);
+            self.instance_attribute_definitions
+                .insert(key, Arc::new(info));
         } else {
-            self.constant_definitions.insert(alias.clone(), info);
+            self.constant_definitions
+                .insert(alias.clone(), Arc::new(info));
         }
     }
 
@@ -4659,7 +4665,7 @@ mod instance_metadata_tests {
         let key = bindings.instance_key(&member).unwrap();
         let record = bindings.instance_attribute_definitions.get(&key).unwrap();
         assert!(!bindings.constant_definitions.contains_key(&member));
-        assert_eq!(Some(record), bindings.stored_info(&member));
+        assert_eq!(Some(record.as_ref()), bindings.stored_info(&member));
         assert_eq!(record.value.unresolved_params(), [param]);
         assert_eq!(record.definition, Some(AcornValue::Bool(true)));
         assert_eq!(record.constructor, Some((target_type, 0, 1)));
@@ -4681,18 +4687,21 @@ mod instance_metadata_tests {
         );
         let value = PotentialValue::constant_named(canonical.clone(), AcornType::Bool, vec![]);
         bindings.add_checked_instance_alias(&alias, canonical, value.clone());
+        let sibling = bindings.clone();
         bindings.mark_as_theorem(&alias.to_string());
+        assert!(!sibling.stored_info(&alias).unwrap().theorem);
         let record = bindings
             .instance_attribute_definitions
             .get(&bindings.instance_key(&alias).unwrap())
             .unwrap();
         assert!(!bindings.constant_definitions.contains_key(&alias));
-        assert_eq!(Some(record), bindings.stored_info(&alias));
+        assert_eq!(Some(record.as_ref()), bindings.stored_info(&alias));
         assert_eq!(record.value, value);
         assert!(!record.canonical && record.theorem && record.checked_instance_alias);
         assert!(record.definition.is_none() && record.constructor.is_none());
         bindings.add_instance_scope("State", class, "State.Marked".into());
         assert_eq!(bindings.get_constant_value_named(&alias), Some(value));
+        assert!(sibling.get_constant_value_named(&alias).is_none());
     }
 }
 
@@ -4894,6 +4903,37 @@ mod separated_instance_metadata_tests {
 mod typed_theorem_marking_tests {
     use super::*;
     use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    #[test]
+    fn child_scopes_share_definitions_until_a_flag_changes() {
+        let mut parent = BindingMap::new(FIRST_NORMAL);
+        parent.add_constant(
+            "flag",
+            vec![],
+            AcornType::Bool,
+            Some(AcornValue::Bool(true)),
+            None,
+        );
+        let name = LocalName::unqualified("flag");
+        let mut child = parent.clone();
+        let sibling = parent.clone();
+        assert!(std::sync::Arc::ptr_eq(
+            &parent.constant_definitions[&name],
+            &child.constant_definitions[&name]
+        ));
+        child.mark_as_theorem("flag");
+        assert!(child.is_theorem("flag"));
+        assert!(!parent.is_theorem("flag"));
+        assert!(!sibling.is_theorem("flag"));
+        assert!(!std::sync::Arc::ptr_eq(
+            &child.constant_definitions[&name],
+            &parent.constant_definitions[&name]
+        ));
+        assert_eq!(
+            child.stored_info(&name).unwrap().definition,
+            parent.stored_info(&name).unwrap().definition
+        );
+    }
 
     #[test]
     fn theorem_marking_uses_exact_canonical_identity_without_publishing_membership() {
