@@ -483,9 +483,15 @@ impl Workspace {
         let Ok(module) = project.module_ref_from_path(&path) else {
             return Ok(None);
         };
-        Ok(project
-            .get_env_by_ref(&module)
-            .and_then(|env| resolve(&project, env, position.line, position.character)))
+        let Some(env) = project.get_env_by_ref(&module) else {
+            log_with_doc(
+                &uri,
+                version,
+                "No checked environment. Save the file and check module diagnostics.",
+            );
+            return Ok(None);
+        };
+        Ok(resolve(&project, env, position.line, position.character))
     }
 
     async fn completion(
