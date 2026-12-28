@@ -877,3 +877,20 @@ fn substituting_a_type_under_a_second_binder_preserves_the_inner_slot() {
     let two = k.specialize_signature(one.view(), b.view()).unwrap();
     assert_eq!(two, f.pi(b).unwrap());
 }
+
+#[test]
+fn opening_a_binary_predicate_preserves_every_argument_type() {
+    use crate::acorn_type::{AcornType as A, TypeParam};
+    let mut k = TypeStore::new();
+    let p = TypeParam::unconstrained("T");
+    let x = A::Variable(p.clone());
+    let binary = A::functional(vec![x.clone(), x.clone()], A::Bool);
+    let accepts = A::functional(vec![binary], x);
+    let opened = k.open_type(&[p], &accepts).unwrap();
+    let v = TypeExpression::variable(0);
+    let pred = v
+        .clone()
+        .pi(v.clone().pi(TypeExpression::boolean()).unwrap())
+        .unwrap();
+    assert_eq!(opened, pred.pi(v).unwrap());
+}
