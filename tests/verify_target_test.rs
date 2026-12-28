@@ -2257,3 +2257,24 @@ fn list_discovers_names_without_loading_proofs() {
         "base\nbroken\nmain\nproblems\nproblems.exercise\n"
     );
 }
+
+#[test]
+fn default_target_and_parent_replay_the_same_certificate() {
+    let fixture = Fixture::new("canonical_entry");
+    let root = fixture.0.join("library");
+    fs::create_dir(root.join("folder")).unwrap();
+    fs::write(root.join("folder/default.ac"), "theorem ok { true }").unwrap();
+    let generated = fixture.run(&["--certs", "folder.default"]);
+    assert!(generated.status.success(), "{}", text(&generated));
+    let cache = root.join(".venticorn-cache/certificates");
+    assert!(cache.join("folder.jsonl").is_file());
+    assert!(!cache.join("folder/default.jsonl").exists());
+    for target in ["folder", "folder.default"] {
+        let out = fixture.run(&["--verify", target]);
+        assert!(
+            out.status.success() && text(&out).contains("0 searches performed"),
+            "{}",
+            text(&out)
+        );
+    }
+}
