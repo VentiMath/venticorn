@@ -453,10 +453,24 @@ impl ProjectBuild<'_, '_, '_> {
         let checked = if self.reverify {
             let module = self.builder.module();
             candidates.check_next(&goal.name, |cert| {
-                replay.check_cached(cert, &mut self.replay).map_err(|error| {
-                    let json=serde_json::to_string(cert).expect("strings serialize to JSON");
-                    BuildError::goal(goal, format!("saved certificate failed to verify: {error}\nReproduce with venticorn reverify {} --line {} --cert {}",replay_argument(&module.to_string()), goal.first_line+1,replay_argument(&json)))
-                })
+                replay
+                    .check_cached(cert, &mut self.replay)
+                    .map_err(|error| {
+                        if tracing::enabled!(tracing::Level::DEBUG) {
+                            let json =
+                                serde_json::to_string(cert).expect("strings serialize to JSON");
+                            tracing::debug!(
+                                "Reproduce with venticorn reverify {} --line {} --cert {}",
+                                replay_argument(&module.to_string()),
+                                goal.first_line + 1,
+                                replay_argument(&json)
+                            );
+                        }
+                        BuildError::goal(
+                            goal,
+                            format!("saved certificate failed to verify: {error}"),
+                        )
+                    })
             })?
         } else {
             candidates.take_matching(&goal.name, |cert| {
