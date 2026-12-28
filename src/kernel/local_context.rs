@@ -233,6 +233,9 @@ use super::type_expression::{TypeAtom, TypeExpression, TypeView};
 pub struct SignatureContext(Vec<TypeExpression>);
 impl SignatureContext {
     pub fn push(&mut self, ty: TypeExpression) -> Result<u16, &'static str> {
+        if ty.view().has_external_binder() {
+            return Err("unbound reference in declaration");
+        }
         let next = u16::try_from(self.0.len()).map_err(|_| "too many declarations")?;
         for c in ty.view().components() {
             if let Component::Atom(
@@ -380,4 +383,24 @@ fn projection_keeps_shared_type_dependencies_before_their_uses() {
     assert_eq!(out.get(2), Some(TypeExpression::variable(0).view()));
     out.validate(&super::type_store::TypeStore::new()).unwrap();
     assert!(ctx.project(&[4]).is_err());
+}
+
+#[test]
+fn rejecting_unbound_type_fragments_does_not_allocate_a_slot() {
+    let mut ctx = SignatureContext::default();
+    assert!(ctx
+        .push(
+            TypeExpression::boolean()
+                .pi(TypeExpression::bound(1))
+                .unwrap()
+        )
+        .is_err());
+    assert_eq!(
+        ctx.push(
+            TypeExpression::universe()
+                .pi(TypeExpression::bound(0))
+                .unwrap()
+        ),
+        Ok(0)
+    );
 }
