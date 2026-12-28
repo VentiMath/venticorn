@@ -469,3 +469,27 @@ fn a_function_is_not_an_instance_of_a_parameter_bound() {
         );
     }
 }
+
+#[test]
+fn prior_assignments_cannot_capture_a_new_binder() {
+    use super::type_expression::TypeExpression as T;
+    let k = TypeStore::new();
+    let x = T::variable(0);
+    let b = T::boolean();
+    let open = T::universe().pi(x.clone()).unwrap();
+    let dependent = T::universe().pi(T::bound(0)).unwrap();
+    let closed = T::universe().pi(b.clone()).unwrap();
+    let mut m = TypeMatch::new(&k);
+    assert_eq!(
+        m.unify((Scope::LEFT, x.view()), (Scope::RIGHT, b.view())),
+        Ok(true)
+    );
+    assert_eq!(
+        m.unify((Scope::LEFT, open.view()), (Scope::RIGHT, dependent.view())),
+        Ok(false)
+    );
+    assert_eq!(
+        m.unify((Scope::LEFT, open.view()), (Scope::RIGHT, closed.view())),
+        Ok(true)
+    );
+}
