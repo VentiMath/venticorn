@@ -26,7 +26,7 @@ impl Weight {
                     Symbol::False => (0, 0),
                     Symbol::GlobalConstant(i) => (i, 0),
                     Symbol::ScopedConstant(i) => (i, 1),
-                    Symbol::Monomorph(i) => (i, 2),
+                    Symbol::TypeApplication(i) => (i, 2),
                     Symbol::Synthetic(i) => (i, 3),
                 };
                 self.symbols.0 += 1;

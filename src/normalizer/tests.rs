@@ -1061,11 +1061,11 @@ fn monomorphs_are_reserved_before_term_decoding() {
     .unwrap();
     assert_eq!(
         n.bound_term(&b, None).unwrap().head(),
-        Atom::Symbol(crate::atom::Symbol::Monomorph(1))
+        Atom::Symbol(crate::atom::Symbol::TypeApplication(1))
     );
     assert_eq!(
         n.bound_term(&a, None).unwrap().head(),
-        Atom::Symbol(crate::atom::Symbol::Monomorph(0))
+        Atom::Symbol(crate::atom::Symbol::TypeApplication(0))
     );
 }
 #[test]
