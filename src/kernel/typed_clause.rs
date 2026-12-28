@@ -222,6 +222,30 @@ impl Clause {
         }
     }
 
+    /// Canonicalize a key without renaming its shared witness prefix.
+    /// Output order is independent of the input clause's proof trace.
+    pub(crate) fn canonical_with_prefix(self, pinned: usize) -> Self {
+        let mut clause = Self::new_without_normalizing_ids(self.literals);
+        // Replacing a synthetic head can change the literal order.
+        // Witness slots are shared, but the remaining universally
+        // quantified variables are local to this conjunct.
+        let mut slots: Vec<_> = (0..pinned).map(|i| i as AtomId).collect();
+        for literal in &mut clause.literals {
+            literal.normalize_var_ids(&mut slots);
+        }
+        // Stable clause order ignores some variable identities. Break
+        // ties after witness slots have been restored, then renumber
+        // only the local variables in the new encounter order.
+        if clause.literals.len() > 1 {
+            clause.literals.sort_unstable();
+            slots.truncate(pinned);
+            for literal in &mut clause.literals {
+                literal.normalize_var_ids(&mut slots);
+            }
+        }
+        clause
+    }
+
     /// Number variables by first occurrence and orient each literal.
     pub fn normalize_var_ids(&mut self) {
         let mut ids = Vec::new();
@@ -922,4 +946,14 @@ fn extensionality_depends_on_distinct_inputs_not_their_numbering() {
     assert!(eq("c0(c4, x8, x8)", "c1(x8, x8)")
         .extensionality()
         .is_none());
+}
+
+#[test]
+fn pinned_slots_survive_when_a_local_appears_first() {
+    // Clause::parse would already renumber every slot by first use.
+    let raw = |text| Clause::new_without_normalizing_ids(vec![Literal::parse(text)]);
+    let a = raw("c1(x2, x1, x0)").canonical_with_prefix(2);
+    let b = raw("c1(x3, x1, x0)").canonical_with_prefix(2);
+    assert_eq!(a, b);
+    assert_ne!(a, raw("c1(x2, x0, x1)").canonical_with_prefix(2));
 }
