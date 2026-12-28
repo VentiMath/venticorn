@@ -445,7 +445,13 @@ impl TypeCategory {
             Some(TypeAtom::Variable(_) | TypeAtom::Constrained(..)) => Self::Variable,
             Some(TypeAtom::Ground(id)) => Self::Constructor(id),
             None => Self::Function,
-            Some(TypeAtom::Index(..) | TypeAtom::IndexVariable(..) | TypeAtom::Universe) => {
+            Some(
+                TypeAtom::Index(..)
+                | TypeAtom::IndexVariable(..)
+                | TypeAtom::Universe
+                | TypeAtom::Class(_)
+                | TypeAtom::Bound(_),
+            ) => {
                 unreachable!("kind checked before indexing")
             }
         }

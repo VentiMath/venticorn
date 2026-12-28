@@ -69,6 +69,9 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
         self.solve((Scope::LEFT, pattern), (Scope::RIGHT, target), true)
     }
     fn permits(&self, src: TypeView<'_>, dst: TypeView<'_>) -> bool {
+        if dst.has_external_binder() {
+            return false;
+        }
         if let Some(TypeAtom::IndexVariable(_, ty)) = src.atom() {
             return matches!(dst.atom(),Some(TypeAtom::Index(_,t)|TypeAtom::IndexVariable(_,t)) if t==ty);
         }
