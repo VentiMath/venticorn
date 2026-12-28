@@ -1302,6 +1302,23 @@ mod tests {
         }
     }
     #[test]
+    fn a_contradictory_merge_never_records_a_self_inequality() {
+        for (x, y) in [("c0", "c1"), ("c1", "c0")] {
+            let mut g = EqualityGraph::with_clauses(&["c0 != c1", "c1 != c2"]);
+            let (a, b, c) = (g.get_str(x), g.get_str(y), g.get_str("c2"));
+            g.set_eq(a, b, StepId(7));
+            assert!(g.has_contradiction());
+            let group = g.get_group_id(a);
+            assert_eq!(group, g.get_group_id(b));
+            let outside = g.get_group_id(c);
+            let edges = &g.get_group_info(group).inequalities;
+            assert!(!edges.contains_key(&group));
+            assert!(edges.contains_key(&outside));
+            assert!(g.get_group_info(outside).inequalities.contains_key(&group));
+        }
+    }
+
+    #[test]
     fn signed_units_use_live_representatives_and_the_actual_source() {
         for op in ["=", "!="] {
             let mut g = EqualityGraph::with_clauses(&["c0 = c1", "c2 = c3", "c4 != c5"]);
