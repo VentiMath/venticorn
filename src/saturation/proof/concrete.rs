@@ -1767,6 +1767,37 @@ mod tests {
     }
 
     #[test]
+    fn resolution_preserves_the_orientation_of_a_generic_elimination() {
+        let n = Normalizer::new();
+        let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
+        let base = ProofStep::mock("not c0(x0) or not c1(x0,c2(x0))");
+        let unit = ProofStep::mock("c0(c3)");
+        let reduce = ProofStep::mock("c1(x0,c2(x0))");
+        for (i, p) in [&base, &unit, &reduce].into_iter().enumerate() {
+            proof.add_step(ProofStepId::Active(i), p);
+        }
+        let mut step = ProofStep::resolution(0, &base, 1, &unit, Clause::impossible());
+        step.simplification_rules.push(2);
+        for flip in [false, true] {
+            step.trace = Some(
+                base.clause
+                    .literals
+                    .iter()
+                    .map(|lit| {
+                        let pivot = lit.left.head() == unit.clause.literals[0].left.head();
+                        LiteralTrace::Eliminated {
+                            step: if pivot { 1 } else { 2 },
+                            flipped: !pivot && flip,
+                        }
+                    })
+                    .collect(),
+            );
+            let result = proof.reconstruct_step(&step, VariableMap::new());
+            assert_eq!(result.is_ok(), !flip);
+        }
+    }
+
+    #[test]
     fn keep_distinct_instantiations_of_one_universal_unit() {
         let n = Normalizer::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
