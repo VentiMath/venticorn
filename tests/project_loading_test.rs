@@ -313,3 +313,25 @@ fn import_order_does_not_assign_module_identities() {
     assert_eq!(all.load_module_by_name("a").unwrap(), a);
     assert_eq!(all.load_module_by_name("z").unwrap(), z);
 }
+
+#[test]
+fn reload_preserves_module_numbers_across_changes_in_import_order() {
+    let directory = TestDirectory::new();
+    directory.write("prelude.ac", "let enabled: Bool = true");
+    directory.write("a.ac", "type First: axiom");
+    directory.write("z.ac", "type Last: axiom");
+    directory.write("main.ac", "import z\nimport a");
+    let mut p = directory.project();
+    let main = directory.0.join("main.ac");
+    p.add_target_by_path(&main).unwrap();
+    let ids = |p: &mut Project| {
+        ["prelude", "a", "main", "z"].map(|name| p.load_module_by_name(name).unwrap())
+    };
+    let initial = ids(&mut p);
+    assert!(initial.windows(2).all(|w| w[0] < w[1]));
+    p.update_file(main.clone(), "import a\nimport z", 1)
+        .unwrap();
+    assert_eq!(ids(&mut p), initial);
+    p.close_file(main).unwrap();
+    assert_eq!(ids(&mut p), initial);
+}
