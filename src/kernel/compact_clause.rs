@@ -553,6 +553,14 @@ fn extensionality_recovers_residual_types_for_two_fixed_prefixes() {
             .unwrap(),
         parse("c0(c2) = c1(c3)").materialize(&k).unwrap()
     );
+    assert_eq!(
+        reduce("c0(c2, x0) = c0(c3, x0)")
+            .unwrap()
+            .materialize(&k)
+            .unwrap(),
+        parse("c0(c2) = c0(c3)").materialize(&k).unwrap()
+    );
+    assert!(reduce("c0(c2, x0) = c0(c2, x0)").is_none());
     assert!(reduce("c0(x0, x0) = c1(c3, x0)").is_none());
     assert!(reduce("c0(c2, x0) != c1(c3, x0)").is_none());
 }
