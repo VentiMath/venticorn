@@ -2810,3 +2810,35 @@ fn test_destructuring_constrained_new_option_retains_the_witness() {
     "#;
     verify_succeeds(text);
 }
+
+#[test]
+fn test_constrained_new_option_round_trips_valid_inputs() {
+    let text = r#"
+    type Int: axiom
+
+    let zero: Int = axiom
+    let one: Int = axiom
+    let is_reduced: (Int, Int) -> Bool = axiom
+
+    axiom zero_one_is_reduced {
+        is_reduced(zero, one)
+    }
+
+    inductive Option[T] {
+        none
+        some(T)
+    }
+
+    structure Rat {
+        num: Int
+        denom: Int
+    } constraint {
+        is_reduced(num, denom)
+    }
+
+    theorem goal(r1: Rat) {
+        Rat.new(r1.num, r1.denom) = r1 and is_reduced(r1.num, r1.denom)
+    }
+    "#;
+    verify_succeeds(text);
+}
