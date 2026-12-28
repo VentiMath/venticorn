@@ -306,7 +306,13 @@ impl SearchState {
                 return true;
             }
         }
-        let step = match self.passive_set.pop() {
+        // A long tail of shallow rewrites can starve a stronger deep
+        // consequence. Give it one chance every 128 local activations
+        // after the quick search budget. Leave short searches unchanged.
+        let n = self.nonfactual_activations;
+        let sample_deep =
+            threshold > 0 && n >= ProverParams::QUICK.activation_limit && n % 128 == 0;
+        let step = match self.passive_set.pop_next(sample_deep) {
             Some(step) => step,
             None => {
                 // We're out of clauses to process, so we can't make any more progress.

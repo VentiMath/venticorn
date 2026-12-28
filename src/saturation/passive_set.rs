@@ -190,8 +190,33 @@ impl PassiveSet {
     }
 
     pub fn pop(&mut self) -> Option<ProofStep> {
-        // Remove the largest entry from queue
-        let (score, id) = self.queue.pop_last()?;
+        self.pop_next(false)
+    }
+
+    /// On a sampling turn, look up the best deep step in the same tree.
+    /// Keep the default order on a tie, or if the queue has a contradiction.
+    pub(super) fn pop_next(&mut self, sample_deep: bool) -> Option<ProofStep> {
+        let alternative = if sample_deep {
+            let (best, _) = self.queue.last()?;
+            if best.is_shallow() {
+                self.queue
+                    .range(..(Score::shallow_floor(), 0))
+                    .next_back()
+                    .copied()
+                    .filter(|(score, _)| score.beats_shallow(best))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let (score, id) = match alternative {
+            Some(key) => self
+                .queue
+                .take(&key)
+                .expect("selected entry must be present"),
+            None => self.queue.pop_last()?,
+        };
         if !score.is_shallow() {
             self.all_shallow = false;
         }
@@ -328,6 +353,52 @@ impl PassiveSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sampling_respects_ties_contradictions_and_the_shallow_boundary() {
+        // Set the scores explicitly, independently of the production scorer.
+        struct Fixed(f32);
+        impl Scorer for Fixed {
+            fn score(&self, _: &Features) -> Result<f32, Box<dyn std::error::Error>> {
+                Ok(self.0)
+            }
+        }
+        let add = |queue: &mut PassiveSet, text: &str, depth, value| {
+            let mut step = ProofStep::mock(text);
+            step.depth = depth;
+            let score = Score::new(&Fixed(value), &Features::new(&step));
+            queue.push_with_score(step, score);
+        };
+        let mut queue = PassiveSet::new();
+        assert!(queue.pop_next(true).is_none());
+        add(&mut queue, "c0", 0, 1.0);
+        add(&mut queue, "c1", 2, 2.0);
+        add(&mut queue, "c2", 3, 3.0);
+        let mut ordinary = queue.clone();
+        assert_eq!(ordinary.pop().unwrap().depth, 0);
+        assert!(ordinary.all_shallow);
+        assert_eq!(queue.pop_next(true).unwrap().depth, 3);
+        assert!(!queue.all_shallow);
+        assert!(!queue.can_pop_shallow());
+        assert_eq!(queue.pop().unwrap().depth, 0);
+        assert_eq!(queue.pop_next(true).unwrap().depth, 2);
+        assert!(queue.is_empty());
+
+        let mut tied = PassiveSet::new();
+        add(&mut tied, "c0", 1, 0.5);
+        add(&mut tied, "c1", 2, 0.5);
+        assert_eq!(tied.pop_next(true).unwrap().depth, 1);
+        add(&mut tied, "c2", 0, 1.0);
+        assert_eq!(tied.pop_next(true).unwrap().depth, 0);
+        assert!(tied.all_shallow);
+        add(&mut tied, "c3", 3, 2.0);
+        let contradiction = ProofStep::mock_from_clause(Clause::impossible());
+        let score = Score::new(&Fixed(0.0), &Features::new(&contradiction));
+        tied.push_with_score(contradiction, score);
+        assert!(tied.pop_next(true).unwrap().clause.is_impossible());
+        assert!(tied.all_shallow);
+        assert_eq!(tied.pop_next(true).unwrap().depth, 3);
+    }
 
     #[test]
     fn one_simplifier_can_remove_oppositely_oriented_occurrences() {
