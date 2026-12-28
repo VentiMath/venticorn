@@ -696,3 +696,61 @@ fn mapping_to_an_identity_keeps_source_and_target_classes_distinct() {
     "#,
     );
 }
+
+#[test]
+fn an_induction_capture_is_a_value_not_a_type_application() {
+    verify_succeeds(
+        r#"
+    inductive MyList[T] {
+        nil
+        cons(T, MyList[T])
+    }
+
+    define contains[T](list: MyList[T], item: T) -> Bool {
+        match list {
+            MyList.nil[T] { false }
+            MyList.cons(head, tail) { head = item or contains(tail, item) }
+        }
+    }
+
+    define dedup[T](list: MyList[T]) -> MyList[T] {
+        match list {
+            MyList.nil[T] { MyList.nil[T] }
+            MyList.cons(head, tail) {
+                if contains(tail, head) {
+                    dedup(tail)
+                } else {
+                    MyList.cons(head, dedup(tail))
+                }
+            }
+        }
+    }
+
+    theorem test[T](list: MyList[T], item: T) {
+        contains(dedup(list), item) = contains(list, item)
+    } by {
+        define p(l: MyList[T], x: T) -> Bool {
+            contains(dedup(l), x) = contains(l, x)
+        }
+
+        forall(head: T, tail: MyList[T]) {
+            if p(tail, item) {
+                if contains(tail, head) {
+                    contains(tail, item) implies contains(MyList.cons(head, tail), item)
+                    contains(MyList.cons(head, tail), item) = contains(tail, item)
+                } else {
+                    contains(MyList.cons(head, tail), item) implies contains(MyList.cons(head, dedup(tail)), item)
+                    contains(MyList.cons(head, tail), item) = contains(MyList.cons(head, dedup(tail)), item)
+                    p(MyList.cons(head, tail), item)
+                }
+                p(MyList.cons(head, tail), item)
+            }
+        }
+
+        MyList.induction(function(l: MyList[T]) {
+            p(l, item)
+        })
+    }
+    "#,
+    );
+}
