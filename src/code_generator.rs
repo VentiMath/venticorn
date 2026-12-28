@@ -79,13 +79,7 @@ impl<'a> ProofRenderer<'a> {
         Ok(true)
     }
 
-    pub(crate) fn append_step(
-        &mut self,
-        step: &crate::proof::GroundStep,
-        positive: bool,
-        lines: &mut Vec<String>,
-    ) -> Result<(), Error> {
-        self.witnesses(step, lines)?;
+    fn ground_value(&self, step: &crate::proof::GroundStep, positive: bool) -> AcornValue {
         let mut value = self.normalizer.denormalize(&step.clause);
         if step.clause.has_synthetic() {
             value = value.replace_constants(0, &|c, depth| {
@@ -95,11 +89,21 @@ impl<'a> ProofRenderer<'a> {
                 Some(lambda.clone().insert_stack(0, depth))
             });
         }
-        let signed = if positive {
+        if positive {
             value
         } else {
             value.pretty_negate()
-        };
+        }
+    }
+
+    pub(crate) fn append_step(
+        &mut self,
+        step: &crate::proof::GroundStep,
+        positive: bool,
+        lines: &mut Vec<String>,
+    ) -> Result<(), Error> {
+        self.witnesses(step, lines)?;
+        let signed = self.ground_value(step, positive);
         signed.try_for_each_conjunct(|term| {
             self.emitted
                 .append(lines, self.generator.render_value(&term)?);
