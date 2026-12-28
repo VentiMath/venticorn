@@ -407,6 +407,24 @@ impl ActiveSet {
                     // We've never seen this subterm before.
                     // We need to find all the possible rewrites for it.
                     let rewrites = self.rewrite_tree.get_rewrites(u_subterm, 0);
+                    #[cfg(any(test, feature = "validate"))]
+                    for rewrite in &rewrites {
+                        let rule = &self.get_step(rewrite.pattern_id).clause.literals[0];
+                        let (input, output) = if rewrite.forwards {
+                            (&rule.left, &rule.right)
+                        } else {
+                            (&rule.right, &rule.left)
+                        };
+                        let mut check = Unifier::new();
+                        assert!(
+                            check.unify(Scope::LEFT, input, Scope::RIGHT, u_subterm)
+                                && check.unify(Scope::LEFT, output, Scope::RIGHT, &rewrite.term),
+                            "rewrite {} cannot derive {} from {}",
+                            rewrite.pattern_id,
+                            rewrite.term,
+                            u_subterm
+                        );
+                    }
 
                     // Add these rewrites to the term graph
                     let id1 = self.graph.insert_term(&u_subterm);
