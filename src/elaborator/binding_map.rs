@@ -3139,6 +3139,13 @@ impl BindingMap {
         let AcornType::Function(function) = signature else {
             return false;
         };
+        // Flattening a function-valued result can expose more arguments than
+        // the unspecialized declaration accepts. Preserve that application boundary.
+        if let AcornType::Function(actual) = &constant.instance_type {
+            if actual.arg_types.len() != function.arg_types.len() {
+                return false;
+            }
+        }
         let Some(arguments) = function.arg_types.get(..supplied) else {
             return false;
         };
