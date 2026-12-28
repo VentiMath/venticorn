@@ -237,7 +237,7 @@ impl Environment {
             StatementInfo::Import(is) => self.add_import_statement(project, statement, is),
 
             StatementInfo::Attributes(attributes) => {
-                self.add_attributes_statement(project, statement, attributes)?;
+                self.add_attributes_statement(project, attributes)?;
                 self.add_other_lines(statement);
                 Ok(())
             }
@@ -1037,6 +1037,16 @@ impl Environment {
         let AcornType::Data(owner, _) = &struct_type else {
             return Err(ss.name_token.error("expected a structure type"));
         };
+        if formals.is_empty()
+            && (unbound_constraint.is_some()
+                || field_types
+                    .iter()
+                    .all(|ty| self.bindings.proof_scope().inhabited(ty)))
+        {
+            // A constrained structure has a preceding nonemptiness goal.
+            // Its own proof scope was captured before introducing this type.
+            self.bindings.record_constructible(owner);
+        }
         let mut member_fns = Vec::with_capacity(field_types.len());
         for ((field, _), field_type) in ss.fields.iter().zip(&field_types) {
             let member_fn_type =
@@ -1457,6 +1467,15 @@ impl Environment {
         let AcornType::Data(owner, _) = &inductive_type else {
             return Err(is.name_token.error("expected an inductive data type"));
         };
+        if formals.is_empty()
+            && constructors.iter().any(|(_, inputs)| {
+                inputs
+                    .iter()
+                    .all(|ty| self.bindings.proof_scope().inhabited(ty))
+            })
+        {
+            self.bindings.record_constructible(owner);
+        }
         let generic_type = inductive_type.genericize(&formals);
         let mut constructor_fns = Vec::with_capacity(constructors.len());
         let total = constructors.len();
@@ -1801,7 +1820,6 @@ impl Environment {
     fn add_attributes_statement(
         &mut self,
         project: &mut Project,
-        statement: &Statement,
         attributes: &AttributesStatement,
     ) -> elaboration::Result<()> {
         if let Some(class) = self

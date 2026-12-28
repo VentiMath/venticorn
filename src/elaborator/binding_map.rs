@@ -1060,6 +1060,12 @@ impl BindingMap {
         self.instance_scopes.values().any(|value| value == scope)
     }
 
+    /// A closed constructor with inhabited inputs gives a term for the
+    /// family. This evidence follows the declaration across module imports.
+    pub(crate) fn record_constructible(&mut self, owner: &Datatype) {
+        self.proof_scope.record_nullary(owner.clone());
+    }
+
     pub fn proof_scope(&self) -> &ProofScope {
         &self.proof_scope
     }

@@ -85,6 +85,28 @@ impl Proof<'_> {
         self.generic_clause(ConcreteStepId::Output(id))
     }
 
+    /// Only cite a universal that the checker indexes before the application.
+    /// A unary inference on a resolved or rewritten clause still depends on
+    /// that search-only deduction. Emit the checked ground step in that case.
+    fn indexed_universal(&self, step: &ProofStep) -> bool {
+        let mut step = step;
+        while step.simplification_rules.is_empty() {
+            match &step.rule {
+                Rule::Assumption(info) => return info.original.is_none(),
+                Rule::EqualityResolution(info)
+                | Rule::EqualityFactoring(info)
+                | Rule::BooleanReduction(info) => {
+                    let Some(parent) = self.proof_step(ProofStepId::Active(info.id)) else {
+                        return false;
+                    };
+                    step = parent;
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// Recover one ground substitution per use of an inference premise.
     /// Repeated uses of a universal premise are independently quantified.
     pub fn reconstruct_step(
@@ -818,14 +840,7 @@ impl Proof<'_> {
                 // Keep the application of a derived universal when its
                 // inference is also indexed independently by the checker.
                 // A resolution or rewrite alone does not grant that evidence.
-                let indexed = match &step.rule {
-                    Rule::Assumption(_) => original.is_none(),
-                    Rule::EqualityResolution(_)
-                    | Rule::EqualityFactoring(_)
-                    | Rule::BooleanReduction(_) => step.simplification_rules.is_empty(),
-                    _ => false,
-                };
-                if indexed && step.clause.has_any_variable() {
+                if step.clause.has_any_variable() && self.indexed_universal(step) {
                     record(ConcreteStepId::Output(id), &clause, &map);
                 }
                 needed.require_inputs(step, &inputs)?;
@@ -1507,6 +1522,14 @@ mod tests {
             .iter()
             .find(|s| matches!(s.rule, Rule::EqualityResolution(_)))
             .unwrap();
+        assert!(proof.indexed_universal(step));
+        // An identical clause obtained by resolution is not an input.
+        let derived = ProofStep::resolution(2, &original, 3, &original, original.clause.clone());
+        let mut other = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
+        other.add_step(ProofStepId::Active(2), &original);
+        other.add_step(ProofStepId::Active(3), &original);
+        other.add_step(ProofStepId::Active(id), &derived);
+        assert!(!other.indexed_universal(step));
         let mut map = VariableMap::new();
         map.set(0, crate::term::Term::parse("c3"));
         let mut generic = map.clone();

@@ -313,6 +313,14 @@ impl SearchState {
         (32_768..65_536).contains(&live) && (live / 2..=live + live / 2).contains(&deferred)
     }
 
+    fn small_backlog(live: usize, deferred: usize) -> bool {
+        (live / 2..live.saturating_mul(3) / 4).contains(&deferred)
+    }
+
+    fn balanced_backlog(live: usize, deferred: usize) -> bool {
+        deferred.abs_diff(live) <= live / 16
+    }
+
     // Activates the next clause from the queue, unless we're already done.
     // Returns whether the prover finished.
     fn activate_next(&mut self, threshold: i32) -> bool {
@@ -341,6 +349,11 @@ impl SearchState {
                 self.deep_interval = Self::deep_interval(facts, self.initial_queue, deferred);
                 let delay = Self::expansion_delay(facts, self.initial_queue, deferred);
                 if self.deep_interval == 8 {
+                    // When the deferred work is small compared with the
+                    // frontier, spend this short interval on the top scores.
+                    if Self::small_backlog(self.initial_queue, deferred) {
+                        self.deep_interval = 1;
+                    }
                     delay.min(750)
                 } else {
                     delay
@@ -356,14 +369,22 @@ impl SearchState {
                     self.expansion_threshold = Some(1000);
                 }
             }
-            if self.nonfactual_activations == 1500
-                && threshold > 1500
-                && self.expansion_threshold == Some(1500)
+            // A score-driven frontier can be worth preserving even when
+            // the original estimate called for an earlier expansion.
+            let n = self.nonfactual_activations;
+            if (n == 1500 || (n == 1000 && self.deep_interval == 1 && self.initial_queue < 16_000))
+                && threshold > n
+                && self.expansion_threshold == Some(n)
                 && Self::extend_specific_search(
                     self.passive_set.len(),
                     self.active_set.expansion_count(),
                 )
             {
+                let live = self.passive_set.len();
+                let deferred = self.active_set.expansion_count();
+                if Self::balanced_backlog(live, deferred) {
+                    self.deep_interval = 1;
+                }
                 self.expansion_threshold = Some(1750);
             }
             threshold.min(self.expansion_threshold.unwrap_or(release))
@@ -1919,4 +1940,17 @@ fn a_final_specific_slice_requires_a_balanced_live_frontier() {
     assert!(!SearchState::extend_specific_search(50_000, 90_000));
     assert!(!SearchState::extend_specific_search(50_000, 15_000));
     assert!(!SearchState::extend_specific_search(usize::MAX, usize::MAX));
+}
+
+#[cfg(test)]
+#[test]
+fn score_selection_respects_the_expansion_boundaries() {
+    assert!(!SearchState::small_backlog(16000, 7999));
+    assert!(SearchState::small_backlog(16000, 8000));
+    assert!(SearchState::small_backlog(16000, 11999));
+    assert!(!SearchState::small_backlog(16000, 12000));
+    assert!(SearchState::balanced_backlog(40000, 42500));
+    assert!(SearchState::balanced_backlog(40000, 37500));
+    assert!(!SearchState::balanced_backlog(40000, 37499));
+    assert!(!SearchState::balanced_backlog(40000, 42501));
 }
