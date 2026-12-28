@@ -154,7 +154,7 @@ define any(bs: List<Bool>) -> Bool {
 "#;
 
 #[test]
-fn test_env_match_on_implicit_parametrized_inductive() {
+fn test_env_match_on_implicit_parameterized_inductive() {
     let mut env = Environment::new_test();
     env.add(LIST);
     env.add(ANY);
@@ -166,7 +166,7 @@ fn test_env_match_on_implicit_parametrized_inductive() {
 }
 
 #[test]
-fn test_env_match_on_explicit_parametrized_inductive() {
+fn test_env_match_on_explicit_parameterized_inductive() {
     let mut env = Environment::new_test();
     env.add(LIST);
     let explicit = ANY
@@ -196,7 +196,7 @@ fn test_env_match_on_explicit_parametrized_inductive() {
 }
 
 #[test]
-fn test_proving_with_parametrized_inductive() {
+fn test_proving_with_parameterized_inductive() {
     use venticorn::prover::Outcome;
     for (claim, valid) in [
         ("exists(bs: List<Bool>) { any(bs) }", true),

@@ -359,7 +359,7 @@ impl Monomorphizer {
     }
 
     /// Try to monomorphize the given fact so that the given params match.
-    /// The instance params are the way this instance was parametrized in the fact.
+    /// The instance params are the way this instance was parameterized in the fact.
     /// The monomorph params are how we would like to parametrize this instance.
     /// It may or may not be possible to match them up.
     /// For example, this may be a fact about `foo<bool, T>`, and our goal
