@@ -1052,3 +1052,13 @@ fn generic_lambdas_use_only_the_supplied_type_arguments() {
     env.bad("let dup: Bool -> Bool = function[T, T](x: T) { x }[Bool, Bool]");
     env.bad("let escaped: T = axiom");
 }
+
+#[test]
+fn grouped_type_application_specializes_before_value_application() {
+    let mut env = Environment::new_test();
+    env.add("let id: Bool -> Bool = ((function[T](x: T) { x }))[Bool]");
+    env.expect_def("id", "function(x0: Bool) { x0 }");
+    env.add("let ok: Bool = (function[T](x: T) { x = x })[Bool](true)");
+    env.bad("let partial: Bool = (function[T](x: T) { x })(true)");
+    env.bad("let escaped: T = axiom");
+}
