@@ -652,8 +652,16 @@ fn parse_define_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Stat
 }
 
 /// Parses a type statement where the "type" keyword has already been found.
+fn check_declared_type_name(token: &Token) -> Result<()> {
+    if token.text().chars().count() == 1 {
+        return Err(token.error("single-character names are reserved for type variables"));
+    }
+    Ok(())
+}
+
 fn parse_type_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statement> {
     let name_token = tokens.expect_type_name()?;
+    check_declared_type_name(&name_token)?;
     tokens.expect_type(TokenType::Colon)?;
     tokens.skip_newlines();
     let (type_expr, _) = Expression::parse_type(tokens, Terminator::Is(TokenType::NewLine))?;
@@ -733,6 +741,7 @@ fn parse_if_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statemen
 /// Parses a structure statement where the "structure" keyword has already been found.
 fn parse_structure_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statement> {
     let name_token = tokens.expect_type_name()?;
+    check_declared_type_name(&name_token)?;
     let type_params = TypeParamExpr::parse_list(tokens)?;
     tokens.expect_type(TokenType::LeftBrace)?;
     let mut fields = Vec::new();
@@ -809,6 +818,7 @@ fn parse_structure_statement(keyword: Token, tokens: &mut TokenIter) -> Result<S
 /// Parses an inductive statement where the "inductive" keyword has already been found.
 fn parse_inductive_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statement> {
     let type_token = tokens.expect_type_name()?;
+    check_declared_type_name(&type_token)?;
     let type_params = TypeParamExpr::parse_list(tokens)?;
     tokens.expect_type(TokenType::LeftBrace)?;
     let mut constructors = vec![];
@@ -1007,6 +1017,7 @@ fn parse_match_statement(keyword: Token, tokens: &mut TokenIter) -> Result<State
 fn parse_typeclass_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statement> {
     let first = tokens.expect_type_name()?;
     if tokens.peek_type() == Some(TokenType::Extends) {
+        check_declared_type_name(&first)?;
         tokens.next();
         let mut extends = vec![];
         loop {
@@ -1035,6 +1046,7 @@ fn parse_typeclass_statement(keyword: Token, tokens: &mut TokenIter) -> Result<S
     let instance_name = Some(first);
     tokens.expect_type(TokenType::Colon)?;
     let typeclass_name = tokens.expect_type_name()?;
+    check_declared_type_name(&typeclass_name)?;
     let mut extends = vec![];
     if tokens.peek_type() == Some(TokenType::Extends) {
         tokens.next();

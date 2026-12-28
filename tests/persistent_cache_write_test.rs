@@ -244,7 +244,7 @@ fn selection_distinguishes_unproved_and_trivial_goals() {
 #[test]
 fn select_a_multi_step_certificate_with_local_parameters() {
     let library = Library::new();
-    library.write("main.ac", "type T: axiom\nlet f: T -> Bool = axiom\nlet g: T -> Bool = axiom\nlet h: T -> Bool = axiom\naxiom first(x: T) { f(x) implies g(x) }\naxiom second(x: T) { g(x) implies h(x) }\ntheorem chain(x: T) { f(x) implies h(x) }");
+    library.write("main.ac", "type Elem: axiom\nlet f: Elem -> Bool = axiom\nlet g: Elem -> Bool = axiom\nlet h: Elem -> Bool = axiom\naxiom first(x: Elem) { f(x) implies g(x) }\naxiom second(x: Elem) { g(x) implies h(x) }\ntheorem chain(x: Elem) { f(x) implies h(x) }");
     let mut project = library.project(CachePolicy::ReadWrite);
     project.use_certs = true;
     let report = project.sync_build_report();

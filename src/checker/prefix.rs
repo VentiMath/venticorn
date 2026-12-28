@@ -546,12 +546,12 @@ if not flag {
         let mut p = Project::new_mock();
         p.mock(
             "/mock/main.ac",
-            r#"type T: axiom
-let x: T = axiom
-let y: T = axiom
-let z: T = axiom
-let p: T -> Bool = axiom
-let q: T -> Bool = axiom
+            r#"type Elem: axiom
+let x: Elem = axiom
+let y: Elem = axiom
+let z: Elem = axiom
+let p: Elem -> Bool = axiom
+let q: Elem -> Bool = axiom
 if p(x) {
     if not p(y) {
         if x = y {

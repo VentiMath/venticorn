@@ -38,9 +38,9 @@ fn test_anonymous_function_as_argument() {
 fn a_lambda_argument_keeps_its_outer_parameter() {
     verify_succeeds(
         r#"
-        type T: axiom
-        define apply(f: T -> T, a: T) -> T { f(a) }
-        theorem goal(a: T, b: T) { apply(function(x: T) { a }, b) = a }
+        type Elem: axiom
+        define apply(f: Elem -> Elem, a: Elem) -> Elem { f(a) }
+        theorem goal(a: Elem, b: Elem) { apply(function(x: Elem) { a }, b) = a }
     "#,
     );
 }
@@ -63,11 +63,11 @@ fn test_anonymous_function_equality() {
 fn different_lambda_bodies_stay_distinct() {
     verify_fails(
         r#"
-        type T: axiom
-        let a: T = axiom
-        let b: T = axiom
-        let f: (T -> Bool) -> T = axiom
-        theorem goal { f(function(x: T) { x = a }) = f(function(x: T) { x = b }) }
+        type Elem: axiom
+        let a: Elem = axiom
+        let b: Elem = axiom
+        let f: (Elem -> Bool) -> Elem = axiom
+        theorem goal { f(function(x: Elem) { x = a }) = f(function(x: Elem) { x = b }) }
     "#,
     );
 }

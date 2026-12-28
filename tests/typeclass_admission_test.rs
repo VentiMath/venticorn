@@ -32,7 +32,10 @@ fn class_headers_validate_names_without_leaking_temporary_types() {
             "typeclass M: Reserved {\n value: M\n}",
             "typename Reserved is already in use",
         ),
-        ("typeclass M: M {\n value: M\n}", "names must be distinct"),
+        (
+            "typeclass Same: Same {\n value: Same\n}",
+            "names must be distinct",
+        ),
     ] {
         let mut env = Environment::new_test();
         env.add("type Existing: axiom");
@@ -163,7 +166,8 @@ fn admitted_members_keep_instance_parameters_and_scope_cleanup() {
             .get_type(),
         AcornType::new_functional(vec![instance.clone(), instance.clone()], instance)
     );
-    env.add("type M: axiom");
+    assert!(!env.bindings.name_in_use("M"));
+    env.bad("type M: axiom");
     env.add("typeclass N: Other {\n value: N\n}");
 }
 
@@ -372,4 +376,23 @@ fn an_occupied_typeclass_member_rejects_both_signatures_and_laws() {
         assert_eq!(env.bindings.get_constant_value_named(&key), Some(original));
         env.add("typeclass T: Marked {\n other: T\n}");
     }
+}
+
+#[test]
+fn short_names_are_reserved_for_type_variables() {
+    use venticorn::statement::Statement;
+    for source in [
+        "type T: axiom",
+        "structure T {\n x: Bool\n}",
+        "inductive T {\n unit\n}",
+        "typeclass A: T {\n x: A\n}",
+        "typeclass T extends Parent",
+    ] {
+        let err = Statement::parse_str(source).err().unwrap();
+        assert!(
+            err.message().contains("reserved for type variables"),
+            "{source}: {err}"
+        );
+    }
+    assert!(Statement::parse_str("structure Box[T] {\n x: T\n}").is_ok());
 }
