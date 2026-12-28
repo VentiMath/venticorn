@@ -873,3 +873,15 @@ fn specialize_the_hidden_type_between_two_boolean_endpoints() {
     "#,
     );
 }
+
+#[test]
+fn infer_a_generic_value_from_either_side_of_comparison() {
+    verify_succeeds(
+        r#"
+    let point[T]: T = axiom
+    theorem goal {
+        point = point[Bool] and not (point != point[Bool]) and point[Bool] = point
+    }
+    "#,
+    );
+}
