@@ -13,6 +13,7 @@ type Key = (Scope, u16, bool);
 pub struct TypeMatch<'k, 'a> {
     store: &'k TypeStore,
     bindings: HashMap<Key, Scoped<'a>>,
+    constraints: HashMap<Key, Option<super::type_store::TypeclassId>>,
 }
 fn variable((scope, v): Scoped<'_>) -> Option<Key> {
     Some((
@@ -26,6 +27,7 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
         Self {
             store,
             bindings: HashMap::new(),
+            constraints: HashMap::new(),
         }
     }
     fn root(&self, mut t: Scoped<'a>) -> Scoped<'a> {
@@ -58,11 +60,35 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
         self.store.check_type_expression(x.1)?;
         self.store.check_type_expression(y.1)?;
         let mut trial = self.clone();
-        if !trial.solve(x, y, false) {
+        if !trial.record_constraints(x) || !trial.record_constraints(y) || !trial.solve(x, y, false)
+        {
             return Ok(false);
         }
-        self.bindings = trial.bindings;
+        *self = trial;
         Ok(true)
+    }
+    // Successive calls can expose the same input slot in different
+    // expressions. Do not let dereferencing its old binding erase a bound.
+    fn record_constraints(&mut self, (scope, t): Scoped<'a>) -> bool {
+        use super::expression::Component;
+        for c in t.components() {
+            let Component::Atom(a) = *c else {
+                continue;
+            };
+            let (i, bound) = match a {
+                TypeAtom::Constrained(i, class) => (i, Some(class)),
+                TypeAtom::Variable(i) => (i, None),
+                _ => continue,
+            };
+            if self
+                .constraints
+                .insert((scope, i, false), bound)
+                .is_some_and(|b| b != bound)
+            {
+                return false;
+            }
+        }
+        true
     }
     /// Only variables of the pattern can be assigned in a directional match.
     pub(crate) fn specializes(&mut self, pattern: TypeView<'a>, target: TypeView<'a>) -> bool {
@@ -309,4 +335,22 @@ fn a_variable_cannot_turn_a_value_argument_into_a_type_binder() {
         m.unify((Scope::LEFT, x.view()), (Scope::RIGHT, b.view())),
         Ok(true)
     );
+}
+
+#[test]
+fn a_second_equation_cannot_change_a_bound_after_a_slot_is_assigned() {
+    use super::type_expression::TypeExpression as T;
+    let mut k = TypeStore::new();
+    let c = k.add_typeclass(&crate::acorn_type::Typeclass {
+        module_id: crate::module::ModuleId(4),
+        name: "Ring".into(),
+    });
+    let x = T::variable(0);
+    let b = T::boolean();
+    let r = T::atom(TypeAtom::Constrained(0, c));
+    let mut m = TypeMatch::new(&k);
+    let pair = |t| (Scope::LEFT, t);
+    assert_eq!(m.unify(pair(x.view()), (Scope::RIGHT, b.view())), Ok(true));
+    assert_eq!(m.unify(pair(r.view()), (Scope::RIGHT, b.view())), Ok(false));
+    assert_eq!(m.unify(pair(x.view()), (Scope::RIGHT, b.view())), Ok(true));
 }
