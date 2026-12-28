@@ -1,0 +1,171 @@
+//! Discriminate open signatures by structure, then check every candidate
+//! against the complete signature in its original kernel.
+use super::{
+    type_expression::{TypeAtom, TypeExpression, TypeView},
+    type_match::TypeMatch,
+    type_store::TypeStore,
+    unifier::Scope,
+};
+use fxhash::FxHashMap;
+
+#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+enum Edge {
+    Apply,
+    Pi,
+    Fixed(TypeAtom),
+    Slot,
+}
+fn edge(t: TypeView<'_>) -> Edge {
+    match t.atom() {
+        Some(a) if a.parameter().is_some() => Edge::Slot,
+        Some(a) => Edge::Fixed(a),
+        None if t.split_pi().is_some() => Edge::Pi,
+        None => Edge::Apply,
+    }
+}
+#[derive(Default)]
+struct Node {
+    next: FxHashMap<Edge, usize>,
+    values: Vec<usize>,
+}
+
+/// Patterns own their expressions. A lookup borrows the query only for
+/// the duration of the match, without allocating new kernel IDs.
+pub struct SignatureIndex<'k, T> {
+    store: &'k TypeStore,
+    nodes: Vec<Node>,
+    entries: Vec<(TypeExpression, T)>,
+}
+impl<'k, T> SignatureIndex<'k, T> {
+    pub fn new(store: &'k TypeStore) -> Self {
+        Self {
+            store,
+            nodes: vec![Node::default()],
+            entries: vec![],
+        }
+    }
+    pub fn insert(&mut self, ty: TypeExpression, item: T) -> Result<(), &'static str> {
+        self.store.check_type_expression(ty.view())?;
+        let mut node = 0;
+        let mut pending = vec![ty.view()];
+        while let Some(t) = pending.pop() {
+            let key = edge(t);
+            node = match self.nodes[node].next.get(&key) {
+                Some(&child) => child,
+                None => {
+                    let child = self.nodes.len();
+                    self.nodes.push(Node::default());
+                    self.nodes[node].next.insert(key, child);
+                    child
+                }
+            };
+            if let Some((l, r)) = t.split_application().or_else(|| t.split_pi()) {
+                pending.extend([r, l]);
+            }
+        }
+        self.nodes[node].values.push(self.entries.len());
+        self.entries.push((ty, item));
+        Ok(())
+    }
+    fn candidates(&self, ty: TypeView<'_>) -> Vec<usize> {
+        // A wildcard consumes a complete subtree. Prefix offsets allow
+        // alternatives to share the same immutable query and continuation.
+        let mut input = Vec::with_capacity(ty.components().len());
+        let mut terms = vec![ty];
+        while let Some(t) = terms.pop() {
+            input.push((edge(t), t.components().len()));
+            if let Some((l, r)) = t.split_application().or_else(|| t.split_pi()) {
+                terms.extend([r, l]);
+            }
+        }
+        let mut pending = vec![(0usize, 0usize)];
+        let mut hits = vec![];
+        while let Some((id, pos)) = pending.pop() {
+            let node = &self.nodes[id];
+            let Some(&(key, width)) = input.get(pos) else {
+                hits.extend_from_slice(&node.values);
+                continue;
+            };
+            if let Some(&next) = node.next.get(&Edge::Slot) {
+                pending.push((next, pos + width));
+            }
+            if key != Edge::Slot {
+                if let Some(&next) = node.next.get(&key) {
+                    pending.push((next, pos + 1));
+                }
+            }
+        }
+        hits.sort_unstable();
+        hits
+    }
+    pub fn find_generalizations(&self, ty: TypeView<'_>) -> Result<Vec<&T>, &'static str> {
+        self.store.check_type_expression(ty)?;
+        Ok(self
+            .candidates(ty)
+            .into_iter()
+            .filter_map(|i| {
+                let (p, v) = &self.entries[i];
+                TypeMatch::new(self.store)
+                    .specializes(p.view(), ty)
+                    .then_some(v)
+            })
+            .collect())
+    }
+    pub fn find_unifying(&self, ty: TypeView<'_>) -> Result<Vec<&T>, &'static str> {
+        use super::expression::Component;
+        self.store.check_type_expression(ty)?;
+        // An open query can bind to a whole pattern subtree. Keep both
+        // directions complete even when that variable is deeply nested.
+        let open = ty
+            .components()
+            .iter()
+            .any(|c| matches!(c,Component::Atom(a) if a.parameter().is_some()));
+        let candidates = if open {
+            (0..self.entries.len()).collect()
+        } else {
+            self.candidates(ty)
+        };
+        let mut out = vec![];
+        for i in candidates {
+            let (p, v) = &self.entries[i];
+            if TypeMatch::new(self.store).unify((Scope::LEFT, p.view()), (Scope::RIGHT, ty))? {
+                out.push(v);
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+use super::type_expression::TypeExpression as T;
+#[test]
+fn structural_matches_recheck_repeated_slots_and_preserve_order() {
+    let k = TypeStore::new();
+    let mut index = SignatureIndex::new(&k);
+    let x = T::variable(0);
+    let b = T::boolean();
+    for (i, p) in [
+        x.clone(),
+        x.clone().pi(x.clone()).unwrap(),
+        b.clone().pi(b.clone()).unwrap(),
+        x,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        index.insert(p, i).unwrap();
+    }
+    assert_eq!(
+        index
+            .find_generalizations(b.clone().pi(b.clone()).unwrap().view())
+            .unwrap(),
+        [&0, &1, &2, &3]
+    );
+    assert_eq!(
+        index
+            .find_generalizations(b.pi(T::empty()).unwrap().view())
+            .unwrap(),
+        [&0, &3]
+    );
+    assert!(index.insert(T::bound(0), 4).is_err());
+}
