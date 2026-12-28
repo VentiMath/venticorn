@@ -844,3 +844,19 @@ fn occurrence_bounds_cannot_overwrite_the_declaring_class() {
         .open_type(&params, &AcornType::Variable(bounded(3)))
         .is_err());
 }
+
+#[test]
+fn specialization_replaces_bound_slots_but_leaves_free_slots_alone() {
+    let store = TypeStore::new();
+    let b = TypeExpression::boolean();
+    let slot = TypeExpression::variable(0);
+    let bound = TypeExpression::universe()
+        .pi(TypeExpression::bound(0))
+        .unwrap();
+    let free = TypeExpression::universe().pi(slot.clone()).unwrap();
+    assert_eq!(
+        store.specialize_signature(bound.view(), b.view()),
+        Ok(b.clone())
+    );
+    assert_eq!(store.specialize_signature(free.view(), b.view()), Ok(slot));
+}
