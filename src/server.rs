@@ -224,7 +224,7 @@ impl Workspace {
         }
         let (tx, mut rx) = mpsc::unbounded_channel();
         let producer_project = project.clone();
-        tokio::spawn(async move {
+        let producer = tokio::spawn(async move {
             tokio::task::block_in_place(move || {
                 let mut builder =
                     crate::builder::Builder::for_project(&producer_project, move |event| {
@@ -241,7 +241,12 @@ impl Workspace {
                     seconds,
                     builder.metrics.summary(builder.status)
                 ));
-            });
+                if producer_project.needs_selection_proofs() {
+                    builder.take_selection_proofs().map(Arc::new)
+                } else {
+                    None
+                }
+            })
         });
         let state = self.build.clone();
         let client = self.client.clone();
@@ -266,7 +271,12 @@ impl Workspace {
                 }
             }
             if let Some(build_id) = build_id {
-                state.write().await.finish(generation, build_id);
+                // Wait outside the lock. A newer edit may have invalidated this generation.
+                let proofs = producer.await.ok().flatten();
+                let mut build = state.write().await;
+                if build.finish(generation, build_id) {
+                    build.selection_proofs = proofs;
+                }
             } else {
                 state.write().await.finish_empty(generation);
             }

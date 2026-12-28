@@ -62,6 +62,7 @@ impl DocumentBuildInfo {
 #[derive(Default)]
 pub struct BuildInfo {
     generation: u64,
+    pub(crate) selection_proofs: Option<std::sync::Arc<crate::build_cache::CertificateCache>>,
     id: Option<u32>,
     done: i32,
     total: i32,
@@ -87,6 +88,7 @@ impl BuildInfo {
             .generation
             .checked_add(1)
             .expect("build generation exhausted");
+        self.selection_proofs = None;
         self.id = None;
         self.done = 0;
         self.total = 0;

@@ -28,6 +28,15 @@ impl Project {
 
     /// Visit all obligations attached to the selected declaration, never its body helpers.
     pub fn select_goals(&self, module: &ModuleRef, line: u32) -> Result<Vec<SelectedGoal>, String> {
+        self.select_with_candidates(module, line, None)
+    }
+
+    pub(crate) fn select_with_candidates(
+        &self,
+        module: &ModuleRef,
+        line: u32,
+        recent: Option<&crate::certificate::CertificateStore>,
+    ) -> Result<Vec<SelectedGoal>, String> {
         let env = self
             .get_env_by_ref(module)
             .ok_or_else(|| "could not load the selected module".to_owned())?;
@@ -35,20 +44,23 @@ impl Project {
             return Ok(Vec::new());
         };
         let cursor = NodeCursor::from_path(env, &path);
-        let candidates = self.selection_candidates(module);
+        let saved = self.selection_candidates(module);
+        let candidates = recent
+            .into_iter()
+            .chain(saved.as_ref())
+            .flat_map(|store| store.certs.iter());
         let selected = cursor
             .terminal_goals()
             .map(|node| {
                 let goal = node.goal()?;
-                let steps = candidates.as_ref().and_then(|store| {
+                let steps = {
                     let replay = CertificateReplay::new(self, &node);
-                    store
-                        .certs
-                        .iter()
+                    candidates
+                        .clone()
                         .filter(|cert| cert.goal == goal.name && cert.has_proof())
                         .find_map(|cert| replay.explain(cert).ok())
                         .map(|steps| steps.into_iter().map(|s| Step::checked(s, self)).collect())
-                });
+                };
                 Ok(SelectedGoal {
                     range: goal.range(),
                     name: goal.name,
