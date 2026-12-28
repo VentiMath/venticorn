@@ -901,3 +901,20 @@ fn replay_a_witness_under_the_original_class_bound() {
     "#,
     );
 }
+
+#[test]
+fn keep_distinct_parameters_in_explicit_predicate_calls() {
+    verify_succeeds(
+        r#"
+    typeclass T: Grp {
+        1: T
+    }
+    define has_finite_order[T: Grp](x: T) -> Bool { axiom }
+    let is_torsion_free[T: Grp] = forall(x: T) { not has_finite_order(x) or x = T.1 }
+    theorem goal[G: Grp, H: Grp](x: G, y: H) {
+        is_torsion_free[G] and is_torsion_free[H] and has_finite_order[G](x) and has_finite_order[H](y)
+        implies x = G.1 and y = H.1
+    }
+    "#,
+    );
+}
