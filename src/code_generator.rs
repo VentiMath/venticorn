@@ -303,7 +303,7 @@ impl<'a> CodeGenerator<'a> {
         loop {
             let name = format!("{prefix}{index}");
             *index += 1;
-            if !self.bindings.name_in_use(&name) {
+            if !self.bindings.name_in_use(&name) && !self.bindings.hidden_at_goal(&name) {
                 return name;
             }
         }
@@ -1114,4 +1114,18 @@ fn a_type_occurring_only_in_the_witness_condition_is_rendered() {
     env.bindings.add_arbitrary_type("Hidden");
     let (code, _) = rendered_choice(&env, "exists(x: Bool) { x = flag[Hidden] }");
     assert!(code.contains("flag[Hidden]"), "{code}");
+}
+
+#[test]
+fn application_binders_do_not_shadow_numbered_source_names() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("let x0: Bool = axiom\nlet x1: Bool = axiom");
+    let mut generator = CodeGenerator::new(&env.bindings);
+    let lambda = AcornValue::lambda(
+        vec![AcornType::Bool],
+        AcornValue::Variable(0, AcornType::Bool),
+    );
+    let value = AcornValue::apply(lambda, vec![AcornValue::Bool(true)]);
+    let line = generator.render_value(&value).unwrap();
+    assert_eq!(line, "function(x2: Bool) { x2 }(true)");
 }
