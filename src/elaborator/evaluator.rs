@@ -925,7 +925,7 @@ impl<'ctx> Evaluator<'ctx> {
                     return Err(expression
                         .error(&format!("expected a binary function for '{}' method", name)));
                 }
-                return TypeUnifier::new(self.bindings.proof_scope()).resolve_with_inference(
+                return self.resolve_call(
                     method,
                     vec![right_value],
                     &[right],
@@ -964,7 +964,9 @@ impl<'ctx> Evaluator<'ctx> {
         Ok(value)
     }
 
-    fn infer_and_apply(
+    /// Evaluate syntax exactly once. The shared call path handles both
+    /// already evaluated infix operands and ordinary argument expressions.
+    fn infer_and_apply_unresolved(
         &self,
         stack: &mut Stack,
         unresolved: UnresolvedConstant,
@@ -986,13 +988,18 @@ impl<'ctx> Evaluator<'ctx> {
             .iter()
             .map(|expr| self.evaluate_value_with_stack(stack, expr, None))
             .collect::<elaboration::Result<Vec<_>>>()?;
-        TypeUnifier::new(self.bindings.proof_scope()).resolve_with_inference(
-            unresolved,
-            args,
-            &arg_exprs,
-            expected_type,
-            source,
-        )
+        self.resolve_call(unresolved, args, &arg_exprs, expected_type, source)
+    }
+    fn resolve_call(
+        &self,
+        head: UnresolvedConstant,
+        args: Vec<AcornValue>,
+        sites: &[&Expression],
+        expected: Option<&AcornType>,
+        source: &dyn ErrorSource,
+    ) -> elaboration::Result<AcornValue> {
+        TypeUnifier::new(self.bindings.proof_scope())
+            .resolve_with_inference(head, args, sites, expected, source)
     }
 
     /// Evaluate a completed value; unresolved declarations cannot enter nested proof expressions.
@@ -1307,7 +1314,7 @@ impl<'ctx> Evaluator<'ctx> {
                 let function = match function {
                     PotentialValue::Unresolved(unresolved) => {
                         return self
-                            .infer_and_apply(
+                            .infer_and_apply_unresolved(
                                 stack,
                                 unresolved,
                                 arg_exprs,
