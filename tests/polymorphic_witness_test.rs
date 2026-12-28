@@ -52,3 +52,29 @@ fn a_witness_cannot_prove_its_own_existence() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn cannot_choose_an_element_of_an_arbitrary_type() {
+    assert_eq!(
+        check(
+            r#"
+        let inhabitant[T]: T satisfy {
+            true
+        }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn a_bound_argument_can_supply_an_element() {
+    assert_eq!(
+        check(
+            r#"
+        let choose[T](x: T) -> r: T satisfy { true }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}

@@ -662,6 +662,31 @@ impl<'a> Conversion<'a> {
         negate: bool,
     ) -> Result<Cnf, String> {
         let start = self.stack.len();
+        let first = self.external_width + self.declared.len();
+        // A universal is still useful as a pattern for a concrete term.
+        // Discard only rows that would assume an unsupported domain has a
+        // value. Never weaken a user-supplied proof claim.
+        let mut guards = Vec::new();
+        if universal && matches!(self.symbols, Symbols::Facts(_)) {
+            for (index, ty) in types.iter().enumerate() {
+                if self.symbols.get().proof_scope().inhabited(ty) {
+                    continue;
+                }
+                let mut supplied = false;
+                body.for_each_constant(&mut |c| supplied |= &c.instance_type == ty);
+                if supplied {
+                    continue;
+                }
+                if negate {
+                    // A refutation cannot instantiate a negated existential
+                    // with an arbitrary element of a possibly empty type.
+                    return Ok(Cnf::true_value());
+                }
+                guards.push(
+                    AtomId::try_from(first + index).map_err(|_| "too many quantified variables")?,
+                );
+            }
+        }
         let pushed = if universal {
             self.push_universals(types)
         } else {
@@ -669,7 +694,11 @@ impl<'a> Conversion<'a> {
         };
         let result = pushed.and_then(|()| self.signed_cnf(body, negate));
         self.restore_scope(start);
-        result
+        let mut clauses = result?;
+        for id in guards {
+            clauses.retain_binder(id);
+        }
+        Ok(clauses)
     }
 
     fn comparison_operand(&mut self, value: &AcornValue) -> Result<ExtendedTerm, String> {
