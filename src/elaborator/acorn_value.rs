@@ -203,8 +203,10 @@ impl ConstantInstance {
 /// Comparison doesn't do any evaluations.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum AcornValue {
-    /// A variable that is bound to a value on the stack.
-    /// Represented by (stack index, type).
+    /// A bound value and its type. The index is a level counted from the
+    /// bottom of the stack. Appending an inner binder leaves earlier levels
+    /// alone. Inserting an outer binder shifts levels at and above the
+    /// insertion point (see `insert_stack`).
     Variable(AtomId, AcornType),
 
     Application(FunctionApplication),
