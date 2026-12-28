@@ -858,11 +858,7 @@ impl BindingMap {
     ) -> Option<&'a str> {
         let (module, owner, member) = name.attribute_parts()?;
         let matches = |class: &Typeclass| {
-            class.name == owner
-                && self
-                    .typeclass_extension_owner(class, member)
-                    .unwrap_or(class.module_id)
-                    == module
+            class.name == owner && self.class_member_module(class, member) == module
         };
         if matches(bound) {
             return Some(member);
@@ -2358,10 +2354,17 @@ impl BindingMap {
     /// Preserve both the defining class and the module that supplied the method.
     /// A caller walking inherited members passes the original class here.
     pub(crate) fn class_member_name(&self, origin: &Typeclass, member: &str) -> GlobalName {
-        let module = self
-            .typeclass_extension_owner(origin, member)
-            .unwrap_or(origin.module_id);
-        GlobalName::new(module, LocalName::attribute(&origin.name, member))
+        GlobalName::new(
+            self.class_member_module(origin, member),
+            LocalName::attribute(&origin.name, member),
+        )
+    }
+
+    /// Always start at the original interface, including inherited members.
+    /// Its extension can come from a module different from either class.
+    fn class_member_module(&self, origin: &Typeclass, member: &str) -> ModuleId {
+        self.typeclass_extension_owner(origin, member)
+            .unwrap_or(origin.module_id)
     }
 
     pub(crate) fn datatype_member_name(&self, data: &Datatype, member: &str) -> GlobalName {
