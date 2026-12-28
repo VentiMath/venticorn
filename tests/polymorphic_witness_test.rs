@@ -612,3 +612,53 @@ fn a_function_result_supplies_a_witness_given_its_input() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn a_resolution_can_eliminate_a_supplied_domain() {
+    assert_eq!(
+        check(
+            r#"
+    let foo[T]: Bool = axiom
+    let bar[T]: T -> Bool = axiom
+
+    axiom ax1[T](x: T) {
+        bar(x) implies foo[T]
+    }
+
+    axiom ax2[T](x: T) {
+        not bar(x) implies foo[T]
+    }
+
+    theorem goal[T](a: T) {
+        foo[T]
+    }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn an_unrelated_witness_cannot_discharge_resolution() {
+    assert_eq!(
+        check(
+            r#"
+    let foo[T]: Bool = axiom
+    let bar[T]: T -> Bool = axiom
+
+    axiom ax1[T](x: T) {
+        bar(x) implies foo[T]
+    }
+
+    axiom ax2[T](x: T) {
+        not bar(x) implies foo[T]
+    }
+
+    theorem goal[T, U](u: U) {
+        foo[T]
+    }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
