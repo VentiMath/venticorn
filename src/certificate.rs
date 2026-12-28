@@ -31,6 +31,18 @@ impl Certificate {
         Self::new(goal, None)
     }
 
+    /// A certificate can only be replayed against the selected goal. An
+    /// empty proof is still a request for the checker to establish closure.
+    pub(crate) fn lines_for(&self, goal: &str) -> Result<&[String], crate::checker::CheckError> {
+        use crate::checker::CheckError;
+        if self.goal != goal {
+            return Err(CheckError::Unsupported("certificate goal mismatch".into()));
+        }
+        self.proof
+            .as_deref()
+            .ok_or_else(|| CheckError::Unproved("certificate has no proof".into()))
+    }
+
     /// Extract lines without treating an absent proof as an empty proof.
     pub(crate) fn into_proof(self) -> Result<Vec<String>, crate::checker::CheckError> {
         self.proof
@@ -417,4 +429,13 @@ fn failed_output_preserves_the_previous_file_and_cleans_up() {
     assert_eq!(fs::read(&path).unwrap(), b"previous");
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn submitted_lines_require_the_selected_goal_and_an_explicit_proof() {
+    let missing = Certificate::placeholder("a".into());
+    let empty = Certificate::new("a".into(), Some(vec![]));
+    assert!(missing.lines_for("a").is_err());
+    assert!(empty.lines_for("b").is_err());
+    assert!(empty.lines_for("a").unwrap().is_empty());
 }

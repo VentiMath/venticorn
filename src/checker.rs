@@ -49,6 +49,16 @@ struct Replay<'a> {
     generated: bool,
 }
 
+impl<'a> Replay<'a> {
+    fn submitted(lines: &'a [String]) -> Self {
+        Self {
+            direct: None,
+            indirect: lines,
+            generated: false,
+        }
+    }
+}
+
 impl<'a> From<&'a crate::proof::ConcreteProof> for Replay<'a> {
     fn from(proof: &'a crate::proof::ConcreteProof) -> Self {
         Self {
@@ -102,23 +112,9 @@ impl<'a, 'env> CertificateReplay<'a, 'env> {
         cache: Option<&mut ReplayCache<'_>>,
     ) -> Result<(), CheckError> {
         let goal = self.node.goal().map_err(CheckError::Unsupported)?;
-        if goal.name != certificate.goal {
-            return Err(CheckError::Unsupported("certificate goal mismatch".into()));
-        }
-        let lines = certificate
-            .proof
-            .as_deref()
-            .ok_or_else(|| CheckError::Unproved("certificate has no proof".into()))?;
+        let lines = certificate.lines_for(&goal.name)?;
         Checker::prepare_replay(self.project, self.node, goal, trace.is_some(), cache)?
-            .check(
-                self.project,
-                Replay {
-                    direct: None,
-                    indirect: lines,
-                    generated: false,
-                },
-                trace,
-            )
+            .check(self.project, Replay::submitted(lines), trace)
             .map(|_| ())
     }
 }
@@ -458,16 +454,7 @@ impl Checker {
         node: &crate::block::NodeCursor<'_>,
         lines: &[String],
     ) -> Result<(), CheckError> {
-        Self::check_at_goal(
-            project,
-            node,
-            Replay {
-                direct: None,
-                indirect: lines,
-                generated: false,
-            },
-        )
-        .map(|_| ())
+        Self::check_at_goal(project, node, Replay::submitted(lines)).map(|_| ())
     }
 
     /// Construct a complete refutation from a generated sequence of candidates.
