@@ -23,11 +23,22 @@ impl ProofChoices<'_> {
             return Ok(());
         }
         let mut choices = std::collections::BTreeMap::new();
+        // These are unconstrained output variables of one inference.
+        // Any checked inhabitant of the required type suffices for all
+        // such slots. Existential witnesses never enter this table.
+        let mut by_type = std::collections::BTreeMap::<_, crate::term::Term>::new();
         for (&id, &ty) in &slots {
-            let term = normalizer
-                .to_mut()
-                .arbitrary_for_proof(ty)
-                .map_err(CodeGenError::UnhandledValue)?;
+            let term = match by_type.entry(ty) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.get().clone(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let term = normalizer
+                        .to_mut()
+                        .arbitrary_for_proof(ty)
+                        .map_err(CodeGenError::UnhandledValue)?;
+                    entry.insert(term.clone());
+                    term
+                }
+            };
             if term.has_any_variable() || term.get_term_type() != ty {
                 return Err(CodeGenError::internal("invalid choice for proof variable"));
             }
@@ -1342,6 +1353,22 @@ mod tests {
         assert!(choices.ground(&mut maps).is_err());
         assert_eq!(maps, before);
         assert!(matches!(choices.0, Some(std::borrow::Cow::Borrowed(_))));
+    }
+    #[test]
+    fn unconstrained_slots_share_one_checked_inhabitant_per_type() {
+        use crate::{
+            atom::Atom,
+            term::{Term, BOOL},
+        };
+        let n = Normalizer::new();
+        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
+        let mut maps = [VariableMap::new()];
+        maps[0].set(0, Term::atom(BOOL, Atom::Variable(3)));
+        maps[0].set(1, Term::atom(BOOL, Atom::Variable(4)));
+        choices.ground(&mut maps).unwrap();
+        assert_eq!(maps[0].get_mapping(0), maps[0].get_mapping(1));
+        assert!(choices.0.as_ref().unwrap().get_synthetic_type(1).is_none());
+        assert!(n.get_synthetic_type(0).is_none());
     }
     #[test]
     fn inference_choices_share_an_output_slot_across_premises() {
