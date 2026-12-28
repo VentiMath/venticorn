@@ -59,7 +59,9 @@ impl ProofScope {
                         || self.has_input(ty)
                         || args.iter().all(|arg| self.inhabited(arg)))
             }
-            _ => !ty.has_generic() && (!ty.has_arbitrary() || self.has_input(ty)),
+            AcornType::Function(f) => {
+                !ty.has_generic() && (self.has_input(ty) || self.inhabited(&f.return_type))
+            }
         }
     }
 
