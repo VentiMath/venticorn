@@ -774,6 +774,19 @@ impl Checker {
             self.check_application(premise, instance)?;
             return Ok(());
         }
+        // Standalone terms use structural parsing. The ordinary lambda
+        // lifter still handles closures nested in ground arguments, and a
+        // literal true is a no-op rather than a new piece of evidence.
+        #[cfg(feature = "bigcert")]
+        let clauses = if value.contains_lambda() || matches!(value, AcornValue::Bool(_)) {
+            symbols.proof_clauses(&value)
+        } else {
+            symbols
+                .value_to_exact_clauses(&value)
+                .map_err(|why| format!("invalid explicit claim {code:?}: {why}"))
+        }
+        .map_err(CheckError::Normalization)?;
+        #[cfg(not(feature = "bigcert"))]
         let clauses = symbols
             .proof_clauses(&value)
             .map_err(CheckError::Normalization)?;
@@ -2684,4 +2697,27 @@ fn refutation_can_eliminate_a_pair_when_the_domain_has_a_point() {
     let id = project.expect_ok("main");
     let node = project.get_env_by_id(id).unwrap().get_node_by_name("goal");
     Checker::check_refutation(&project, &node, &[]).unwrap();
+}
+
+#[cfg(all(test, feature = "bigcert"))]
+#[test]
+fn explicit_replay_does_not_distribute_an_implication() {
+    let project = Project::new_mock();
+    let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let mut scope = Cow::Borrowed(&bindings);
+    let n = crate::normalizer::Normalizer::new();
+    let mut checker = Checker::new();
+    let error = checker
+        .check_code(
+            "true implies true",
+            &project,
+            &mut scope,
+            &n,
+            &mut n.clone(),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(error,CheckError::Normalization(ref why) if why.contains("invalid explicit claim")),
+        "{error:?}"
+    );
 }
