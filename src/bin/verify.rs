@@ -16,6 +16,7 @@ struct Args {
 }
 
 fn main() -> std::process::ExitCode {
+    venticorn::verifier::init_tracing();
     let args = Args::parse();
     args.verification
         .verifier_for_run(args.dataset)

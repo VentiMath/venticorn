@@ -475,6 +475,7 @@ impl ProjectBuild<'_, '_, '_> {
         if self.builder.stop_if_requested(&project.build_stopped) {
             return Ok(false);
         }
+        tracing::debug!(goal=%goal_context.name, line=goal_context.first_line+1, "processing goal");
         let target = context.target;
         if let Some(proofs) = context.certificates.as_deref_mut() {
             if self.replay_certificate(node, &goal_context, proofs)? {

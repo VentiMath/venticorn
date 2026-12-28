@@ -89,6 +89,7 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    venticorn::verifier::init_tracing();
     let mut command = Args::command();
     let matches = command.get_matches_mut();
     if matches.subcommand().is_some()

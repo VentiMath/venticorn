@@ -512,3 +512,14 @@ impl VerificationArgs {
         verifier
     }
 }
+
+/// Install optional diagnostics on stderr, keeping stdout available for the protocol.
+pub fn init_tracing() {
+    if let Ok(filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(std::io::stderr)
+            .with_ansi(false)
+            .try_init();
+    }
+}
