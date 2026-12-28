@@ -125,3 +125,39 @@ fn opposing_universals_do_not_imply_existence() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn a_class_constant_supplies_a_value() {
+    assert_eq!(
+        check(
+            r#"
+        typeclass P: Pointed {
+            point: P
+        }
+
+        let inhabitant[P: Pointed]: P satisfy {
+            true
+        }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn a_method_requiring_an_input_does_not_supply_a_value() {
+    assert_eq!(
+        check(
+            r#"
+        typeclass P: Pointed {
+            point: P -> P
+        }
+
+        let inhabitant[P: Pointed]: P satisfy {
+            true
+        }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
