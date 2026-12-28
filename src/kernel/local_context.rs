@@ -235,7 +235,10 @@ impl SignatureContext {
     pub fn push(&mut self, ty: TypeExpression) -> Result<u16, &'static str> {
         let next = u16::try_from(self.0.len()).map_err(|_| "too many declarations")?;
         for c in ty.view().components() {
-            if let Component::Atom(TypeAtom::Variable(i) | TypeAtom::Constrained(i, _)) = c {
+            if let Component::Atom(
+                TypeAtom::Variable(i) | TypeAtom::Constrained(i, _) | TypeAtom::IndexVariable(i, _),
+            ) = c
+            {
                 if *i >= next {
                     return Err("unbound or forward variable in declaration");
                 }

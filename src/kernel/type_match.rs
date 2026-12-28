@@ -7,7 +7,7 @@ use super::{
 };
 use std::collections::{HashMap, HashSet};
 type Scoped<'a> = (Scope, TypeView<'a>);
-type Key = (Scope, u16);
+type Key = (Scope, u16, bool);
 
 #[derive(Clone)]
 pub struct TypeMatch<'k, 'a> {
@@ -15,7 +15,11 @@ pub struct TypeMatch<'k, 'a> {
     bindings: HashMap<Key, Scoped<'a>>,
 }
 fn variable((scope, v): Scoped<'_>) -> Option<Key> {
-    Some((scope, v.atom()?.parameter()?))
+    Some((
+        scope,
+        v.atom()?.parameter()?,
+        matches!(v.atom(), Some(TypeAtom::IndexVariable(..))),
+    ))
 }
 impl<'k, 'a> TypeMatch<'k, 'a> {
     pub fn new(store: &'k TypeStore) -> Self {
@@ -65,6 +69,15 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
         self.solve((Scope::LEFT, pattern), (Scope::RIGHT, target), true)
     }
     fn permits(&self, src: TypeView<'_>, dst: TypeView<'_>) -> bool {
+        if let Some(TypeAtom::IndexVariable(_, ty)) = src.atom() {
+            return matches!(dst.atom(),Some(TypeAtom::Index(_,t)|TypeAtom::IndexVariable(_,t)) if t==ty);
+        }
+        if matches!(
+            dst.atom(),
+            Some(TypeAtom::Index(..) | TypeAtom::IndexVariable(..))
+        ) {
+            return false;
+        }
         let Some(bound) = src.constraint() else {
             return true;
         };
@@ -86,7 +99,7 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
                 continue;
             }
             let flexible =
-                |t| variable(t).filter(|(scope, _)| !directional || *scope == Scope::LEFT);
+                |t| variable(t).filter(|(scope, ..)| !directional || *scope == Scope::LEFT);
             if let Some((k, t)) = flexible(x)
                 .filter(|_| self.permits(x.1, y.1))
                 .map(|k| (k, y))

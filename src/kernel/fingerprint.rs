@@ -445,7 +445,9 @@ impl TypeCategory {
             Some(TypeAtom::Variable(_) | TypeAtom::Constrained(..)) => Self::Variable,
             Some(TypeAtom::Ground(id)) => Self::Constructor(id),
             None => Self::Function,
-            Some(TypeAtom::Universe) => unreachable!("kind checked before indexing"),
+            Some(TypeAtom::Index(..) | TypeAtom::IndexVariable(..) | TypeAtom::Universe) => {
+                unreachable!("kind checked before indexing")
+            }
         }
     }
 }
@@ -593,4 +595,39 @@ fn class_parameters_match_only_authorized_instances() {
     assert!(index
         .insert(param.pi(TypeExpression::variable(0)).unwrap(), 3)
         .is_err());
+}
+
+#[test]
+fn dependent_keys_retain_value_identity_and_domain() {
+    use crate::{
+        acorn_type::Datatype,
+        atom::Symbol,
+        module::ModuleId,
+        term::{BOOL, EMPTY},
+    };
+    let mut k = TypeStore::new();
+    let g = k
+        .declare_indexed_family(Datatype::new(ModuleId(5), "At".into()), BOOL)
+        .unwrap();
+    let at = |a| {
+        TypeExpression::atom(TypeAtom::Ground(g))
+            .apply(TypeExpression::atom(a))
+            .unwrap()
+    };
+    let x = at(TypeAtom::IndexVariable(0, BOOL));
+    let yes = at(TypeAtom::Index(Symbol::True, BOOL));
+    let no = at(TypeAtom::Index(Symbol::False, BOOL));
+    let mut index = TypeFingerprintIndex::new(&k);
+    index.insert(x, 0).unwrap();
+    index.insert(yes, 1).unwrap();
+    assert!(index
+        .insert(at(TypeAtom::IndexVariable(1, EMPTY)), 2)
+        .is_err());
+    assert_eq!(index.find_generalizations(no.view()).unwrap(), [&0]);
+    assert_eq!(
+        index
+            .find_unifying(at(TypeAtom::IndexVariable(2, BOOL)).view())
+            .unwrap(),
+        [&0, &1]
+    );
 }
