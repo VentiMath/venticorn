@@ -809,6 +809,12 @@ impl Checker {
         {
             return Err(CheckError::Unproved("unknown universal premise".into()));
         }
+        // Explanations already retain every input and reason in matching
+        // order. Only trace requests pay for recovering the source location.
+        self.last_reason = self.clauses.as_ref().and_then(|clauses| {
+            let index = clauses.iter().position(|input| input == &premise)?;
+            self.reasons.as_ref()?.get(index).cloned()
+        });
         instance.normalize();
         self.insert_with_reason(&instance, Some(StepReason::PreviousClaim));
         Ok(())
