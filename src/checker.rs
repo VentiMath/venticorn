@@ -2684,6 +2684,17 @@ fn reused_certificate_type_names_cannot_escape_the_line() {
             &mut symbols
         )
         .is_err());
+    // An explicit type on an earlier line must not be able to fill
+    // a missing formal in a later, partly concrete application.
+    assert!(checker
+        .check_code(
+            "function[T, U](a: T, b: U) { true }[Bool, T](true, false)",
+            &project,
+            &mut scope,
+            &premises,
+            &mut symbols
+        )
+        .is_err());
     assert!(matches!(scope, Cow::Borrowed(_)));
 }
 
