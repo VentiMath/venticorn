@@ -1169,8 +1169,48 @@ impl Environment {
             None,
         )?;
 
+        let constraint_call = if let Some(condition) = &unbound_constraint {
+            let ty = AcornType::functional(field_types.clone(), AcornType::Bool);
+            let predicate = self
+                .bindings
+                .add_datatype_attribute(
+                    owner,
+                    "constraint",
+                    formals.clone(),
+                    ty.genericize(&formals),
+                    None,
+                    None,
+                )
+                .clone()
+                .resolve_constant(
+                    &ss.name_token,
+                    arbitrary_params.clone(),
+                    self.bindings.proof_scope(),
+                )?;
+            let call = AcornValue::apply(predicate, var_args.clone());
+            let equation = AcornValue::forall(
+                field_types.clone(),
+                AcornValue::equals(call.clone(), condition.clone()),
+            );
+            let source = Source::type_definition(
+                self.module_id,
+                range,
+                self.depth,
+                ss.name_token.text().to_owned(),
+                "constraint.definition".into(),
+            );
+            self.push_node(Node::structural(
+                project,
+                self,
+                Proposition::generic(equation.genericize(&formals), formals.clone(), source),
+            ));
+            Some(call)
+        } else {
+            None
+        };
+
         if let (Some(condition), Some(family)) = (
-            &unbound_constraint,
+            &constraint_call,
             self.bindings.get_type_for_typename("Option").cloned(),
         ) {
             let site = &ss.name_token;
@@ -1216,14 +1256,57 @@ impl Environment {
                 .clone()
                 .resolve_constant(site, arbitrary_params, self.bindings.proof_scope())?;
             let result = AcornValue::apply(checked, var_args);
-            let success = AcornValue::apply(some, vec![new_application.clone()]);
-            for (suffix, guard, value) in [
-                ("some", condition.clone(), success),
-                ("none", condition.clone().negate(), none),
-            ] {
-                let equation = AcornValue::equals(result.clone(), value);
-                let law =
-                    AcornValue::forall(field_types.clone(), AcornValue::implies(guard, equation));
+            // A successful result carries precisely the input fields. No
+            // projection law may be used on a rejected tuple.
+            let slot =
+                AtomId::try_from(field_types.len()).map_err(|_| site.error("too many fields"))?;
+            let witness = AcornValue::Variable(slot, struct_type.clone());
+            let success = AcornValue::equals(
+                result.clone(),
+                AcornValue::apply(some, vec![witness.clone()]),
+            );
+            let exists = AcornValue::Exists(vec![struct_type.clone()], Box::new(success.clone()));
+            let mut laws = vec![
+                (
+                    "some".to_owned(),
+                    AcornValue::forall(
+                        field_types.clone(),
+                        AcornValue::implies(condition.clone(), exists),
+                    ),
+                ),
+                (
+                    "none".to_owned(),
+                    AcornValue::forall(
+                        field_types.clone(),
+                        AcornValue::implies(
+                            condition.clone().negate(),
+                            AcornValue::equals(result, none),
+                        ),
+                    ),
+                ),
+            ];
+            let mut inputs = field_types.clone();
+            inputs.push(struct_type.clone());
+            for (i, (field, _)) in ss.fields.iter().enumerate() {
+                let projection = self.bindings.apply_potential(
+                    field,
+                    member_fns[i].clone(),
+                    vec![witness.clone()],
+                    None,
+                )?;
+                let equation = AcornValue::equals(
+                    projection,
+                    AcornValue::Variable(i as AtomId, field_types[i].clone()),
+                );
+                laws.push((
+                    field.text().to_owned(),
+                    AcornValue::forall(
+                        inputs.clone(),
+                        AcornValue::implies(success.clone(), equation),
+                    ),
+                ));
+            }
+            for (suffix, law) in laws {
                 let source = Source::type_definition(
                     self.module_id,
                     range,
