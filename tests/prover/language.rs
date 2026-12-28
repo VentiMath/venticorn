@@ -1020,3 +1020,27 @@ fn strip_an_independent_suffix_from_two_applications_of_one_function() {
     "#,
     );
 }
+
+#[test]
+fn recover_a_function_field_without_manufacturing_an_argument() {
+    verify_succeeds(
+        r#"
+    type T: axiom
+
+    structure Wrapper {
+        value: T -> T
+    }
+
+    let a: Wrapper = axiom
+    let b: Wrapper = axiom
+
+    axiom values_equal {
+        a.value = b.value
+    }
+
+    theorem goal {
+        a = b
+    }
+    "#,
+    );
+}
