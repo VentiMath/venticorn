@@ -2679,3 +2679,17 @@ fn replay_reports_the_offending_source_and_keeps_the_error_kind() {
         "{error:?}"
     );
 }
+
+#[test]
+fn extensionality_discharges_two_independent_inputs_together() {
+    let conclusion = Clause::parse("c1 = c2");
+    for (source, expected) in [
+        ("c1(x0, x1) = c2(x0, x1)", true),
+        ("c1(x0, x0) = c2(x0, x0)", false),
+        ("c1(x0, x1) = c2(x1, x0)", false),
+    ] {
+        let mut checker = Checker::new();
+        checker.insert_clause(&Clause::parse(source));
+        assert_eq!(checker.check_clause(&conclusion), expected, "{source}");
+    }
+}
