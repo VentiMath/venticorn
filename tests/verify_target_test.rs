@@ -2186,3 +2186,28 @@ fn ranges_include_both_boundaries_and_exclude_other_claims() {
         .status
         .success());
 }
+
+#[test]
+fn writing_one_reproved_module_keeps_its_neighbors_in_the_manifest() {
+    let f = Fixture::new("inventory_reprove");
+    let dir = f.0.join("library");
+    fs::write(dir.join("other.ac"), "theorem outside { true }").unwrap();
+    let store = dir.join(".venticorn-cache/certificates");
+    let other = store.join("other.jsonl");
+    assert!(f
+        .cli(&["reprove", "other", "--write-cache"])
+        .status
+        .success());
+    let before = fs::read(&other).unwrap();
+    assert!(f
+        .cli(&["reprove", "main", "--write-cache"])
+        .status
+        .success());
+    let manifest = venticorn::manifest::Manifest::load(&store).unwrap();
+    assert_eq!(fs::read(other).unwrap(), before);
+    for name in ["other", "main"] {
+        let bytes = fs::read(dir.join(format!("{name}.ac"))).unwrap();
+        assert!(manifest.matches_entry(name, blake3::hash(&bytes)));
+        assert!(f.cli(&["reverify", name]).status.success());
+    }
+}
