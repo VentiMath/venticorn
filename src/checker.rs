@@ -798,11 +798,16 @@ impl Checker {
                 });
                 graph
                     .check_statement(code, project, scope, premises, symbols)
-                    .map_err(|err| match err {
-                        CheckError::Unproved(msg) => {
-                            CheckError::Unproved(format!("{phase} line {}: {msg}", i + 1))
-                        }
-                        other => other,
+                    .map_err(|mut err| {
+                        let message = match &mut err {
+                            CheckError::Source(msg)
+                            | CheckError::Unproved(msg)
+                            | CheckError::Unsupported(msg)
+                            | CheckError::Normalization(msg) => msg,
+                        };
+                        *message =
+                            format!("{phase} line {}: {message} (statement {code:?})", i + 1);
+                        err
                     })?;
                 if let Some(history) = trace.as_deref_mut() {
                     // This is presentation only. Even repeated lines must have
@@ -2653,4 +2658,24 @@ fn universal_reduction_requires_a_refuted_ground_alternative() {
         assert_eq!(checker.indexed.contains(&reduced), expected, "{fact}");
         assert!(checker.indexed.contains(&premise));
     }
+}
+
+#[test]
+fn replay_reports_the_offending_source_and_keeps_the_error_kind() {
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        "let flag: Bool = axiom\ntheorem goal { flag }",
+    );
+    let module = project.expect_ok("main");
+    let node = project
+        .get_env_by_id(module)
+        .unwrap()
+        .get_node_by_name("goal");
+    let error = Checker::check_refutation(&project, &node, &["true".into(), "unknown_fact".into()])
+        .unwrap_err();
+    assert!(
+        matches!(error, CheckError::Source(ref s) if s.contains("indirect line 2") && s.contains("unknown_fact")),
+        "{error:?}"
+    );
 }
