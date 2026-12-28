@@ -17,6 +17,7 @@ fn definition_source_names_survive_generic_instantiation() {
         .find(|fact| fact.as_proposition().unwrap().source.name().as_deref() == Some("identity"))
         .unwrap();
     let generic_description = fact.as_proposition().unwrap().source.description();
+    assert_eq!(generic_description, "the 'identity' definition");
     for actual in [
         AcornType::Bool,
         AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool),
@@ -66,7 +67,7 @@ fn definition_source_names_survive_generic_instantiation() {
         };
         assert_eq!(name, "identity");
         assert_eq!(constant.params, vec![actual]);
-        assert_ne!(
+        assert_eq!(
             specialized.as_proposition().unwrap().source.description(),
             generic_description
         );

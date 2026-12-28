@@ -3155,3 +3155,23 @@ fn test_unwrapping_new_option() {
     "#;
     verify_succeeds(text);
 }
+
+#[test]
+fn a_possibly_empty_list_does_not_supply_an_element() {
+    let source = r#"
+        inductive Chain[T] {
+            nil
+            cons(T, Chain[T])
+        }
+
+        theorem extract[T](list: Chain[T]) {
+            exists(head: T, tail: Chain[T]) {
+                Chain.cons(head, tail) = list or Chain.nil[T] = list
+            }
+        }
+    "#;
+    // For empty T, nil exists but the pair of witnesses does not.
+    verify_fails(source);
+    verify_succeeds(&source.replace("(list: Chain[T])", "(list: Chain[T], item: T)"));
+    verify_succeeds(&source.replace("exists(head:", "list != Chain.nil[T] implies exists(head:"));
+}
