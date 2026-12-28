@@ -2924,7 +2924,17 @@ impl BindingMap {
             } else {
                 function_type.genericize(&params)
             };
-            self.insert_declaration(name.clone(), params, function_type, None, None);
+            if let LocalName::Instance(_, member, _) = &name.local_name {
+                // The instance is not in scope until the entire declaration passes.
+                // The temporary spelling still denotes the canonical implementation,
+                // so recursive calls cannot escape the termination check.
+                if !self.name_in_use(member) {
+                    let value = PotentialValue::constant_named(name.clone(), function_type, params);
+                    self.add_alias_named(&LocalName::unqualified(member), name.clone(), value);
+                }
+            } else {
+                self.insert_declaration(name.clone(), params, function_type, None, None);
+            }
         }
         let value = if value_expr.is_axiom() {
             None
