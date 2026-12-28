@@ -224,11 +224,37 @@ impl ProjectBuild<'_, '_, '_> {
         let env = project
             .get_env_by_ref(target)
             .ok_or_else(|| format!("cannot load {target}"))?;
-        let path = env.path_for_line(line).map_err(|error| {
-            format!("no proposition for line {} in {target}: {error}", line + 1)
-        })?;
-        let node = NodeCursor::from_path(env, &path);
-        let count = node.node().terminal_count();
+        let mut selected = Vec::new();
+        if let Some(end) = self.builder.range_end {
+            // Preserve the occurrence within a declaration, including earlier
+            // obligations whose first line was outside the selected range.
+            let mut previous = None;
+            let mut sibling = 0;
+            for cursor in env.iter_goals() {
+                let path = cursor.path();
+                if previous.as_ref() == Some(&path) {
+                    sibling += 1;
+                } else {
+                    sibling = 0;
+                }
+                previous = Some(path);
+                let first = cursor.goal()?.first_line;
+                if (line..=end).contains(&first) {
+                    selected.push((sibling, first, cursor));
+                }
+            }
+        } else {
+            let path = env.path_for_line(line).map_err(|error| {
+                format!("no proposition for line {} in {target}: {error}", line + 1)
+            })?;
+            let node = NodeCursor::from_path(env, &path);
+            selected.extend(
+                node.terminal_goals()
+                    .enumerate()
+                    .map(|(idx, cursor)| (idx, line, cursor)),
+            );
+        }
+        let count = selected.len();
         if count == 0 {
             return Err(format!("no proof obligation for line {}", line + 1));
         }
@@ -238,7 +264,7 @@ impl ProjectBuild<'_, '_, '_> {
         self.builder.goals_total =
             i32::try_from(count).map_err(|_| "too many obligations on one line")?;
         self.builder.loading_phase_complete();
-        for (index, cursor) in node.terminal_goals().enumerate() {
+        for (index, line, cursor) in selected {
             if self.builder.stop_if_requested(&project.build_stopped) {
                 break;
             }

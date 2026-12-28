@@ -161,8 +161,8 @@ fn main() -> ExitCode {
             line,
         }) => {
             let mut name = Some(target);
-            let Some(line) = parse_location(&mut name, position, line) else {
-                eprintln!("select requires a line");
+            let (Some(line), None) = parse_location(&mut name, position, line) else {
+                eprintln!("select requires a single line");
                 return ExitCode::FAILURE;
             };
             let target = name.unwrap();
@@ -207,11 +207,12 @@ fn main() -> ExitCode {
             #[cfg(feature = "onnx")]
             generative,
         }) => {
-            let line = parse_location(&mut target, position, line);
+            let (line, end) = parse_location(&mut target, position, line);
             let verifier = args
                 .verification
                 .reprove(target)
                 .with_reprove_output(write_cache)
+                .with_range_end(end)
                 .with_fail_fast(fail_fast)
                 .with_timeout(timeout);
             #[cfg(feature = "onnx")]
@@ -226,12 +227,11 @@ fn main() -> ExitCode {
             };
         }
         Some(Command::Reverify {
-            mut target,
+            target,
             position,
             line,
             cert,
         }) => {
-            let line = parse_location(&mut target, position, line);
             if let Some(json) = cert {
                 match serde_json::from_str::<venticorn::certificate::Certificate>(&json) {
                     Ok(c) => supplied = Some(c),
@@ -241,7 +241,10 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            args.verification = args.verification.replay(target, None);
+            args.verification = args
+                .verification
+                .replay(target, None)
+                .with_position(position);
             args.line = line;
         }
         None => {}
@@ -271,8 +274,12 @@ fn main() -> ExitCode {
             extension_root: Some(root),
         });
     }
-    args.line = args.verification.take_location(args.line);
-    let mut verifier = args.verification.verifier_for_run(args.line.is_some());
+    let (line, end) = args.verification.take_location(args.line);
+    args.line = line;
+    let mut verifier = args
+        .verification
+        .verifier_for_run(args.line.is_some())
+        .with_range_end(end);
     if let Some(cert) = supplied {
         verifier = verifier.with_certificate(cert);
     }
