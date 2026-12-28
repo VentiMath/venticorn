@@ -88,13 +88,13 @@ impl ConstantParams {
 struct GenericPropInfo {
     proposition: Arc<Proposition>,
     /// Partial substitutions from several constants are not combined.
-    instantiations: Vec<(PropParams, u8)>,
+    instantiations: Arc<Vec<(PropParams, u8)>>,
 }
 
 /// A canonical generic constant's demands and occurrences share one index entry.
 #[derive(Clone, Default)]
 struct GenericConstantInfo {
-    instantiations: Vec<(ConstantParams, u8)>,
+    instantiations: Arc<Vec<(ConstantParams, u8)>>,
     occurrences: Arc<Vec<(usize, ConstantParams)>>,
 }
 
@@ -260,7 +260,7 @@ impl Monomorphizer {
             // arbitrary type). Preserve it for explicit checked applications.
             self.prop_info.push(GenericPropInfo {
                 proposition,
-                instantiations: vec![],
+                instantiations: Default::default(),
             });
             return;
         }
@@ -277,7 +277,7 @@ impl Monomorphizer {
 
         self.prop_info.push(GenericPropInfo {
             proposition,
-            instantiations: vec![],
+            instantiations: Default::default(),
         });
 
         // Store a reference to our generic instances in the index
@@ -292,7 +292,9 @@ impl Monomorphizer {
         for c in instances {
             if let Some(info) = self.constant_info.get(c.global_name()) {
                 let instance_params = ConstantParams::new(c.type_arguments().cloned().collect());
-                for (monomorph_params, generation) in info.instantiations.clone() {
+                for (monomorph_params, generation) in
+                    Arc::clone(&info.instantiations).iter().cloned()
+                {
                     self.try_to_monomorphize_prop(
                         i,
                         &instance_params,
@@ -405,18 +407,17 @@ impl Monomorphizer {
     ) {
         monomorph_params.assert_full();
         let info = self.constant_info.entry(constant_key.clone()).or_default();
-        if let Some((_, best)) = info
+        if let Some(i) = info
             .instantiations
-            .iter_mut()
-            .find(|(params, _)| params == monomorph_params)
+            .iter()
+            .position(|(params, _)| params == monomorph_params)
         {
-            if *best <= generation {
+            if info.instantiations[i].1 <= generation {
                 return;
             }
-            *best = generation;
+            Arc::make_mut(&mut info.instantiations)[i].1 = generation;
         } else {
-            info.instantiations
-                .push((monomorph_params.clone(), generation));
+            Arc::make_mut(&mut info.instantiations).push((monomorph_params.clone(), generation));
         }
 
         // Recursion changes demand state, never the stored occurrences.
@@ -475,7 +476,7 @@ impl Monomorphizer {
         };
         // A direct request can reveal new dependencies. Never emit the same
         // checked proposition twice, even after output has been consumed.
-        let seen = &mut self.prop_info[prop_id].instantiations;
+        let seen = Arc::make_mut(&mut self.prop_info[prop_id].instantiations);
         if let Some(i) = previous {
             seen[i].1 = generation;
         } else {

@@ -12,6 +12,9 @@ use tower_lsp::lsp_types::Range;
 pub(crate) struct ReplayCache<'p> {
     project: &'p Project,
     prefix: Option<Prefix>,
+    // Keep one alternate module prefix when adjacent goals introduce
+    // different rigid inputs. Local hypotheses never enter this slot.
+    alternate: Option<Prefix>,
     local: Option<Local>,
     ancestor: Option<Local>,
     specialized: Vec<Specialized>,
@@ -43,6 +46,7 @@ impl<'p> ReplayCache<'p> {
         Self {
             project,
             prefix: None,
+            alternate: None,
             local: None,
             ancestor: None,
             specialized: Vec::new(),
@@ -67,17 +71,30 @@ impl<'p> ReplayCache<'p> {
             return Ok(None);
         }
         // Take the entry before extending it. An error discards partial work.
-        let prior = self.prefix.take().filter(|p| {
-            p.module == env.module_id && p.end <= end && p.symbols.proof_scope() == scope
-        });
+        let eligible = |p: &Prefix| p.module == env.module_id && p.end <= end;
+        let mut prior = self.prefix.take().filter(eligible);
+        self.alternate = self.alternate.take().filter(eligible);
+        let switched = prior
+            .as_ref()
+            .is_some_and(|p| p.symbols.proof_scope() != scope);
+        if switched {
+            // Match the entire authority, including lexical input types.
+            // A hit only avoids rebuilding the earlier module declarations.
+            let saved = self
+                .alternate
+                .take()
+                .filter(|p| p.symbols.proof_scope() == scope);
+            self.alternate = prior;
+            prior = saved;
+        }
         let mut specialized = std::mem::take(&mut self.specialized);
-        if prior.is_none() {
+        if switched || prior.is_none() {
             specialized.clear();
         }
         let prior_local = self
             .local
             .take()
-            .filter(|_| prior.as_ref().is_some_and(|p| p.end == end));
+            .filter(|_| !switched && prior.as_ref().is_some_and(|p| p.end == end));
         // Both entries belong to the same project, scope and module position.
         // Taking them also discards both if preparing the new path fails.
         let mut ancestor = self.ancestor.take().filter(|_| prior_local.is_some());
@@ -172,6 +189,15 @@ impl<'p> ReplayCache<'p> {
         };
         // A definition at the goal's own location requires the ordinary
         // induction checks. Retain the module prefix and replay all locals.
+        // A single-obligation declaration has no sibling that could reuse
+        // these hypotheses. Give its private state directly to the checker.
+        if node.root_node().num_goals() == 1 {
+            if let Some(l) = local {
+                self.specialized = specialized;
+                self.prefix = Some(prefix);
+                return Ok(Some((l.symbols, l.checker, nodes.len())));
+            }
+        }
         let prepared = match &local {
             Some(l) => (l.symbols.clone(), l.checker.clone(), nodes.len()),
             None => (start.symbols.clone(), start.checker.fork_for_goal(), end),
@@ -382,6 +408,39 @@ mod tests {
             &p.get_env_by_id(other).unwrap().get_node_by_name("goal"),
             &[]
         ));
+    }
+
+    #[test]
+    fn returning_from_a_generic_scope_cannot_export_its_inputs_or_later_names() {
+        let mut p = Project::new_mock();
+        p.mock(
+            "/mock/main.ac",
+            r#"
+            let flag: Bool = axiom
+            theorem first { true }
+            theorem identity[T](x: T) { x = x }
+            theorem outside { flag }
+            let later: Bool = true
+        "#,
+        );
+        let id = p.expect_ok("main");
+        let env = p.get_env_by_id(id).unwrap();
+        let mut cache = ReplayCache::new(&p);
+        let first = env.get_node_by_name("first");
+        let generic = env.get_node_by_name("identity");
+        let outside = env.get_node_by_name("outside");
+        assert_ne!(first.goal_scope(), generic.goal_scope());
+        assert!(compare(&mut cache, &p, &first, &[]));
+        assert!(compare(&mut cache, &p, &generic, &[]));
+        assert!(cache.alternate.is_some());
+        assert!(!compare(&mut cache, &p, &outside, &["later"]));
+        assert_eq!(
+            cache.prefix.as_ref().unwrap().symbols.proof_scope(),
+            outside.goal_scope()
+        );
+        assert!(!compare(&mut cache, &p, &outside, &[]));
+        assert!(compare(&mut cache, &p, &first, &[]));
+        assert!(cache.alternate.is_none());
     }
 
     #[test]
