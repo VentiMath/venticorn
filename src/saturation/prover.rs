@@ -5,6 +5,7 @@
 //! rules contribute evidence for a contradiction.
 
 pub use crate::prover::Outcome;
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use tokio_util::sync::CancellationToken;
 
@@ -140,15 +141,18 @@ impl SearchState {
             setup: Ok(None),
         }
     }
-    fn add_steps(&mut self, mut steps: Vec<ProofStep>) {
+    fn add_steps(&mut self, steps: Cow<'_, [ProofStep]>) {
         // An empty clause is already a known outcome, before search or subset selection.
         // Preserve the last impossible fact's truthiness and source, as sequential
         // fact ingestion did. Impossible clauses from one fact share that metadata.
         if let Some(index) = steps.iter().rposition(|step| step.clause.is_impossible()) {
-            self.final_step = Some(steps.swap_remove(index));
+            self.final_step = Some(match steps {
+                Cow::Owned(mut owned) => owned.swap_remove(index),
+                Cow::Borrowed(shared) => shared[index].clone(),
+            });
             return;
         }
-        self.passive_set.push_batch(steps);
+        self.passive_set.push_batch(steps.into_owned());
     }
 
     fn report_term_graph_contradiction(&mut self, contradiction: EqualityGraphContradiction) {
@@ -709,7 +713,7 @@ impl Processor {
         self.search
             .passive_set
             .register_domains(self.normalizer.kernel_context().type_store());
-        self.search.add_steps(steps);
+        self.search.add_steps(steps.into());
     }
 
     #[cfg(test)]
@@ -1821,4 +1825,20 @@ fn score_sampling_preserves_balanced_and_drained_queues() {
     assert!(!SearchState::favor_score(40_000, 39_000));
     assert!(SearchState::favor_score(40_000, 30_000));
     assert!(!SearchState::favor_score(usize::MAX, usize::MAX));
+}
+
+#[cfg(test)]
+#[test]
+fn borrowing_an_impossible_batch_preserves_the_source_for_another_search() {
+    let steps = vec![
+        ProofStep::mock("c0"),
+        ProofStep::mock_from_clause(Clause::new(vec![])),
+    ];
+    assert!(steps[1].clause.is_impossible());
+    for _ in 0..2 {
+        let mut search = SearchState::new([]);
+        search.add_steps(Cow::Borrowed(&steps));
+        assert!(search.final_step.unwrap().clause.is_impossible());
+        assert_eq!(search.passive_set.len(), 0);
+    }
 }
