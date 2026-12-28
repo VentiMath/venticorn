@@ -14,6 +14,7 @@ fn replay_argument(value: &str) -> String {
 pub(crate) struct ProjectBuild<'p, 'b, 'a> {
     project: &'p Project,
     replay: crate::checker::ReplayCache<'p>,
+    imports: Option<Processor>,
     reverify: bool,
     check_hashes: bool,
     builder: &'b mut Builder<'a>,
@@ -24,6 +25,7 @@ impl<'a> Builder<'a> {
         ProjectBuild {
             project,
             replay: crate::checker::ReplayCache::new(project),
+            imports: None,
             reverify: project.verify || self.reverify || self.training_output.is_some(),
             check_hashes: project.check_hashes
                 && self.check_hashes
@@ -40,6 +42,30 @@ impl<'a> Builder<'a> {
 }
 
 impl ProjectBuild<'_, '_, '_> {
+    // Keep the normalized symbols and their search indices together. Only
+    // the private copy can observe local hypotheses or goal-specific demands.
+    fn full_processor(
+        &mut self,
+        node: &NodeCursor,
+        scope: &crate::proof_scope::ProofScope,
+        include_children: bool,
+    ) -> Result<Processor, BuildError> {
+        if scope.imports().is_empty() {
+            return self
+                .project
+                .try_prover_at_scope(node, scope, None, include_children);
+        }
+        let imports = match &self.imports {
+            Some(saved) if saved.proof_scope() == scope => saved,
+            _ => self
+                .imports
+                .insert(Processor::with_imports(self.project, scope, None)?),
+        };
+        let mut processor = imports.clone();
+        processor.ingest_locals(node, include_children)?;
+        Ok(processor)
+    }
+
     /// Verify the selected goal or all targets, recording status and evidence on this builder.
     pub(super) fn run(&mut self) {
         let project = self.project;
@@ -521,7 +547,7 @@ impl ProjectBuild<'_, '_, '_> {
         // search inputs only after independent replay has missed.
         let (prover, guided) = if prover.proof_scope() != &goal_context.proof_scope {
             (
-                project.try_prover_at_scope(node, &goal_context.proof_scope, None, true)?,
+                self.full_processor(node, &goal_context.proof_scope, true)?,
                 if context.hints_enabled {
                     self.guided_at_scope(node, &goal_context.proof_scope, true, context)?
                 } else {
@@ -725,7 +751,7 @@ impl ProjectBuild<'_, '_, '_> {
         // with a sibling fact or starting a search requires a private copy.
         let changed = prover.proof_scope() != node.entry_scope();
         let mut prover = if changed {
-            Rc::new(project.try_prover_at_scope(node, node.entry_scope(), None, false)?)
+            Rc::new(self.full_processor(node, node.entry_scope(), false)?)
         } else {
             prover
         };
@@ -947,16 +973,10 @@ impl ProjectBuild<'_, '_, '_> {
                 certificates: certificates.as_mut(),
             };
             let mut node = NodeCursor::new(env, 0);
-            let mut prover =
-                Rc::new(project.try_prover_at_scope(&node, node.entry_scope(), None, false)?);
+            let mut prover = Rc::new(self.full_processor(&node, node.entry_scope(), false)?);
             loop {
                 if prover.proof_scope() != node.entry_scope() {
-                    prover = Rc::new(project.try_prover_at_scope(
-                        &node,
-                        node.entry_scope(),
-                        None,
-                        false,
-                    )?);
+                    prover = Rc::new(self.full_processor(&node, node.entry_scope(), false)?);
                 }
                 let keep_going = match self.reuse_verified_block(&node, &mut context) {
                     Some(keep_going) => keep_going,
