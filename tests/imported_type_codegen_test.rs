@@ -115,3 +115,16 @@ fn unavailable_import_errors_name_the_constant_that_code_generation_needs() {
         "could not generate code using 'secret' because it is not imported"
     );
 }
+
+#[test]
+fn imported_class_digits_keep_their_module_in_saved_claims() {
+    let mut project = Project::new_mock();
+    project.mock("/mock/digits.ac", "typeclass Z: Zero {\n 0: Z\n}");
+    project.mock("/mock/consumer.ac","from digits import Zero\ninductive State {\n first\n second\n}\nclass State {\n let 0: State = State.first\n}\ninstance State: Zero {\n let 0: State = State.second\n}");
+    roundtrip(
+        &mut project,
+        "consumer",
+        "Zero.0<State>",
+        "lib(digits).Zero.0[State]",
+    );
+}
