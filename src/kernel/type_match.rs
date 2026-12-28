@@ -197,3 +197,24 @@ fn a_mismatch_rolls_back_only_the_current_match() {
     assert_eq!(m.unify((a, x.view()), (b, empty.view())), Ok(true));
     assert_eq!(m.unify((a, y.view()), (b, empty.view())), Ok(false));
 }
+
+#[test]
+fn dependent_results_are_rigid_and_cannot_escape_a_binder() {
+    use super::type_expression::TypeExpression as T;
+    let k = TypeStore::new();
+    let (a, b) = (Scope::LEFT, Scope::RIGHT);
+    let sig = |out| {
+        k.signature(vec![T::universe(), T::universe()], out)
+            .unwrap()
+    };
+    let first = sig(T::bound(1));
+    let same = sig(T::bound(1));
+    let second = sig(T::bound(0));
+    let open = sig(T::variable(0));
+    let closed = sig(T::boolean());
+    let mut m = TypeMatch::new(&k);
+    assert_eq!(m.unify((a, first.view()), (b, same.view())), Ok(true));
+    assert_eq!(m.unify((a, first.view()), (b, second.view())), Ok(false));
+    assert_eq!(m.unify((a, open.view()), (b, second.view())), Ok(false));
+    assert_eq!(m.unify((a, open.view()), (b, closed.view())), Ok(true));
+}
