@@ -948,12 +948,13 @@ impl Checker {
             if original {
                 return Ok(Progress::Closed(0));
             }
-            let clauses = symbols
-                .clone()
-                .normalize_value(&goal, true)
-                .map_err(CheckError::Normalization)?;
-            if graph.check_line(&clauses).is_ok() {
-                return Ok(Progress::Closed(0));
+            // A direct goal is a claim. Lowering it as a premise can invent
+            // a witness or discard conditions on a possibly empty domain.
+            // If a claim needs a witness, fall through to the refutation.
+            if let Ok(clauses) = symbols.proof_condition(&goal) {
+                if graph.check_line(&clauses).is_ok() {
+                    return Ok(Progress::Closed(0));
+                }
             }
         }
         // This invocation owns the graph and symbols. Nothing learned after
@@ -2181,6 +2182,31 @@ mod tests {
         let checker = Checker::from_assumptions(&[step]);
         assert_eq!(checker.evaluate_clause(&Clause::parse("c0")), None);
         assert_eq!(checker.next, 0);
+    }
+    #[test]
+    fn direct_goals_cannot_assume_or_discard_an_unknown_domain() {
+        for (source, valid) in [
+            ("theorem goal[T] { exists(x: T) { true } }", false),
+            ("theorem goal[T] { exists(x: T) { x = x } }", false),
+            ("theorem goal[T] { forall(x: T) { false } }", false),
+            ("define pred[T](x: T) -> Bool { axiom }\naxiom all[T](x: T) { pred(x) }\ntheorem goal[T] { exists(y: T) { pred(y) } }", false),
+            ("theorem goal[T](z: T) { exists(x: T) { true } }", true),
+            ("theorem goal { exists(x: Bool) { true } }", true),
+        ] {
+            let mut p = Project::new_mock();
+            p.mock("/mock/main.ac", source);
+            let id = p.expect_ok("main");
+            let node = p.get_env_by_id(id).unwrap().get_node_by_name("goal");
+            let empty = crate::proof::ConcreteProof {direct:vec![],indirect:vec![]};
+            let cert = crate::certificate::Certificate::new("goal".into(),Some(vec![]));
+            for result in [Checker::check_proof(&p, &node, &empty), Checker::check_cert(&p, &node, &cert)] {
+                if valid {
+                    result.unwrap();
+                } else {
+                    assert!(matches!(result, Err(CheckError::Unproved(_))), "{source}: {result:?}");
+                }
+            }
+        }
     }
     #[test]
     fn positive_goal_requires_all_conjuncts() {
