@@ -419,3 +419,143 @@ fn declare_multiple_binders_with_class_bounds() {
     assert_eq!(sig.view().split_pi().unwrap().0, input.view());
     assert!(s.signature(vec![input, b(1)], b(1)).is_err());
 }
+
+impl TypeStore {
+    /// Build the type of a generic head. Value arguments between the result
+    /// and a type parameter count toward its relative binder index.
+    pub fn polymorphic_signature(
+        &mut self,
+        params: &[crate::acorn_type::TypeParam],
+        ty: &crate::acorn_type::AcornType,
+    ) -> Result<TypeExpression, &'static str> {
+        use crate::acorn_type::{AcornType as A, TypeParam};
+        fn lower(
+            k: &mut TypeStore,
+            params: &[TypeParam],
+            ty: &A,
+            depth: usize,
+        ) -> Result<TypeExpression, &'static str> {
+            if depth > 256 {
+                return Err("signature nesting limit");
+            }
+            match ty {
+                A::Variable(p) => {
+                    let offset = params
+                        .iter()
+                        .rev()
+                        .position(|q| q == p)
+                        .ok_or("undeclared type parameter")?;
+                    Ok(TypeExpression::bound(
+                        u16::try_from(offset + depth).map_err(|_| "too many binders")?,
+                    ))
+                }
+                A::Function(f) => {
+                    if f.arg_types.is_empty() {
+                        return Err("missing function input");
+                    }
+                    let mut result = lower(k, params, &f.return_type, depth + f.arg_types.len())?;
+                    for (i, t) in f.arg_types.iter().enumerate().rev() {
+                        result = lower(k, params, t, depth + i)?.pi(result)?;
+                    }
+                    Ok(result)
+                }
+                A::Data(data, args) => {
+                    let g = k.declare_constructor(data.clone(), args.len())?;
+                    let mut result = TypeExpression::atom(TypeAtom::Ground(g));
+                    for t in args {
+                        result = result.apply(lower(k, params, t, depth)?)?;
+                    }
+                    Ok(result)
+                }
+                _ => {
+                    let id = k.add_type(ty);
+                    k.type_expression(id)
+                }
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut inputs = Vec::with_capacity(params.len());
+        for p in params {
+            if !seen.insert(&p.name) {
+                return Err("duplicate parameter");
+            }
+            inputs.push(match &p.typeclass {
+                None => TypeExpression::universe(),
+                Some(c) => TypeExpression::atom(TypeAtom::Class(self.add_typeclass(c))),
+            });
+        }
+        let output = lower(self, params, ty, 0)?;
+        self.signature(inputs, output)
+    }
+
+    /// Eliminate one outer type binder without capturing intervening binders.
+    pub fn specialize_signature(
+        &self,
+        signature: TypeView<'_>,
+        arg: TypeView<'_>,
+    ) -> Result<TypeExpression, &'static str> {
+        self.check_type_expression(signature)?;
+        self.check_type_expression(arg)?;
+        let (kind, body) = signature.split_pi().ok_or("expected type binder")?;
+        match kind.atom() {
+            Some(TypeAtom::Universe) => (),
+            Some(TypeAtom::Class(c)) => match arg.atom() {
+                Some(TypeAtom::Ground(id)) if self.is_instance_of(id, c) => (),
+                Some(TypeAtom::Constrained(_, d)) if c == d || self.typeclass_extends(d, c) => (),
+                _ => return Err("missing class evidence"),
+            },
+            _ => return Err("expected a type-level argument"),
+        }
+        fn substitute(
+            t: TypeView<'_>,
+            arg: TypeView<'_>,
+            depth: u16,
+            nesting: usize,
+        ) -> Result<TypeExpression, &'static str> {
+            if nesting > 256 {
+                return Err("signature nesting limit");
+            }
+            if let Some((x, y)) = t.split_pi() {
+                return substitute(x, arg, depth, nesting + 1)?.pi(substitute(
+                    y,
+                    arg,
+                    depth + 1,
+                    nesting + 1,
+                )?);
+            }
+            if let Some((f, x)) = t.split_application() {
+                return substitute(f, arg, depth, nesting + 1)?.apply(substitute(
+                    x,
+                    arg,
+                    depth,
+                    nesting + 1,
+                )?);
+            }
+            let atom = t.atom().ok_or("expected atom")?;
+            if let TypeAtom::Bound(i) = atom {
+                if i == depth {
+                    return TypeExpression::from_components(arg.components().to_vec());
+                }
+                if i > depth {
+                    return Ok(TypeExpression::bound(i - 1));
+                }
+            }
+            Ok(TypeExpression::atom(atom))
+        }
+        let result = substitute(body, arg, 0, 0)?;
+        self.check_type_expression(result.view())?;
+        Ok(result)
+    }
+}
+#[test]
+fn polymorphic_identity_specializes_to_a_closed_arrow() {
+    use crate::acorn_type::{AcornType as A, TypeParam};
+    let mut k = TypeStore::new();
+    let p = TypeParam::unconstrained("T");
+    let t = A::Variable(p.clone());
+    let f = A::functional(vec![t.clone()], t);
+    let s = k.polymorphic_signature(&[p], &f).unwrap();
+    let b = TypeExpression::boolean();
+    assert_eq!(k.specialize_signature(s.view(), b.view()), b.clone().pi(b));
+    assert!(k.polymorphic_signature(&[], &f).is_err());
+}
