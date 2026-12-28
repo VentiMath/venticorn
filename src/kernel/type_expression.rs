@@ -894,3 +894,31 @@ fn opening_a_binary_predicate_preserves_every_argument_type() {
         .unwrap();
     assert_eq!(opened, pred.pi(v).unwrap());
 }
+
+#[test]
+fn later_function_arguments_count_every_preceding_binder() {
+    use crate::acorn_type::{AcornType as A, TypeParam};
+    let mut k = TypeStore::new();
+    let params = [TypeParam::unconstrained("T"), TypeParam::unconstrained("U")];
+    let t = A::Variable(params[0].clone());
+    let u = A::Variable(params[1].clone());
+    let binary = A::functional(vec![t.clone(), u.clone()], t.clone());
+    let f = A::functional(vec![u, binary, t], A::Bool);
+    let signature = k.polymorphic_signature(&params, &f).unwrap();
+    let b = TypeExpression::boolean();
+    let pred = b.clone().pi(b.clone()).unwrap();
+    let first = k
+        .specialize_signature(signature.view(), pred.view())
+        .unwrap();
+    let result = k.specialize_signature(first.view(), b.view()).unwrap();
+    let binary = pred
+        .clone()
+        .pi(b.clone().pi(pred.clone()).unwrap())
+        .unwrap();
+    let expected = b
+        .clone()
+        .pi(binary.pi(pred.pi(b).unwrap()).unwrap())
+        .unwrap();
+    assert_eq!(result, expected);
+    assert!(!result.view().contains_bound_reference());
+}
