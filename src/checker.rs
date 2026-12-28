@@ -150,11 +150,7 @@ impl StepReason {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CertificateStep {
-    pub statement: String,
-    pub reason: StepReason,
-}
+pub use crate::certificate::CertificateStep;
 
 /// Delay building the filtered lexical scope until a step needs parsing.
 /// The checker and symbol tables still belong to a single attempt.
@@ -942,13 +938,12 @@ impl Checker {
                 }
                 let Some(parent) = reasons.get(id) else { break };
                 let clause = &clauses[id];
-                let text = symbols
-                    .clause_source(bindings, clause)
-                    .unwrap_or_else(|_| format!("{clause} (internal)"));
-                history.push(CertificateStep {
-                    statement: text,
-                    reason: parent.clone(),
-                });
+                history.push(CertificateStep::from_evidence(
+                    clause,
+                    parent.clone(),
+                    symbols,
+                    bindings,
+                ));
                 next = parent.dependency();
                 limit = id;
             }
