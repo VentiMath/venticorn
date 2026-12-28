@@ -191,6 +191,15 @@ impl SearchState {
                 clause,
             );
             step.trace = Some(trace);
+            #[cfg(any(test, feature = "validate"))]
+            {
+                step.clause
+                    .get_local_context()
+                    .expect("inconsistent equality specialization");
+                for lit in &step.clause.literals {
+                    lit.validate_type();
+                }
+            }
             max_depth = max_depth.max(step.depth);
             let passive_id = self.useful_passive.len() as u32;
             self.useful_passive.push(step);
