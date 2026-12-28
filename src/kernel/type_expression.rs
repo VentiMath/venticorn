@@ -860,3 +860,20 @@ fn specialization_replaces_bound_slots_but_leaves_free_slots_alone() {
     );
     assert_eq!(store.specialize_signature(free.view(), b.view()), Ok(slot));
 }
+
+#[test]
+fn substituting_a_type_under_a_second_binder_preserves_the_inner_slot() {
+    let k = TypeStore::new();
+    let outer = TypeExpression::bound(1);
+    let inner = TypeExpression::bound(1);
+    let sig = TypeExpression::universe()
+        .pi(TypeExpression::universe()
+            .pi(outer.pi(inner).unwrap())
+            .unwrap())
+        .unwrap();
+    let b = TypeExpression::boolean();
+    let f = b.clone().pi(b.clone()).unwrap();
+    let one = k.specialize_signature(sig.view(), f.view()).unwrap();
+    let two = k.specialize_signature(one.view(), b.view()).unwrap();
+    assert_eq!(two, f.pi(b).unwrap());
+}
