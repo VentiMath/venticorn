@@ -687,10 +687,11 @@ impl Checker {
             ParsedStep::Application { premise, instance } => {
                 return self.check_application(premise, instance)
             }
-            ParsedStep::Witness {
-                clauses,
-                ids: witness,
-            } => {
+            ParsedStep::Arbitrary => {
+                self.last_reason = Some(StepReason::Witness);
+                return Ok(());
+            }
+            ParsedStep::Witness { clauses, ids } => {
                 for clause in &clauses {
                     self.insert_typed(
                         clause,
@@ -699,8 +700,8 @@ impl Checker {
                     );
                 }
                 self.last_reason = Some(
-                    witness
-                        .and_then(|ids| self.witness_sources.get(ids.first()?).cloned())
+                    ids.first()
+                        .and_then(|id| self.witness_sources.get(id).cloned())
                         .map(StepReason::Skolemization)
                         .unwrap_or(StepReason::Witness),
                 );
@@ -787,6 +788,7 @@ impl Checker {
                             code.to_owned(),
                         );
                     }
+                    return Ok(ParsedStep::Arbitrary);
                 }
                 // Only premises in this phase may authorize a witness.
                 // Scratch symbols from earlier queries are never evidence.
@@ -796,7 +798,9 @@ impl Checker {
                     .map_err(CheckError::Normalization)?;
                 return Ok(ParsedStep::Witness {
                     clauses,
-                    ids: witness,
+                    ids: witness.ok_or_else(|| {
+                        CheckError::Normalization("missing witness identity".into())
+                    })?,
                 });
             }
             _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
