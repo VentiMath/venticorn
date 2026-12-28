@@ -252,3 +252,12 @@ fn native_digit_must_not_capture_a_class_digit() {
     let generated = env.bindings.value_to_code(&inherited).unwrap();
     assert_eq!(eval(&generated), inherited, "{generated}");
 }
+
+#[test]
+fn inherited_operator_accepts_a_same_named_parameter_with_a_stronger_bound() {
+    let mut env = Environment::new_test();
+    env.add(
+        "typeclass A: Add {\n add: (A, A) -> A\n}\ntypeclass A: Sum extends Add {\n sum: A -> A\n}",
+    );
+    env.add("define pointwise<T, A: Sum>(f: T -> A, g: T -> A, t: T) -> A { f(t) + g(t) }");
+}
