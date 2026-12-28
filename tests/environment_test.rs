@@ -1062,3 +1062,17 @@ fn grouped_type_application_specializes_before_value_application() {
     env.bad("let partial: Bool = (function[T](x: T) { x })(true)");
     env.bad("let escaped: T = axiom");
 }
+
+#[test]
+fn type_only_binders_check_arguments_without_a_value_call() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom");
+    env.add("typeclass T: Marked {\n flag: Bool\n}");
+    env.add("let ok: Bool = function[T] { true }[Bool]");
+    env.expect_def("ok", "true");
+    env.add("let id: Nat -> Nat = function[T] { function(x: T) { x } }[Nat]");
+    env.bad("let wrong: Nat = function[T] { true }[Nat]");
+    env.bad("let missing: Bool = function[T] { true }");
+    env.bad("let unbound: Bool = function[T: Marked] { true }[Nat]");
+    env.bad("let leaked: T = axiom");
+}

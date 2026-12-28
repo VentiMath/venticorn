@@ -1034,8 +1034,13 @@ fn parse_partial_expressions(
                 } else {
                     vec![]
                 };
-                tokens.expect_type(TokenType::LeftParen)?;
-                let args = Declaration::parse_list(tokens)?;
+                let args = if !params.is_empty() && tokens.peek_type() == Some(TokenType::LeftBrace)
+                {
+                    Vec::new()
+                } else {
+                    tokens.expect_type(TokenType::LeftParen)?;
+                    Declaration::parse_list(tokens)?
+                };
                 tokens.expect_type(TokenType::LeftBrace)?;
                 let (subexpression, right_brace) = Expression::parse(
                     tokens,
@@ -1647,4 +1652,14 @@ fn format_generic_function_application() {
         Expression::parse_value_string(code).unwrap().to_string(),
         code
     );
+}
+
+#[test]
+fn format_type_only_application() {
+    let code = "function[T] { true }[Bool]";
+    assert_eq!(
+        Expression::parse_value_string(code).unwrap().to_string(),
+        code
+    );
+    assert!(Expression::parse_value_string("function { true }").is_err());
 }
