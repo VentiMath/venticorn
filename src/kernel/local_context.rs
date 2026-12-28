@@ -266,3 +266,65 @@ fn declaration_dependencies_must_point_backwards() {
     assert_eq!(ctx.push(f(0)), Ok(1));
     assert_eq!(ctx.get(1), Some(f(0).view()));
 }
+
+impl SignatureContext {
+    /// Check the kind of each dependency as well as its position. A free
+    /// variable cannot gain or discard a class restriction by changing uses.
+    pub fn validate(&self, store: &super::type_store::TypeStore) -> Result<(), &'static str> {
+        for (pos, ty) in self.0.iter().enumerate() {
+            let v = ty.view();
+            match v.atom() {
+                Some(TypeAtom::Universe) => continue,
+                Some(TypeAtom::Class(c)) => {
+                    store.get_typeclass(c).ok_or("unknown class declaration")?;
+                    continue;
+                }
+                _ => store.check_type_expression(v)?,
+            }
+            for c in v.components() {
+                let Component::Atom(a) = *c else {
+                    continue;
+                };
+                let Some(id) = a.parameter() else {
+                    continue;
+                };
+                if usize::from(id) >= pos {
+                    return Err("non-earlier declaration");
+                }
+                let declared = self.get(id).ok_or("missing declaration")?;
+                let valid = match a {
+                    TypeAtom::Variable(_) => declared.is_universe(),
+                    TypeAtom::Constrained(_, class) => {
+                        declared.atom() == Some(TypeAtom::Class(class))
+                    }
+                    TypeAtom::IndexVariable(_, domain) => {
+                        store.resolve_expression(declared) == Ok(domain)
+                    }
+                    _ => false,
+                };
+                if !valid {
+                    return Err("variable kind disagrees with declaration");
+                }
+            }
+        }
+        Ok(())
+    }
+}
+#[test]
+fn variable_dependencies_require_a_compatible_earlier_declaration() {
+    let mut k = super::type_store::TypeStore::new();
+    let c = k.add_typeclass(&crate::acorn_type::Typeclass {
+        module_id: crate::module::ModuleId(4),
+        name: "Ring".into(),
+    });
+    let mut ctx = SignatureContext::default();
+    ctx.push(TypeExpression::atom(TypeAtom::Class(c))).unwrap();
+    ctx.push(TypeExpression::atom(TypeAtom::Constrained(0, c)))
+        .unwrap();
+    assert_eq!(ctx.validate(&k), Ok(()));
+    for i in [0, 1] {
+        let mut wrong = ctx.clone();
+        wrong.push(TypeExpression::variable(i)).unwrap();
+        assert!(wrong.validate(&k).is_err());
+    }
+}
