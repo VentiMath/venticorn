@@ -996,6 +996,17 @@ impl Normalizer {
         fact: Fact,
         steps: &mut Vec<ProofStep>,
     ) -> Result<(), BuildError> {
+        // A checked closed definition is a conversion rule in this exact
+        // proof scope. Never change an atom after it has been emitted.
+        if let Some((generic, implementation)) = fact.normalization_alias(self.proof_scope()) {
+            if self
+                .map
+                .alias_monomorph_to_constant(generic.clone(), implementation)
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
         let demand = fact.truthiness() != Some(Truthiness::Factual);
         self.append_with_demand(fact, steps, demand)
     }
@@ -1599,6 +1610,32 @@ mod checked_instance_alias_tests {
                 .term_from_value(definition.definition(), local)
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn only_checked_closed_members_reduce_in_search() {
+        let (definition, scope, data, class) = fixture();
+        let mut denied = scope.clone();
+        denied.deny_instance(data.module_id, &data.name, &class);
+        for (proof_scope, reduce) in [
+            (scope, true),
+            (denied, false),
+            (ProofScope::default(), false),
+        ] {
+            let mut normalizer = Normalizer::with_scope(proof_scope);
+            let mut steps = vec![];
+            normalizer
+                .append_search_fact(Fact::Definition(definition.clone()), &mut steps)
+                .unwrap();
+            assert_eq!(steps.is_empty(), reduce);
+            let generic = normalizer
+                .term_from_value(&definition.potential().clone().to_generic_value(), false)
+                .unwrap();
+            let concrete = normalizer
+                .term_from_value(definition.definition(), false)
+                .unwrap();
+            assert_eq!(generic == concrete, reduce);
+        }
     }
 
     #[test]
