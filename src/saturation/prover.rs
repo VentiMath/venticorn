@@ -670,8 +670,7 @@ impl Processor {
         self.normalizer.proof_scope()
     }
 
-    // Add a fact to the prover.
-    // The fact can be either polymorphic or monomorphic.
+    /// Add a concrete premise or register a generic premise for later requests.
     pub fn add_fact(&mut self, fact: Fact) {
         let _ = self.try_add_fact(fact);
     }
