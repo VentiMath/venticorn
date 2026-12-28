@@ -61,6 +61,47 @@ impl From<bool> for NewConstantType {
     }
 }
 
+// Application identity is the canonical declaration and its ordered
+// arguments. A mismatched residual type is an error, never a new symbol.
+// Borrow the same view for lookup without allocating or cloning either part.
+trait ApplicationKey {
+    fn parts(&self) -> (&GlobalName, &[AcornType]);
+}
+impl ApplicationKey for ConstantInstance {
+    fn parts(&self) -> (&GlobalName, &[AcornType]) {
+        (self.global_name(), &self.params)
+    }
+}
+impl PartialEq for dyn ApplicationKey + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+impl Eq for dyn ApplicationKey + '_ {}
+impl std::hash::Hash for dyn ApplicationKey + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
+}
+#[derive(Clone)]
+struct Application(Arc<ConstantInstance>);
+impl<'a> std::borrow::Borrow<dyn ApplicationKey + 'a> for Application {
+    fn borrow(&self) -> &(dyn ApplicationKey + 'a) {
+        self.0.as_ref()
+    }
+}
+impl PartialEq for Application {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.parts() == other.0.parts()
+    }
+}
+impl Eq for Application {}
+impl std::hash::Hash for Application {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.parts().hash(state);
+    }
+}
+
 /// Own the rich constant and type identities used by one normalizer.
 ///
 /// The component maps retain their checked interning and reverse lookups. Their
@@ -71,8 +112,8 @@ impl From<bool> for NewConstantType {
 pub struct SymbolTable {
     constants: ConstantMap,
     types: TypeStore,
-    // Complete instances map to their atom and effective type ID.
-    monomorph_to_id: HashMap<Arc<ConstantInstance>, (Symbol, ClosedType)>,
+    // Checked applications include aliases with a concrete implementation.
+    monomorph_to_id: HashMap<Application, (Symbol, ClosedType)>,
 
     // Reverse entries retain every ordered actual and the canonical owner.
     id_to_monomorph: Vec<(Arc<ConstantInstance>, ClosedType)>,
@@ -106,7 +147,9 @@ impl SymbolTable {
             Symbol::True | Symbol::False => Some(crate::term::BOOL),
             Symbol::GlobalConstant(i) => self.global_types.get(usize::from(i)).copied().flatten(),
             Symbol::ScopedConstant(i) => self.local_types.get(usize::from(i)).copied().flatten(),
-            Symbol::Monomorph(i) => self.id_to_monomorph.get(usize::from(i)).map(|(_, ty)| *ty),
+            Symbol::TypeApplication(i) => {
+                self.id_to_monomorph.get(usize::from(i)).map(|(_, ty)| *ty)
+            }
             Symbol::Synthetic(i) => self.synthetic_types.get(usize::from(i)).copied(),
         }
     }
@@ -309,7 +352,7 @@ impl SymbolTable {
         if !target.params.is_empty() {
             return Err("alias target must be a non-parameterized constant".into());
         }
-        if let Some((atom, type_id)) = self.monomorph_mapping(&instance) {
+        if let Some(&(atom, type_id)) = self.monomorph_to_id.get(&instance as &dyn ApplicationKey) {
             if self.constants.symbol_for_name(target.global_name()) != Some(atom)
                 || self.get_type(type_id) != &target.instance_type
             {
@@ -388,18 +431,21 @@ impl SymbolTable {
         &mut self,
         instance: &ConstantInstance,
     ) -> Result<(Symbol, ClosedType), String> {
-        if let Some(mapping) = self.monomorph_mapping(instance) {
+        if let Some(&mapping) = self.monomorph_to_id.get(instance as &dyn ApplicationKey) {
+            if self.get_type(mapping.1) != &instance.instance_type {
+                return Err("type application has a conflicting result type".into());
+            }
             return Ok(mapping);
         }
         let id = AtomId::try_from(self.id_to_monomorph.len())
             .map_err(|_| "too many monomorphic instances")?;
         let mapping = (
-            Symbol::Monomorph(id),
+            Symbol::TypeApplication(id),
             self.add_type(&instance.instance_type),
         );
         let applied = Arc::new(instance.clone());
         self.id_to_monomorph.push((applied.clone(), mapping.1));
-        self.monomorph_to_id.insert(applied, mapping);
+        self.monomorph_to_id.insert(Application(applied), mapping);
         Ok(mapping)
     }
 
@@ -407,7 +453,10 @@ impl SymbolTable {
         &self,
         instance: &ConstantInstance,
     ) -> Option<(Symbol, ClosedType)> {
-        self.monomorph_to_id.get(instance).copied()
+        self.monomorph_to_id
+            .get(instance as &dyn ApplicationKey)
+            .copied()
+            .filter(|(_, ty)| self.get_type(*ty) == &instance.instance_type)
     }
 
     fn record_alias(
@@ -417,14 +466,15 @@ impl SymbolTable {
         type_id: ClosedType,
     ) -> Result<(), String> {
         let mapping = (atom, type_id);
-        if let Some(existing) = self.monomorph_to_id.get(&instance) {
+        if let Some(existing) = self.monomorph_to_id.get(&instance as &dyn ApplicationKey) {
             return if *existing == mapping {
                 Ok(())
             } else {
                 Err("instantiated constant already has a different atom".into())
             };
         }
-        self.monomorph_to_id.insert(Arc::new(instance), mapping);
+        self.monomorph_to_id
+            .insert(Application(Arc::new(instance)), mapping);
         Ok(())
     }
 
@@ -479,11 +529,11 @@ mod tests {
         let second_term = map.term_from_monomorph(&second);
         assert_eq!(
             first_term.head(),
-            Atom::Symbol(crate::atom::Symbol::Monomorph(0))
+            Atom::Symbol(crate::atom::Symbol::TypeApplication(0))
         );
         assert_eq!(
             second_term.head(),
-            Atom::Symbol(crate::atom::Symbol::Monomorph(1))
+            Atom::Symbol(crate::atom::Symbol::TypeApplication(1))
         );
         assert_ne!(first_term.head(), second_term.head());
         map.check_term(&first_term);
@@ -531,7 +581,7 @@ mod alias_tests {
         assert_eq!(table.symbol_type(Symbol::GlobalConstant(0)), None);
         assert_eq!(table.symbol_type(Symbol::GlobalConstant(1)), Some(BOOL));
         assert_eq!(table.symbol_type(Symbol::ScopedConstant(0)), Some(EMPTY));
-        assert_eq!(table.symbol_type(Symbol::Monomorph(0)), None);
+        assert_eq!(table.symbol_type(Symbol::TypeApplication(0)), None);
         assert!(table.declare_synthetic(ClosedType::MAX).is_err());
         assert_eq!(table.declare_synthetic(BOOL).unwrap(), Symbol::Synthetic(0));
         assert_eq!(table.symbol_type(Symbol::Synthetic(0)), Some(BOOL));
@@ -576,7 +626,7 @@ mod alias_tests {
         let unaliased = constant("other", vec![AcornType::Bool], AcornType::Bool);
         assert_eq!(
             map.term_from_monomorph(&unaliased).head(),
-            Atom::Symbol(crate::atom::Symbol::Monomorph(0))
+            Atom::Symbol(crate::atom::Symbol::TypeApplication(0))
         );
         assert_eq!(map.get_monomorph(0), &unaliased);
     }
@@ -647,5 +697,15 @@ fn type_application_retains_argument_order_on_readback() {
         map.type_application(0),
         Some((&name, c.params.as_slice(), crate::term::BOOL))
     );
+    let mut invalid = c.clone();
+    invalid.instance_type = AcornType::Empty;
+    assert!(map.register_monomorph(&invalid).is_err());
+    assert!(map.known_monomorph(&invalid).is_none());
     assert!(map.type_application(1).is_none());
+    let mut swapped = c.clone();
+    swapped.params.reverse();
+    assert_ne!(
+        map.register_monomorph(&c).unwrap(),
+        map.register_monomorph(&swapped).unwrap()
+    );
 }

@@ -11,7 +11,9 @@ pub enum Symbol {
     GlobalConstant(AtomId),
     #[serde(rename = "LocalConstant")]
     ScopedConstant(AtomId),
-    Monomorph(AtomId),
+    /// Interned constant applied to its ordered type arguments.
+    #[serde(rename = "Monomorph")]
+    TypeApplication(AtomId),
     Synthetic(AtomId),
 }
 
@@ -22,7 +24,7 @@ impl fmt::Display for Symbol {
             Self::False => f.write_str("false"),
             Self::GlobalConstant(i) => write!(f, "g{}", i),
             Self::ScopedConstant(i) => write!(f, "c{}", i),
-            Self::Monomorph(i) => write!(f, "m{}", i),
+            Self::TypeApplication(i) => write!(f, "m{}", i),
             Self::Synthetic(i) => write!(f, "s{}", i),
         }
     }

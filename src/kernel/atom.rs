@@ -36,7 +36,7 @@ impl From<Atom> for OrderedAtom {
             Atom::Symbol(Symbol::False) => Self::False,
             Atom::Symbol(Symbol::GlobalConstant(i)) => Self::GlobalConstant(i),
             Atom::Symbol(Symbol::ScopedConstant(i)) => Self::LocalConstant(i),
-            Atom::Symbol(Symbol::Monomorph(i)) => Self::Monomorph(i),
+            Atom::Symbol(Symbol::TypeApplication(i)) => Self::Monomorph(i),
             Atom::Variable(i) => Self::Variable(i),
             Atom::Symbol(Symbol::Synthetic(i)) => Self::Synthetic(i),
         }
@@ -49,7 +49,7 @@ impl From<OrderedAtom> for Atom {
             OrderedAtom::False => Atom::Symbol(Symbol::False),
             OrderedAtom::GlobalConstant(i) => Atom::Symbol(Symbol::GlobalConstant(i)),
             OrderedAtom::LocalConstant(i) => Atom::Symbol(Symbol::ScopedConstant(i)),
-            OrderedAtom::Monomorph(i) => Atom::Symbol(Symbol::Monomorph(i)),
+            OrderedAtom::Monomorph(i) => Atom::Symbol(Symbol::TypeApplication(i)),
             OrderedAtom::Variable(i) => Atom::Variable(i),
             OrderedAtom::Synthetic(i) => Atom::Symbol(Symbol::Synthetic(i)),
         }
@@ -103,7 +103,7 @@ impl Atom {
             'c' => Some(Atom::Symbol(Symbol::ScopedConstant(id))),
             'x' => Some(Atom::Variable(id)),
             's' => Some(Atom::Symbol(Symbol::Synthetic(id))),
-            'm' => Some(Atom::Symbol(Symbol::Monomorph(id))),
+            'm' => Some(Atom::Symbol(Symbol::TypeApplication(id))),
             _ => None,
         }
     }
@@ -227,7 +227,7 @@ fn parse_displayed_atoms_without_panicking_on_bad_indices() {
         Atom::Symbol(Symbol::GlobalConstant(1)),
         Atom::Symbol(Symbol::ScopedConstant(2)),
         Atom::Variable(3),
-        Atom::Symbol(Symbol::Monomorph(4)),
+        Atom::Symbol(Symbol::TypeApplication(4)),
         Atom::Symbol(Symbol::Synthetic(AtomId::MAX)),
     ] {
         assert_eq!(Atom::parse(&atom.to_string()), Some(atom));

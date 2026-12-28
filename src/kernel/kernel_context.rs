@@ -110,7 +110,9 @@ impl KernelContext {
             Atom::Symbol(crate::atom::Symbol::ScopedConstant(i)) => {
                 self.name_for_local_id(*i).to_string()
             }
-            Atom::Symbol(crate::atom::Symbol::Monomorph(i)) => self.get_monomorph(*i).to_string(),
+            Atom::Symbol(crate::atom::Symbol::TypeApplication(i)) => {
+                self.get_monomorph(*i).to_string()
+            }
             Atom::Variable(i) => format!("x{}", i),
             Atom::Symbol(crate::atom::Symbol::Synthetic(i)) => format!("s{}", i),
         }

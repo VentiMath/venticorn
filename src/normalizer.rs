@@ -1144,7 +1144,7 @@ impl Normalizer {
                 let name = self.map.name_for_local_id(*i).clone();
                 AcornValue::constant_named(name, vec![], acorn_type)
             }
-            Atom::Symbol(crate::atom::Symbol::Monomorph(i)) => {
+            Atom::Symbol(crate::atom::Symbol::TypeApplication(i)) => {
                 AcornValue::Constant(self.map.get_monomorph(*i).clone())
             }
             Atom::Variable(i) => {

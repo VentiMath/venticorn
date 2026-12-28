@@ -578,7 +578,7 @@ mod tests {
         let mut full = Term::new(
             crate::term::ClosedType::new(4),
             crate::term::ClosedType::new(10),
-            Atom::Symbol(crate::atom::Symbol::Monomorph(2)),
+            Atom::Symbol(crate::atom::Symbol::TypeApplication(2)),
             vec![a.clone(), a.clone(), a.clone()],
         );
         let prefix = Term::new(
@@ -636,7 +636,7 @@ mod tests {
         let prefix = Term::new(
             crate::term::ClosedType::new(11),
             crate::term::ClosedType::new(10),
-            Atom::Symbol(crate::atom::Symbol::Monomorph(2)),
+            Atom::Symbol(crate::atom::Symbol::TypeApplication(2)),
             vec![a.clone()],
         );
         let witness = |head, x| {
