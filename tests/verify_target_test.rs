@@ -2237,3 +2237,23 @@ fn rebuilding_never_reuses_a_prior_proof_even_when_it_is_valid() {
         .success());
     assert_eq!(fs::read(&saved).unwrap(), before);
 }
+
+#[test]
+fn list_discovers_names_without_loading_proofs() {
+    let fixture = Fixture::new("list");
+    let dir = fixture.0.join("library/problems");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("exercise.ac"), "theorem unfinished {").unwrap();
+    fs::write(dir.join("default.ac"), "").unwrap();
+    fs::write(dir.join("notes.txt"), "").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_venticorn"))
+        .current_dir(&fixture.0)
+        .args(["--lib", "library", "list"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "base\nbroken\nmain\nproblems\nproblems.exercise\n"
+    );
+}

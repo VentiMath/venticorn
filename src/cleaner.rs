@@ -494,7 +494,7 @@ pub fn clean(
 }
 
 #[test]
-fn clean_all_visits_imported_modules_once_and_skips_exercises() {
+fn clean_all_visits_imported_modules_once_and_includes_exercises() {
     let dir = std::env::temp_dir().join(format!("venticorn-clean-all-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     std::fs::create_dir(dir.join("problems")).unwrap();
@@ -503,10 +503,10 @@ fn clean_all_visits_imported_modules_once_and_skips_exercises() {
     std::fs::write(dir.join("b.ac"), format!("import a\n{sample}")).unwrap();
     std::fs::write(dir.join("problems/task.ac"), sample).unwrap();
     let stats = clean(&dir, Some(&dir), None).unwrap();
-    assert_eq!(stats.removed, 2);
+    assert_eq!(stats.removed, 3);
     assert_eq!(
         std::fs::read_to_string(dir.join("problems/task.ac")).unwrap(),
-        sample
+        std::fs::read_to_string(dir.join("a.ac")).unwrap()
     );
     std::fs::remove_dir_all(dir).unwrap();
 }

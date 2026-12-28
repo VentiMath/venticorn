@@ -582,20 +582,30 @@ impl Project {
         self.add_src_targets()
     }
 
-    /// Register source modules below the selected library, excluding exercises.
+    /// Enumerate import names without elaborating or verifying any module.
+    pub fn source_modules(&self) -> Result<Vec<String>, LoadError> {
+        let mut names = std::collections::BTreeSet::new();
+        for entry in WalkDir::new(&self.src_dir) {
+            let entry = entry.map_err(|error| LoadError(error.to_string()))?;
+            if !entry.file_type().is_file()
+                || entry.path().extension() != Some(std::ffi::OsStr::new("ac"))
+            {
+                continue;
+            }
+            if let ModuleRef::Name(name) = self.module_ref_from_path(entry.path())? {
+                names.insert(name);
+            }
+        }
+        Ok(names.into_iter().collect())
+    }
+
+    /// Register all source modules below the selected library, including exercises.
     pub fn add_src_targets(&mut self) -> Result<(), LoadError> {
         self.scanned_library = false;
         if !self.use_filesystem {
             panic!("cannot add all targets without filesystem access")
         }
-        // Leave exercises under a problems directory out of verification for now.
-        // The project root itself may have any name.
-        let entries = WalkDir::new(&self.src_dir)
-            .into_iter()
-            .filter_entry(|entry| {
-                entry.depth() == 0 || !entry.file_type().is_dir() || entry.file_name() != "problems"
-            });
-        for entry in entries {
+        for entry in WalkDir::new(&self.src_dir) {
             let entry = entry.map_err(|error| LoadError(error.to_string()))?;
             if entry.file_type().is_file() {
                 let path = entry.path();
