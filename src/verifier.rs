@@ -57,6 +57,7 @@ struct RunOptions {
     certificate: Option<crate::certificate::Certificate>,
     verbose: bool,
     dataset: bool,
+    fail_fast: bool,
 }
 
 /// Configuration for one verification run. Each invocation discovers its
@@ -106,6 +107,12 @@ impl Verifier {
     #[cfg(feature = "onnx")]
     pub fn with_generation(mut self, dir: std::path::PathBuf) -> Self {
         self.options.generation = Some(dir);
+        self
+    }
+
+    /// Stop verification at the first unsuccessful goal, including a search warning.
+    pub fn with_fail_fast(mut self, enabled: bool) -> Self {
+        self.options.fail_fast = enabled;
         self
     }
 
@@ -340,6 +347,7 @@ impl PreparedVerification<'_> {
         builder.include_declarations = !print_stats;
         builder.log_when_slow = self.filtered;
         builder.verbose = self.options.verbose;
+        builder.exit_on_warning = self.options.fail_fast;
         builder.cert_override = self.options.certificate.clone();
         builder.log_secondary_errors = self.targeted;
         if let Some(line) = self.options.line {
