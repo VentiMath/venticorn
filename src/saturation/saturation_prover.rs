@@ -61,6 +61,7 @@ struct SearchState {
     // Number of proof steps activated, not counting Factual ones.
     nonfactual_activations: i32,
     expansion_threshold: Option<i32>,
+    initial_queue: usize,
 
     // A failed setup invalidates any previous goal, even if a prefix already
     // produced a contradiction. Compatibility callers can still inspect the error.
@@ -133,6 +134,7 @@ impl SearchState {
             useful_passive: vec![],
             nonfactual_activations: 0,
             expansion_threshold: None,
+            initial_queue: 0,
             setup: Ok(None),
         }
     }
@@ -216,17 +218,36 @@ impl SearchState {
         self.final_step = Some(ProofStep::passive_contradiction(&self.useful_passive));
     }
 
-    // Give specific inferences a head start. A small rewrite backlog is
-    // cheap to release. For sparse queues with many more deferred choices,
-    // bring them into play early enough to explore their consequences.
+    // Sample once at each decision point, even across interactive slices.
+    // Very cheap and overwhelmingly large backlogs both favor early release.
     fn expansion_delay(facts: usize, live: usize, deferred: usize) -> i32 {
-        if deferred < live / 2 || (live < 10_000 && deferred >= live.saturating_mul(3)) {
+        if deferred < live / 2 || deferred / 8 >= live || (live < 16_000 && deferred / 3 >= live) {
             500
         } else if facts < 1000 {
-            1000
+            if live >= 16_000 && deferred <= live.saturating_add(live / 3) {
+                1250
+            } else if facts >= 500 && live < 16_000 && deferred >= live + live * 3 / 4 {
+                750
+            } else {
+                1000
+            }
         } else {
             1500
         }
+    }
+
+    // Leave a rapidly growing queue alone. Otherwise release when the
+    // deferred queue has a moderate lead or has begun to dominate.
+    // Avoid releasing an expensive wave when specific work is still cheap.
+    fn reconsider_expansion(initial: usize, live: usize, deferred: usize) -> bool {
+        if live > initial.saturating_mul(3) || live == 0 {
+            return false;
+        }
+        let surplus = deferred.saturating_sub(live);
+        let moderate = surplus > live / 3 && surplus < live / 2;
+        let heavy =
+            surplus > live.saturating_add(live / 4) && surplus < live.saturating_add(live / 2);
+        moderate || heavy
     }
 
     // Activates the next clause from the queue, unless we're already done.
@@ -241,13 +262,14 @@ impl SearchState {
             return true;
         }
 
-        // Sample the queue once. Cache the choice across interactive slices,
+        // Cache the samples across interactive slices,
         // but always respect a smaller remaining search budget.
         let threshold = if threshold > 500
             && self.nonfactual_activations >= 500
             && self.active_set.expansions_pending()
         {
             let release = *self.expansion_threshold.get_or_insert_with(|| {
+                self.initial_queue = self.passive_set.len();
                 let facts = self
                     .active_set
                     .len()
@@ -258,7 +280,17 @@ impl SearchState {
                     self.active_set.expansion_count(),
                 )
             });
-            threshold.min(release)
+            if release == 1500 && self.nonfactual_activations >= 1000 && self.initial_queue != 0 {
+                let initial = std::mem::take(&mut self.initial_queue);
+                if Self::reconsider_expansion(
+                    initial,
+                    self.passive_set.len(),
+                    self.active_set.expansion_count(),
+                ) {
+                    self.expansion_threshold = Some(1000);
+                }
+            }
+            threshold.min(self.expansion_threshold.unwrap_or(release))
         } else {
             threshold
         };
@@ -1703,6 +1735,21 @@ fn sample_queue_and_premise_pressure_before_expanding() {
     assert_eq!(SearchState::expansion_delay(1500, 8_000, 25_000), 500);
     assert_eq!(SearchState::expansion_delay(400, 12_000, 20_000), 1000);
     assert_eq!(SearchState::expansion_delay(2000, 12_000, 20_000), 1500);
+    assert_eq!(SearchState::expansion_delay(2000, 20_000, 160_000), 500);
+    assert_eq!(SearchState::expansion_delay(700, 16_000, 20_000), 1250);
+    assert_eq!(SearchState::expansion_delay(700, 12_000, 21_000), 750);
+    assert!(SearchState::reconsider_expansion(10_000, 24_000, 33_000));
+    assert!(SearchState::reconsider_expansion(10_000, 24_000, 57_000));
+    assert!(!SearchState::reconsider_expansion(10_000, 24_000, 30_000));
+    assert!(!SearchState::reconsider_expansion(10_000, 24_000, 66_000));
+    assert_eq!(SearchState::expansion_delay(400, 12_000, 21_000), 1000);
+    assert!(!SearchState::reconsider_expansion(10_000, 32_000, 40_000));
+    assert!(!SearchState::reconsider_expansion(10_000, 24_000, 100_000));
+    assert!(!SearchState::reconsider_expansion(
+        usize::MAX,
+        usize::MAX,
+        usize::MAX
+    ));
     assert_eq!(
         SearchState::expansion_delay(2000, usize::MAX, usize::MAX),
         1500
