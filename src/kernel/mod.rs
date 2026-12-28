@@ -65,3 +65,5 @@ pub mod fingerprint;
 
 pub mod term_graph;
 pub use term_graph as equality_graph;
+
+pub(crate) mod certificate_step;
