@@ -253,3 +253,41 @@ fn a_boolean_result_is_always_available() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn identity_supplies_a_function_without_a_point() {
+    assert_eq!(
+        check(
+            r#"
+        let inhabitant[T]: T -> T satisfy {
+            true
+        }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn projection_can_select_a_later_argument() {
+    assert_eq!(
+        check(
+            r#"
+        let project[T, U]: (T, U) -> U satisfy { true }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn projection_cannot_change_the_result_type() {
+    assert_eq!(
+        check(
+            r#"
+        let project[T, U, V]: (T, U) -> V satisfy { true }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
