@@ -921,8 +921,7 @@ fn keep_distinct_parameters_in_explicit_predicate_calls() {
 
 #[test]
 fn specialize_a_hidden_parameter_at_a_visible_class_instance() {
-    verify_succeeds(
-        r#"
+    let source = r#"
     type Nat: axiom
 
     typeclass N: Neg {
@@ -953,8 +952,9 @@ fn specialize_a_hidden_parameter_at_a_visible_class_instance() {
     theorem goal {
         foo implies baz
     }
-    "#,
-    );
+    "#;
+    verify_fails(source);
+    verify_succeeds(&source.replace("type Nat: axiom", "type Nat: axiom\nlet point: Nat = axiom"));
 }
 
 #[test]
@@ -993,8 +993,7 @@ fn a_hidden_parameter_cannot_assume_a_missing_instance() {
 
 #[test]
 fn share_an_arbitrary_witness_across_successive_implications() {
-    verify_succeeds(
-        r#"
+    let source = r#"
     type Thing: axiom
     let f: Thing -> Bool = axiom
     let g: Thing -> Bool = axiom
@@ -1003,8 +1002,12 @@ fn share_an_arbitrary_witness_across_successive_implications() {
     axiom next(x: Thing) { f(x) implies g(x) }
     axiom finish(x: Thing) { g(x) implies done }
     theorem goal { done }
-    "#,
-    );
+    "#;
+    verify_fails(source);
+    verify_succeeds(&source.replace(
+        "type Thing: axiom",
+        "type Thing: axiom\nlet point: Thing = axiom",
+    ));
 }
 
 #[test]

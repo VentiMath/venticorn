@@ -30,8 +30,8 @@ pub struct ProofScope {
 
 impl ProofScope {
     pub(crate) fn record_input(&mut self, ty: &AcornType) {
-        // A concrete binder adds no information about the rigid parameters.
-        if ty.has_arbitrary() && !ty.has_generic() {
+        // An abstract concrete datatype may be empty just like a rigid parameter.
+        if !ty.has_generic() && !self.inhabited(ty) {
             Arc::make_mut(&mut self.inputs).insert(ty.clone());
         }
     }
@@ -52,12 +52,10 @@ impl ProofScope {
                                 .is_some_and(|bases| !bases.is_disjoint(&self.providers))
                     })
             }
-            AcornType::Data(owner, args) => {
-                !ty.has_generic()
-                    && (self.nullary.contains(owner)
-                        || args.is_empty()
-                        || self.has_input(ty)
-                        || args.iter().all(|arg| self.inhabited(arg)))
+            AcornType::Data(owner, _) => {
+                // Arity is not evidence. In particular, a type axiom promises
+                // no constructor, and a family may have other empty fields.
+                !ty.has_generic() && (self.nullary.contains(owner) || self.has_input(ty))
             }
             AcornType::Function(f) => {
                 !ty.has_generic()

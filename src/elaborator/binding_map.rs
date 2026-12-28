@@ -1500,10 +1500,7 @@ impl BindingMap {
         constructor: Option<(AcornType, usize, usize)>,
     ) -> &PotentialValue {
         assert_eq!(owner.module_id, self.module_id);
-        if !params.is_empty()
-            && constructor.is_some()
-            && matches!(&ty, AcornType::Data(family, _) if family == owner)
-        {
+        if constructor.is_some() && matches!(&ty, AcornType::Data(family, _) if family == owner) {
             self.proof_scope.record_nullary(owner.clone());
         }
         let key = LocalName::attribute(&owner.name, member);
@@ -1619,6 +1616,11 @@ impl BindingMap {
                 !definition.as_ref().is_some_and(AcornValue::has_arbitrary),
                 "generic definition cannot capture arbitrary types in {name}"
             );
+        }
+        // A declaration with no open parameters supplies its exact type.
+        // Never infer a result just because a function could return it.
+        if params.is_empty() && matches!(constant_type, AcornType::Data(..)) {
+            self.proof_scope.record_input(&constant_type);
         }
         self.record_constant_name(&local_name, name);
         let value = PotentialValue::constant_named(global_name, constant_type, params);
