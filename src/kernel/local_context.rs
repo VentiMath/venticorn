@@ -308,9 +308,7 @@ impl SignatureContext {
                 let declared = self.get(id).ok_or("missing declaration")?;
                 let valid = match a {
                     TypeAtom::Variable(_) => declared.is_universe(),
-                    TypeAtom::Constrained(_, class) => {
-                        declared.atom() == Some(TypeAtom::Class(class))
-                    }
+                    TypeAtom::Constrained(_, class) => declared.class_symbol() == Some(class),
                     TypeAtom::IndexVariable(_, domain) => {
                         store.resolve_expression(declared) == Ok(domain)
                     }
