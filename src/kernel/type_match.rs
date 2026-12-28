@@ -450,3 +450,22 @@ fn remapping_an_alias_into_its_own_function_domain_fails() {
     assert_eq!(m.unify((b, y.view()), (a, arrow.view())), Ok(false));
     assert_eq!(m.unify((b, y.view()), (a, boolean.view())), Ok(true));
 }
+
+#[test]
+fn a_function_is_not_an_instance_of_a_parameter_bound() {
+    use super::type_expression::TypeExpression as T;
+    let mut k = TypeStore::new();
+    let class = k.add_typeclass(&crate::acorn_type::Typeclass {
+        module_id: crate::module::ModuleId(6),
+        name: "Ordered".into(),
+    });
+    let x = T::atom(TypeAtom::Constrained(0, class));
+    let arrow = T::boolean().pi(T::boolean()).unwrap();
+    for (l, r) in [(&x, &arrow), (&arrow, &x)] {
+        let mut m = TypeMatch::new(&k);
+        assert_eq!(
+            m.unify((Scope::LEFT, l.view()), (Scope::RIGHT, r.view())),
+            Ok(false)
+        );
+    }
+}
