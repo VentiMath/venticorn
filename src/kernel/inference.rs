@@ -89,9 +89,6 @@ impl Clause {
         }
         let (fixed, inputs) = long.args().split_at(long.args().len() - n);
         let other = &short.args()[..short.args().len() - n];
-        if !other.is_empty() && fixed.len() != other.len() {
-            return None;
-        }
         if fixed.iter().chain(other).any(Term::has_any_variable) {
             return None;
         }
