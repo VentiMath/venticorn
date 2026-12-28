@@ -645,3 +645,35 @@ impl TypeView<'_> {
         TypeExpression::from_components(data)
     }
 }
+
+#[test]
+fn specialize_with_an_arrow_nested_in_a_constructor() {
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut k = TypeStore::new();
+    let g = k
+        .declare_constructor(Datatype::new(ModuleId(7), "Box".into()), 1)
+        .unwrap();
+    let wrap = |arg| {
+        TypeExpression::atom(TypeAtom::Ground(g))
+            .apply(arg)
+            .unwrap()
+    };
+    let arrow = TypeExpression::boolean()
+        .pi(TypeExpression::boolean())
+        .unwrap();
+    let sig = k
+        .signature(
+            vec![TypeExpression::universe()],
+            wrap(TypeExpression::bound(0)),
+        )
+        .unwrap();
+    assert_eq!(
+        k.specialize_signature(sig.view(), arrow.view()),
+        Ok(wrap(arrow.clone()))
+    );
+    let nested = wrap(arrow.clone());
+    assert!(k.check_type_expression(nested.view()).is_ok());
+    assert!(k
+        .check_type_expression(arrow.apply(nested).unwrap().view())
+        .is_err());
+}
