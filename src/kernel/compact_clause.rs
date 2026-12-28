@@ -556,3 +556,21 @@ fn extensionality_recovers_residual_types_for_two_fixed_prefixes() {
     assert!(reduce("c0(x0, x0) = c1(c3, x0)").is_none());
     assert!(reduce("c0(c2, x0) != c1(c3, x0)").is_none());
 }
+
+#[test]
+fn extensionality_aligns_inputs_from_the_right() {
+    use crate::acorn_type::AcornType;
+    use AcornType::Bool;
+    let f = |n| AcornType::new_functional(vec![Bool; n], Bool);
+    let (k, _) =
+        super::kernel_context::KernelContext::test_constants(&[f(3), f(2), Bool, Bool], true);
+    let local = LocalContext::booleans(2);
+    let parse = |s| ThinClause::parse_with_context(s, &local, &k).unwrap();
+    let reduce = |s| parse(s).extensionality(&k).unwrap();
+    let expected = parse("c0(c2, c3) = c1(c2)").materialize(&k).unwrap();
+    for s in ["c0(c2, c3, x0) = c1(c2, x0)", "c1(c2, x0) = c0(c2, c3, x0)"] {
+        assert_eq!(reduce(s).unwrap().materialize(&k).unwrap(), expected);
+    }
+    assert!(reduce("c0(c2, x0, x0) = c1(c2, x0)").is_none());
+    assert!(reduce("c0(c2, c3, x0) = c1(c2, x1)").is_none());
+}
