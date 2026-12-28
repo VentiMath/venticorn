@@ -1003,10 +1003,21 @@ impl<'ctx> Evaluator<'ctx> {
         expected_type: Option<&AcornType>,
     ) -> elaboration::Result<AcornValue> {
         let potential = self.evaluate_potential_value(stack, expression, expected_type)?;
+        self.complete_value(potential, expected_type, expression)
+    }
+
+    /// Resolve the remaining formals at a value boundary. Both bare
+    /// identifiers and delayed operands must pass the same final type check.
+    fn complete_value(
+        &self,
+        potential: PotentialValue,
+        expected: Option<&AcornType>,
+        source: &dyn ErrorSource,
+    ) -> elaboration::Result<AcornValue> {
         let value = TypeUnifier::new(self.bindings.proof_scope())
-            .maybe_resolve_value(potential, expected_type, expression)?
-            .value(expression)?;
-        value.check_type(expected_type, expression)?;
+            .maybe_resolve_value(potential, expected, source)?
+            .value(source)?;
+        value.check_type(expected, source)?;
         Ok(value)
     }
 
@@ -1127,10 +1138,7 @@ impl<'ctx> Evaluator<'ctx> {
                         PotentialValue::Unresolved(_) => {
                             let rhs = self.evaluate_value_with_stack(stack, right, None)?;
                             let ty = rhs.get_type();
-                            let value = TypeUnifier::new(self.bindings.proof_scope())
-                                .maybe_resolve_value(lhs, Some(&ty), left.as_ref())?
-                                .value(left.as_ref())?;
-                            value.check_type(Some(&ty), left.as_ref())?;
+                            let value = self.complete_value(lhs, Some(&ty), left.as_ref())?;
                             (value, rhs)
                         }
                     };
