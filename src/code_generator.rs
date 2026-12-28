@@ -957,7 +957,13 @@ fn rendered_choice(
     let mut lines = Vec::new();
     generator.define_witnesses(&[0], &n, &mut lines).unwrap();
     assert_eq!(lines.len(), 1);
-    (lines.pop().unwrap(), n)
+    let code = lines.pop().unwrap();
+    let mut checker = crate::checker::Checker::new();
+    let mut bindings = std::borrow::Cow::Borrowed(&env.bindings);
+    checker
+        .check_code(&code, &project, &mut bindings, &n, &mut n.clone())
+        .unwrap();
+    (code, n)
 }
 
 #[test]

@@ -713,7 +713,7 @@ impl Checker {
     }
 
     #[cfg(test)]
-    fn check_code(
+    pub(crate) fn check_code(
         &mut self,
         code: &str,
         project: &Project,
