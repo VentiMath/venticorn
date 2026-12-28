@@ -141,6 +141,16 @@ impl SyntheticKey {
                 for literal in &mut clause.literals {
                     literal.normalize_var_ids(&mut slots);
                 }
+                // Stable clause order ignores some variable identities. Break
+                // ties after witness slots have been restored, then renumber
+                // only the local variables in the new encounter order.
+                if clause.literals.len() > 1 {
+                    clause.literals.sort_unstable();
+                    slots.truncate(ids.len());
+                    for literal in &mut clause.literals {
+                        literal.normalize_var_ids(&mut slots);
+                    }
+                }
                 clause
             })
             .collect();
