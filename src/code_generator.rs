@@ -967,4 +967,6 @@ fn generated_witness_uses_the_rigid_type_in_scope() {
     env.bindings.add_arbitrary_type("Element");
     let (code, _) = rendered_choice(&env, "exists(x: Element) { foo(x) }");
     assert!(code.starts_with("let s0: Element satisfy"), "{code}");
+    assert!(code.contains("foo(s0)"), "{code}");
+    assert!(!code.contains("s0["), "{code}");
 }
