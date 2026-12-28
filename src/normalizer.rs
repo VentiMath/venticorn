@@ -736,6 +736,21 @@ impl Normalizer {
         if !premise.has_any_variable() {
             return Ok(None);
         }
+        // False denotes a signed literal, not a standalone kernel term.
+        // Substitute in source space in that case, keeping the premise intact
+        // for the independent universal lookup. Never simplify the disjunction.
+        if app
+            .args
+            .iter()
+            .any(|arg| matches!(arg, AcornValue::Bool(false)))
+        {
+            let ground = value.clone().expand_lambdas(0);
+            let instance = self.value_to_exact_clause(&ground)?;
+            if instance.has_any_variable() {
+                return Err("unbound variable in premise".into());
+            }
+            return Ok(Some((premise, instance)));
+        }
         let mut substitution = crate::variable_map::VariableMap::new();
         for (i, (ty, arg)) in params.iter().zip(&app.args).enumerate() {
             if ty != &arg.get_type() {
@@ -2316,4 +2331,29 @@ fn exact_conjunctions_round_trip_through_source_with_separate_binders() {
     assert!(n
         .value_to_exact_clauses(&parse("p(zero) and (q(zero) implies p(zero))"))
         .is_err());
+}
+
+#[cfg(all(test, feature = "bigcert"))]
+#[test]
+fn explicit_application_preserves_boolean_signs_and_parameter_order() {
+    let var = |i| AcornValue::Variable(i, AcornType::Bool);
+    let body = AcornValue::or(var(1), var(0).negate());
+    let lambda = AcornValue::lambda(vec![AcornType::Bool; 2], body);
+    let applied = AcornValue::apply(
+        lambda,
+        vec![AcornValue::Bool(true), AcornValue::Bool(false)],
+    );
+    let (premise, result) = Normalizer::new()
+        .applied_premise(&applied)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        premise.literals[0].left,
+        Term::atom(crate::term::BOOL, Atom::Variable(1))
+    );
+    assert_eq!(result.len(), 2);
+    assert!(result
+        .literals
+        .iter()
+        .all(|lit| !lit.positive && lit.left == lit.right));
 }
