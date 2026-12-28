@@ -289,6 +289,13 @@ impl Literal {
 
     // An extension of the kbo ordering on literals.
     // Ignores sign.
+    pub(crate) fn stable_cmp(&self, other: &Literal) -> Ordering {
+        self.positive
+            .cmp(&other.positive)
+            .then_with(|| other.left.stable_cmp(&self.left))
+            .then_with(|| other.right.stable_cmp(&self.right))
+    }
+
     pub fn extended_kbo_cmp(&self, other: &Literal) -> Ordering {
         let left_cmp = self.left.extended_kbo_cmp(&other.left);
         if left_cmp != Ordering::Equal {
@@ -434,4 +441,15 @@ impl Literal {
                 .chain(self.right.iter_vars())
                 .any(|(_, ty)| domains.contains(&ty))
     }
+}
+
+#[test]
+fn stable_literal_order_compares_the_right_side_before_variable_ids() {
+    let x = Literal::parse("c0(x3, x5) = c1");
+    let y = Literal::parse("c0(x0, x2) = c1");
+    let z = Literal::parse("c0(x0, x2) = c2");
+    assert_eq!(x.stable_cmp(&y), Ordering::Equal);
+    assert_eq!(x.stable_cmp(&z), y.stable_cmp(&z));
+    assert_ne!(x.stable_cmp(&z), Ordering::Equal);
+    assert_ne!(x.cmp(&y), Ordering::Equal);
 }
