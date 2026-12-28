@@ -1928,6 +1928,42 @@ mod tests {
     }
 
     #[test]
+    fn a_trace_cannot_assign_two_values_to_one_premise_variable() {
+        let n = Normalizer::new();
+        let base = ProofStep::mock("not c0(x0) or not c1(x0)");
+        let first = ProofStep::mock("c0(c2)");
+        for (second, valid) in [("c1(c2)", true), ("c1(c3)", false)] {
+            let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
+            let second = ProofStep::mock(second);
+            for (id, step) in [&base, &first, &second].into_iter().enumerate() {
+                proof.add_step(ProofStepId::Active(id), step);
+            }
+            let mut step = ProofStep::resolution(0, &base, 1, &first, Clause::impossible());
+            step.simplification_rules.push(2);
+            step.trace = Some(
+                base.clause
+                    .literals
+                    .iter()
+                    .map(|lit| LiteralTrace::Eliminated {
+                        step: if lit.left.head() == first.clause.literals[0].left.head() {
+                            1
+                        } else {
+                            2
+                        },
+                        flipped: false,
+                    })
+                    .collect(),
+            );
+            assert_eq!(
+                proof.reconstruct_step(&step, VariableMap::new()).is_ok(),
+                valid
+            );
+            step.trace.as_mut().unwrap().pop();
+            assert!(proof.reconstruct_step(&step, VariableMap::new()).is_err());
+        }
+    }
+
+    #[test]
     fn recover_bound_input_and_reject_invalid_trace() {
         let n = Normalizer::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
