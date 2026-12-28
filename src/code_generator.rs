@@ -53,6 +53,7 @@ impl<'a> ProofRenderer<'a> {
         step: &crate::proof::GroundStep,
         lines: &mut Vec<String>,
     ) -> Result<bool, Error> {
+        application.check_scope().map_err(Error::internal)?;
         // Witness declarations and applications must share a single namespace.
         // A lifted lambda still needs the ordinary inlining path below.
         if step.clause.has_synthetic() {
