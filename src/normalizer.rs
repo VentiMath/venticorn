@@ -1012,18 +1012,9 @@ impl Normalizer {
         // Keep the checked equation and its source. Generic class members must
         // retain their own symbol when the same law is used at several types.
         self.premises.insert_fact(fact, demand);
-        let propositions = self.premises.take_monomorphic();
-        self.append_propositions(propositions.into_iter().map(Ok), steps)
-            .map_err(|message| BuildError::new(range, message))
-    }
-
-    fn append_propositions(
-        &mut self,
-        propositions: impl IntoIterator<Item = Result<MonomorphicProposition, String>>,
-        steps: &mut Vec<ProofStep>,
-    ) -> Result<(), String> {
-        for proposition in propositions {
-            self.normalize_monomorphic_steps(proposition?, steps)?;
+        for proposition in self.premises.take_monomorphic() {
+            self.normalize_monomorphic_steps(proposition, steps)
+                .map_err(|message| BuildError::new(range, message))?;
         }
         Ok(())
     }
@@ -1036,16 +1027,15 @@ impl Normalizer {
         facts: impl IntoIterator<Item = Fact>,
         steps: &mut Vec<ProofStep>,
     ) -> Result<(), String> {
-        self.append_propositions(
-            facts.into_iter().filter_map(|fact| {
-                fact.into_proposition().map(|(proposition, _)| {
-                    proposition
-                        .into_monomorphic()
-                        .map_err(|_| "cannot normalize unresolved proposition metadata".to_string())
-                })
-            }),
-            steps,
-        )
+        for fact in facts {
+            if let Some((proposition, _)) = fact.into_proposition() {
+                let closed = proposition
+                    .into_monomorphic()
+                    .map_err(|_| "cannot normalize unresolved proposition metadata".to_string())?;
+                self.normalize_monomorphic_steps(closed, steps)?;
+            }
+        }
+        Ok(())
     }
 
     // Compatibility wrapper for callers requesting a fresh collection.
