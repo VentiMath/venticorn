@@ -588,3 +588,27 @@ fn excluded_middle_inside_an_existential_still_needs_an_element() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn a_function_input_is_not_an_inhabitant_of_its_domain() {
+    assert_eq!(
+        check(
+            r#"
+    theorem goal[T](test: T -> Bool) { exists(x: T) { true } }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn a_function_result_supplies_a_witness_given_its_input() {
+    assert_eq!(
+        check(
+            r#"
+    theorem goal[T](f: Bool -> T) { exists(x: T) { x = f(true) } }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
