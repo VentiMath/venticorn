@@ -918,3 +918,75 @@ fn keep_distinct_parameters_in_explicit_predicate_calls() {
     "#,
     );
 }
+
+#[test]
+fn specialize_a_hidden_parameter_at_a_visible_class_instance() {
+    verify_succeeds(
+        r#"
+    type Nat: axiom
+
+    typeclass N: Neg {
+        neg: N -> N
+    }
+
+    let nat_neg: Nat -> Nat = axiom
+
+    instance Nat: Neg {
+        let neg: Nat -> Nat = nat_neg
+    }
+
+    let foo: Bool = axiom
+    let baz: Bool = axiom
+
+    define bar[T: Neg](x: T) -> Bool {
+        axiom
+    }
+
+    axiom foo_imp_bar[T: Neg](x: T) {
+        foo implies bar[T](x)
+    }
+
+    axiom bar_imp_baz[T: Neg](x: T) {
+        bar[T](x) implies baz
+    }
+
+    theorem goal {
+        foo implies baz
+    }
+    "#,
+    );
+}
+
+#[test]
+fn a_hidden_parameter_cannot_assume_a_missing_instance() {
+    verify_fails(
+        r#"
+    type Nat: axiom
+
+    typeclass N: Neg {
+        neg: N -> N
+    }
+
+    let nat_neg: Nat -> Nat = axiom
+
+    let foo: Bool = axiom
+    let baz: Bool = axiom
+
+    define bar[T: Neg](x: T) -> Bool {
+        axiom
+    }
+
+    axiom foo_imp_bar[T: Neg](x: T) {
+        foo implies bar[T](x)
+    }
+
+    axiom bar_imp_baz[T: Neg](x: T) {
+        bar[T](x) implies baz
+    }
+
+    theorem goal {
+        foo implies baz
+    }
+    "#,
+    );
+}
