@@ -508,3 +508,34 @@ fn replay_composition_returning_a_function() {
     "#,
     );
 }
+
+#[test]
+fn keep_declaration_order_when_a_witness_uses_the_second_slot_first() {
+    verify_succeeds(
+        r#"
+    structure Container[T] {
+        member: T -> Bool
+    }
+
+    define all_contain[K, I](f: I -> Container[K], x: K) -> Bool {
+        forall(i: I) {
+            f(i).member(x)
+        }
+    }
+
+    type Nat: axiom
+    type Item: axiom
+
+    axiom all_contain_witness[K, I](f: I -> Container[K], x: K) {
+        not all_contain[K, I](f, x) implies exists(i: I) { not f(i).member(x) }
+    }
+
+    let f: Nat -> Container[Item] = axiom
+    let x: Item = axiom
+
+    theorem goal {
+        not all_contain[Item, Nat](f, x) implies exists(n: Nat) { not f(n).member(x) }
+    }
+    "#,
+    );
+}
