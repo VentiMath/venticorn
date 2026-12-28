@@ -429,6 +429,8 @@ pub struct VerificationArgs {
     /// Verify a module, an .ac file or piped source (-). Omit to verify the library.
     /// Piped source is verified without caching.
     target: Option<String>,
+    #[clap(value_name = "LINE", requires = "target")]
+    position: Option<u32>,
 
     /// Verify piped input after the contents of FILE in memory. Requires target -.
     #[clap(
@@ -468,7 +470,49 @@ pub struct VerificationArgs {
     verify: bool,
 }
 
+/// Accept module:line and file:line as well as the two separate line forms.
+/// A drive prefix or a colon in a directory name belongs to the path.
+pub fn parse_location(
+    target: &mut Option<String>,
+    position: Option<u32>,
+    flag: Option<u32>,
+) -> Option<u32> {
+    let fail =
+        |msg: &str| -> ! { clap::Error::raw(clap::error::ErrorKind::ValueValidation, msg).exit() };
+    let mut line = flag;
+    if let Some(pos) = position {
+        if line.replace(pos).is_some() {
+            fail("specify a line only once");
+        }
+    }
+    if let Some(name) = target {
+        if let Some((base, suffix)) = name.rsplit_once(':') {
+            if suffix.bytes().all(|b| b.is_ascii_digit()) {
+                if base.is_empty() || line.is_some() {
+                    fail("expected one target and one line");
+                }
+                line = Some(
+                    suffix
+                        .parse()
+                        .unwrap_or_else(|_| fail("invalid source line")),
+                );
+                name.truncate(base.len());
+            }
+        }
+    }
+    line
+}
+
 impl VerificationArgs {
+    pub fn take_location(&mut self, flag: Option<u32>) -> Option<u32> {
+        let target = if self.module.is_some() {
+            &mut self.module
+        } else {
+            &mut self.target
+        };
+        parse_location(target, self.position.take(), flag)
+    }
+
     pub fn library(&self) -> Option<&std::path::Path> {
         self.library.as_deref()
     }

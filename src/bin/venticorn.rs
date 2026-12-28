@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use venticorn::doc_generator::DocGenerator;
 use venticorn::project::Project;
 use venticorn::server::{run_server, ServerArgs};
-use venticorn::verifier::VerificationArgs;
+use venticorn::verifier::{parse_location, VerificationArgs};
 
 #[derive(Parser)]
 #[command(
@@ -66,11 +66,14 @@ enum Command {
         /// Module name or source file.
         target: String,
         /// Source line counting from one.
-        line: u32,
+        position: Option<u32>,
+        #[arg(long)]
+        line: Option<u32>,
     },
     /// Search again and check fresh certificates without reading or writing caches.
     Reprove {
         target: Option<String>,
+        position: Option<u32>,
         /// Stop after the first unsuccessful goal.
         #[arg(long)]
         fail_fast: bool,
@@ -88,11 +91,12 @@ enum Command {
     Reverify {
         /// Module name or file to replay. Omit to check the whole library.
         target: Option<String>,
+        position: Option<u32>,
         /// Check only the selected one-based source line.
         #[arg(long, requires = "target")]
         line: Option<u32>,
         /// Replay a JSON certificate for this single goal without using the saved entry.
-        #[arg(long, requires = "line")]
+        #[arg(long)]
         cert: Option<String>,
     },
 }
@@ -148,7 +152,17 @@ fn main() -> ExitCode {
             args.verification = options;
             args.line = line;
         }
-        Some(Command::Select { target, line }) => {
+        Some(Command::Select {
+            target,
+            position,
+            line,
+        }) => {
+            let mut name = Some(target);
+            let Some(line) = parse_location(&mut name, position, line) else {
+                eprintln!("select requires a line");
+                return ExitCode::FAILURE;
+            };
+            let target = name.unwrap();
             let selected = std::env::current_dir()
                 .map_err(|e| e.to_string())
                 .and_then(|start| args.verification.select(&start, target, line));
@@ -181,13 +195,15 @@ fn main() -> ExitCode {
             };
         }
         Some(Command::Reprove {
-            target,
+            mut target,
+            position,
             fail_fast,
             timeout,
             line,
             #[cfg(feature = "onnx")]
             generative,
         }) => {
+            let line = parse_location(&mut target, position, line);
             let verifier = args
                 .verification
                 .reprove(target)
@@ -204,7 +220,13 @@ fn main() -> ExitCode {
                 None => verifier.run(),
             };
         }
-        Some(Command::Reverify { target, line, cert }) => {
+        Some(Command::Reverify {
+            mut target,
+            position,
+            line,
+            cert,
+        }) => {
+            let line = parse_location(&mut target, position, line);
             if let Some(json) = cert {
                 match serde_json::from_str::<venticorn::certificate::Certificate>(&json) {
                     Ok(c) => supplied = Some(c),
@@ -244,6 +266,7 @@ fn main() -> ExitCode {
             extension_root: Some(root),
         });
     }
+    args.line = args.verification.take_location(args.line);
     let mut verifier = args.verification.verifier_for_run(args.line.is_some());
     if let Some(cert) = supplied {
         verifier = verifier.with_certificate(cert);

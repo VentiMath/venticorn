@@ -2099,3 +2099,23 @@ fn search_timeout_must_be_a_positive_finite_number() {
         .status
         .success());
 }
+
+#[test]
+fn line_forms_select_the_same_goal_and_reject_duplicates() {
+    let f = Fixture::new("source_line_forms");
+    assert!(f.run(&["--certs", "main"]).status.success());
+    for op in ["verify", "reprove", "select", "reverify"] {
+        for args in [
+            &[op, "main:2"][..],
+            &[op, "main", "2"],
+            &[op, "main", "--line", "2"],
+        ] {
+            let out = f.cli(args);
+            assert!(out.status.success(), "{args:?}: {}", text(&out));
+        }
+        assert!(!f.cli(&[op, "main:2", "2"]).status.success());
+        assert!(!f.cli(&[op, "main:2", "--line", "2"]).status.success());
+    }
+    assert!(f.run(&["main:2"]).status.success());
+    assert!(f.cli(&["main", "2"]).status.success());
+}
