@@ -139,7 +139,12 @@ fn pending_generic_names_cannot_create_alias_facts() {
     let error = env
         .add_statement(&mut Project::new_mock(), &statement)
         .unwrap_err();
-    assert_eq!(error.message(), "value pending requires type arguments");
+    // The right operand now supplies a target for inference. A generic
+    // function cannot specialize to a Boolean value.
+    assert_eq!(
+        error.message(),
+        "return value expected type Bool, but got T -> T"
+    );
     assert_eq!(error.range().start.character, 18);
     assert_eq!(error.range().end.character, 25);
     assert!(!env.bindings.has_identifier("alias"));
