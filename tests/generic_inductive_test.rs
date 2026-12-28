@@ -449,3 +449,12 @@ fn match_arms_can_return_conditionals_with_non_boolean_results() {
     );
     assert_eq!(report.num_success, 2);
 }
+
+#[test]
+fn a_wrapper_cannot_hide_a_recursive_argument_to_a_predicate() {
+    let mut env = Environment::new_test();
+    env.add("structure Predicate[T] {\n test: T -> Bool\n}");
+    env.add("structure Wrapper[U] {\n field: Predicate[U]\n}");
+    env.bad("inductive Bad {\n base\n rec(Wrapper[Bad])\n}");
+    env.add("inductive Good {\n base\n rec(Wrapper[Bool], Good)\n}");
+}
