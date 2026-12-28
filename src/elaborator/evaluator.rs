@@ -1186,9 +1186,16 @@ impl<'ctx> Evaluator<'ctx> {
                 },
             },
             Expression::Apply(function_expr, args_expr) => {
-                if let Expression::GenericBinder(token, formals, args, body, _) =
-                    function_expr.as_ref()
-                {
+                // Grouping may surround a polymorphic expression without
+                // changing which type arguments belong to its binder.
+                let mut callee = function_expr.as_ref();
+                while let Expression::Grouping(open, inner, _) = callee {
+                    if open.token_type != TokenType::LeftParen {
+                        break;
+                    }
+                    callee = inner;
+                }
+                if let Expression::GenericBinder(token, formals, args, body, _) = callee {
                     let Expression::Grouping(_, arguments, _) = args_expr.as_ref() else {
                         return Err(
                             token.error("generic function requires explicit type arguments")
