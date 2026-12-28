@@ -13,13 +13,20 @@ struct Args {
     /// Collect training data from fresh proof searches.
     #[arg(long, conflicts_with_all = ["certs","verify","generate_training"])]
     dataset: bool,
+    #[arg(long)]
+    line: Option<u32>,
 }
 
 fn main() -> std::process::ExitCode {
     venticorn::verifier::init_tracing();
-    let args = Args::parse();
-    args.verification
-        .verifier_for_run(args.dataset)
-        .with_dataset(args.dataset)
-        .run()
+    let mut args = Args::parse();
+    let line = args.verification.take_location(args.line);
+    let verifier = args
+        .verification
+        .verifier_for_run(args.dataset || line.is_some())
+        .with_dataset(args.dataset);
+    match line {
+        Some(i) => verifier.with_line(i).with_verbose(true).run(),
+        None => verifier.run(),
+    }
 }
