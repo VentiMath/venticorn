@@ -1,4 +1,4 @@
-//! Shared CPU runtime for scoring and optional text generation.
+//! Shared CPU runtime for clause scoring and tactics.
 use ort::execution_providers::CPUExecutionProvider;
 use std::error::Error;
 use std::sync::OnceLock;

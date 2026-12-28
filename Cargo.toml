@@ -14,10 +14,9 @@ validate = []
 default = ["onnx"]
 # Accepted for existing build commands. All builds now store compact definitions.
 thin = []
-onnx = ["dep:ort", "dep:rand", "dep:tokenizers"]
+onnx = ["dep:ort", "dep:rand"]
 
 [dependencies]
-tokenizers = { version = "0.20", default-features = false, features = ["onig"], optional = true }
 blake3 = "1.5"
 chrono = "0.4.31"
 clap = { version = "4.5.17", features = ["derive"] }
@@ -62,11 +61,6 @@ name = "venticornserver"
 test = false
 
 [[bin]]
-name = "profile_generation"
-test = false
-required-features = ["onnx"]
-
-[[bin]]
 name = "profile_reprove"
 test = false
 
@@ -84,11 +78,6 @@ test = false
 
 [[bin]]
 name = "profile_scorer"
-test = false
-required-features = ["onnx"]
-
-[[bin]]
-name = "test_gen"
 test = false
 required-features = ["onnx"]
 
