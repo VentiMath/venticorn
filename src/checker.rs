@@ -999,6 +999,20 @@ impl Checker {
                 {
                     continue;
                 }
+                // A ground disjunct refuted by existing facts can be
+                // removed uniformly for every substitution. A failed lookup
+                // (including a literal with variables) proves nothing.
+                #[cfg(feature = "bigcert")]
+                if current.len() > 1 {
+                    let mut reduced = current.clone();
+                    reduced.literals.retain(|lit| {
+                        lit.has_any_variable() || self.graph.evaluate_literal(lit) != Some(false)
+                    });
+                    if reduced.len() < current.len() {
+                        reduced.normalize();
+                        pending.push((reduced, Simplified));
+                    }
+                }
                 let equality = match types {
                     Some(store) => current.extensionality_with(|ty, arg| ty.apply(store, arg)),
                     None => current.extensionality(),
@@ -2625,4 +2639,18 @@ fn reused_certificate_type_names_cannot_escape_the_line() {
         )
         .is_err());
     assert!(matches!(scope, Cow::Borrowed(_)));
+}
+
+#[cfg(all(test, feature = "bigcert"))]
+#[test]
+fn universal_reduction_requires_a_refuted_ground_alternative() {
+    let premise = Clause::parse("not m1(x0, c0) or c1");
+    let reduced = Clause::parse("not m1(x0, c0)");
+    for (fact, expected) in [("not c1", true), ("c1", false), ("not c2", false)] {
+        let mut checker = Checker::new();
+        checker.insert_clause(&Clause::parse(fact));
+        checker.insert_clause(&premise);
+        assert_eq!(checker.indexed.contains(&reduced), expected, "{fact}");
+        assert!(checker.indexed.contains(&premise));
+    }
 }
