@@ -567,3 +567,24 @@ impl TypeStore {
         self.index_domains.get(&id).copied()
     }
 }
+
+#[test]
+fn arrow_reconstruction_preserves_slot_names_and_bounds() {
+    let mut store = TypeStore::new();
+    let class = Typeclass {
+        module_id: crate::module::ModuleId(6),
+        name: "Group".into(),
+    };
+    let slot = |name: &str| {
+        AcornType::Arbitrary(TypeParam {
+            name: name.into(),
+            typeclass: Some(class.clone()),
+        })
+    };
+    let (a, b) = (slot("Domain"), slot("Range"));
+    store.add_type(&b);
+    let arrow = AcornType::functional(vec![a.clone()], b.clone());
+    let signature = AcornType::functional(vec![arrow, b], a);
+    let id = store.add_type(&signature);
+    assert_eq!(store.try_get_type(id), Some(&signature));
+}
