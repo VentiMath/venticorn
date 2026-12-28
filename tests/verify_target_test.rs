@@ -2060,3 +2060,20 @@ fn reprove_can_stop_after_the_first_search_warning() {
     }
     assert!(!f.0.join("library/.venticorn-cache").exists());
 }
+
+#[test]
+fn stop_on_warning_applies_within_a_theorem_body() {
+    let f = Fixture::new("stop_before_sibling");
+    fs::write(
+        f.0.join("library/many.ac"),
+        "let p: Bool = axiom\ntheorem many { true } by {\n    p\n    true\n}\ntheorem later { true }",
+    )
+    .unwrap();
+    let out = f.cli(&["reprove", "--fail-fast", "many"]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out).contains("1 searches performed"),
+        "{}",
+        text(&out)
+    );
+}

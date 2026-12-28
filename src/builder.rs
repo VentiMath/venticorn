@@ -484,6 +484,10 @@ impl<'a> Builder<'a> {
     }
 
     // Project checks this before reporting a reused result or starting a search.
+    pub(crate) fn failed_or_stopped_on_warning(&self) -> bool {
+        self.status.is_error() || (self.exit_on_warning && !self.status.is_good())
+    }
+
     pub(crate) fn stop_if_requested(&mut self, stopped: &CancellationToken) -> bool {
         if stopped.is_cancelled() {
             self.interrupted();
