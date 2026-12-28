@@ -343,7 +343,7 @@ impl<'ctx> Evaluator<'ctx> {
         datatype: &Datatype,
         s: &str,
     ) -> elaboration::Result<AcornValue> {
-        if let Some(potential) = self.direct_datatype_attribute(datatype, s) {
+        if let Some(potential) = self.evaluate_datatype_attribute(token, datatype, s)? {
             return match potential {
                 PotentialValue::Resolved(value) => Ok(value),
                 PotentialValue::Unresolved(_) => Err(token.error(&format!(
