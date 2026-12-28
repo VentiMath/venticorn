@@ -223,3 +223,43 @@ impl LocalContext {
         ))
     }
 }
+
+use super::expression::Component;
+use super::type_expression::{TypeAtom, TypeExpression, TypeView};
+
+/// Open declarations are indexed in dependency order. A free type variable
+/// names an earlier declaration, even when nested under an application.
+#[derive(Clone, Debug, Default)]
+pub struct SignatureContext(Vec<TypeExpression>);
+impl SignatureContext {
+    pub fn push(&mut self, ty: TypeExpression) -> Result<u16, &'static str> {
+        let next = u16::try_from(self.0.len()).map_err(|_| "too many declarations")?;
+        for c in ty.view().components() {
+            if let Component::Atom(TypeAtom::Variable(i)) = c {
+                if *i >= next {
+                    return Err("unbound or forward variable in declaration");
+                }
+            }
+        }
+        self.0.push(ty);
+        Ok(next)
+    }
+    pub fn get(&self, id: u16) -> Option<TypeView<'_>> {
+        self.0.get(usize::from(id)).map(TypeExpression::view)
+    }
+}
+#[test]
+fn declaration_dependencies_must_point_backwards() {
+    let mut ctx = SignatureContext::default();
+    assert!(ctx.push(TypeExpression::variable(0)).is_err());
+    assert_eq!(ctx.push(TypeExpression::universe()), Ok(0));
+    let f = |i| {
+        TypeExpression::boolean()
+            .pi(TypeExpression::variable(i))
+            .unwrap()
+    };
+    assert!(ctx.push(f(2)).is_err());
+    assert!(ctx.push(f(1)).is_err());
+    assert_eq!(ctx.push(f(0)), Ok(1));
+    assert_eq!(ctx.get(1), Some(f(0).view()));
+}
