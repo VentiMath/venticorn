@@ -943,3 +943,28 @@ fn a_witness_condition_preserves_functions_declared_in_its_group() {
     assert!(declaration.contains("s1(x0)"), "{declaration}");
     assert!(declaration.contains("p(a, s1)"), "{declaration}");
 }
+
+#[cfg(test)]
+fn rendered_choice(
+    env: &crate::environment::Environment,
+    source: &str,
+) -> (String, crate::normalizer::Normalizer) {
+    let project = crate::project::Project::new_mock();
+    let mut n = crate::normalizer::Normalizer::with_scope(env.bindings.proof_scope().clone());
+    let value = crate::checker::Checker::evaluate_source(source, &project, &env.bindings).unwrap();
+    n.normalize_value(&value, true).unwrap();
+    let mut generator = CodeGenerator::new(&env.bindings);
+    let mut lines = Vec::new();
+    generator.define_witnesses(&[0], &n, &mut lines).unwrap();
+    assert_eq!(lines.len(), 1);
+    (lines.pop().unwrap(), n)
+}
+
+#[test]
+fn generated_witness_uses_the_rigid_type_in_scope() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("let foo[T]: T -> Bool = axiom");
+    env.bindings.add_arbitrary_type("Element");
+    let (code, _) = rendered_choice(&env, "exists(x: Element) { foo(x) }");
+    assert!(code.starts_with("let s0: Element satisfy"), "{code}");
+}
