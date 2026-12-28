@@ -1023,6 +1023,9 @@ impl Normalizer {
 
     // Refused optimizations still lower their original equality with its provenance.
     fn register_definition_alias<'a>(&mut self, fact: &'a Fact) -> Option<&'a AcornValue> {
+        if cfg!(feature = "no_instance_alias") {
+            return None;
+        }
         let (generic, implementation) =
             fact.normalization_alias(self.monomorphizer.proof_scope())?;
         self.map
@@ -1621,6 +1624,19 @@ mod checked_instance_alias_tests {
     }
 
     #[test]
+    #[cfg(feature = "no_instance_alias")]
+    fn disabled_aliases_keep_the_explicit_member_equation() {
+        let (definition, scope, _, _) = fixture();
+        explicit(
+            Fact::Definition(definition.clone()),
+            scope,
+            &definition,
+            Truthiness::Factual,
+        );
+    }
+
+    #[test]
+    #[cfg(not(feature = "no_instance_alias"))]
     fn checked_alias_requires_the_current_canonical_membership() {
         let (definition, scope, data, class) = fixture();
         let mut normalizer = Normalizer::with_scope(scope.clone());
