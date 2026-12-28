@@ -504,7 +504,7 @@ fn arbitrary_identity_includes_its_class_bound() {
 impl TypeStore {
     pub(crate) fn needs_witness(&self, ty: ClosedType) -> bool {
         self.try_get_type(ty)
-            .is_none_or(|t| t.has_arbitrary() && !self.scope.inhabited(t))
+            .is_none_or(|t| !self.scope.inhabited(t))
     }
 
     /// Search needs only the registered arrow edges for typing partial applications.
@@ -512,7 +512,7 @@ impl TypeStore {
     /// signature. Most searches have no such types.
     pub(crate) fn extend_empty_candidates(&self, seen: &mut usize, blocked: &mut Vec<ClosedType>) {
         for (index, decl) in self.declarations.iter().enumerate().skip(*seen) {
-            if decl.surface.has_arbitrary() && !self.scope.inhabited(&decl.surface) {
+            if !self.scope.inhabited(&decl.surface) {
                 blocked.push(ClosedType::new(index as u16));
             }
         }

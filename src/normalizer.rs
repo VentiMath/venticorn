@@ -167,6 +167,14 @@ impl Normalizer {
         self.premises.proof_scope()
     }
 
+    // Compatibility callers provide a lexical scope only at goal installation.
+    // Import witness evidence without changing class or implementation authority.
+    pub(crate) fn capture_goal_domains(&mut self, scope: &ProofScope) {
+        self.premises.scope.inputs = scope.inputs.clone();
+        self.premises.scope.nullary = scope.nullary.clone();
+        self.map.capture_scope(&self.premises.scope);
+    }
+
     // Return newly usable monomorphic facts without exposing mutable scope authority.
     #[cfg(test)]
     pub(crate) fn monomorphize_fact(&mut self, fact: Fact) -> Vec<MonomorphicProposition> {

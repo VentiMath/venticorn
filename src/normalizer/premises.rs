@@ -103,7 +103,7 @@ struct GenericConstantInfo {
 #[derive(Clone)]
 pub struct PremiseIndex {
     /// Immutable lexical authority; relation facts cannot grant or revive memberships.
-    scope: crate::proof_scope::ProofScope,
+    pub(super) scope: crate::proof_scope::ProofScope,
     /// Generic propositions retain their own independent type-variable namespaces.
     prop_info: Vec<GenericPropInfo>,
 

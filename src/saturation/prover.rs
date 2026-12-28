@@ -829,6 +829,15 @@ impl Processor {
                 "proof scope changed after fact ingestion",
             ));
         }
+        if !self.explicit_scope {
+            self.normalizer.capture_goal_domains(&goal.proof_scope);
+            self.search.passive_set.uncertain.retain(|ty| {
+                self.normalizer
+                    .kernel_context()
+                    .type_store()
+                    .needs_witness(*ty)
+            });
+        }
         let normalized = self.normalizer.normalize_goal(goal)?;
         self.search
             .install_normalized_goal(normalized, self.normalizer.kernel_context().type_store());

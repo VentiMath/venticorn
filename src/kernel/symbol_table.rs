@@ -674,7 +674,7 @@ impl SymbolTable {
 }
 
 impl SymbolTable {
-    pub(super) fn capture_scope(&mut self, scope: &crate::proof_scope::ProofScope) {
+    pub(crate) fn capture_scope(&mut self, scope: &crate::proof_scope::ProofScope) {
         Arc::make_mut(&mut self.types).capture_scope(scope);
     }
 }
