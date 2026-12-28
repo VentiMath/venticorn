@@ -572,3 +572,19 @@ fn a_phantom_type_argument_does_not_become_a_value_parameter() {
     assert_eq!(k.resolve_expression(result.view()), Ok(ClosedType::bool()));
     assert!(k.specialize_signature(result.view(), b.view()).is_err());
 }
+
+#[test]
+fn specialization_counts_nested_value_and_type_binders() {
+    use crate::acorn_type::{AcornType as A, TypeParam};
+    let mut store = TypeStore::new();
+    let (x, y) = (TypeParam::unconstrained("T"), TypeParam::unconstrained("U"));
+    let t = A::Variable(x.clone());
+    let u = A::Variable(y.clone());
+    let swap = A::functional(vec![u, t.clone()], t);
+    let sig = store.polymorphic_signature(&[x, y], &swap).unwrap();
+    let b = TypeExpression::boolean();
+    let pred = b.clone().pi(b.clone()).unwrap();
+    let once = store.specialize_signature(sig.view(), pred.view()).unwrap();
+    let twice = store.specialize_signature(once.view(), b.view()).unwrap();
+    assert_eq!(twice, b.pi(pred.clone().pi(pred).unwrap()).unwrap());
+}
