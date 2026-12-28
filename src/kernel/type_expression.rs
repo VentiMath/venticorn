@@ -284,3 +284,26 @@ impl TypeView<'_> {
         }
     }
 }
+
+impl TypeView<'_> {
+    pub fn is_boolean(self) -> bool {
+        self.atom() == Some(TypeAtom::Ground(super::closed_type::GROUND_BOOL))
+    }
+    pub fn is_empty_type(self) -> bool {
+        self.atom() == Some(TypeAtom::Ground(super::closed_type::GROUND_EMPTY))
+    }
+    pub fn is_universe(self) -> bool {
+        self.atom() == Some(TypeAtom::Universe)
+    }
+}
+#[test]
+fn distinguish_truth_values_proposition_types_and_kinds() {
+    let b = TypeExpression::boolean();
+    let sort = TypeExpression::universe();
+    assert!(b.view().is_boolean());
+    assert!(!b.view().is_universe());
+    assert!(sort.view().is_universe());
+    assert!(TypeExpression::empty().view().is_empty_type());
+    assert!(!b.clone().pi(b).unwrap().view().is_boolean());
+    assert!(TypeStore::new().resolve_expression(sort.view()).is_err());
+}
