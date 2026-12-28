@@ -23,7 +23,7 @@ use crate::interfaces::{ClauseInfo, InfoResult, Location, ProofStepInfo};
 use crate::kernel::term_graph::EqualityGraphContradiction;
 use crate::literal::Literal;
 use crate::module::ModuleId;
-use crate::normalizer::Normalizer;
+use crate::normalizer::{NormalizedGoal, Normalizer};
 use crate::project::Project;
 use crate::proof_step::{ProofStep, ProofStepId, Rule, Truthiness};
 use crate::prover::ProverMode;
@@ -699,11 +699,17 @@ impl Processor {
             self.search.setup = Err(error.message.clone());
             error
         })?;
+        self.admit_steps(steps);
+        Ok(())
+    }
+
+    // Facts and goals can both allocate symbols. Register the resulting
+    // domains before the first clause enters the contradiction index.
+    fn admit_steps(&mut self, steps: Vec<ProofStep>) {
         self.search
             .passive_set
             .register_domains(self.normalizer.kernel_context().type_store());
         self.search.add_steps(steps);
-        Ok(())
     }
 
     #[cfg(test)]
@@ -713,10 +719,7 @@ impl Processor {
         if let Err(error) = result {
             self.search.setup = Err(error);
         }
-        self.search
-            .passive_set
-            .register_domains(self.normalizer.kernel_context().type_store());
-        self.search.add_steps(steps);
+        self.admit_steps(steps);
     }
 
     pub fn set_goal(&mut self, goal: &Goal) {
@@ -748,17 +751,14 @@ impl Processor {
                 "proof scope changed after fact ingestion",
             ));
         }
-        let steps = self.normalizer.normalize_goal(goal)?;
-        self.install_normalized_goal(goal.clone(), steps);
+        let normalized = self.normalizer.normalize_goal(goal)?;
+        self.install_normalized_goal(normalized);
         Ok(())
     }
 
     // Keep the prepared goal and the steps that establish its counterfactual together.
-    fn install_normalized_goal(&mut self, goal: Goal, steps: Vec<ProofStep>) {
-        self.search
-            .passive_set
-            .register_domains(self.normalizer.kernel_context().type_store());
-        self.search.add_steps(steps);
+    fn install_normalized_goal(&mut self, NormalizedGoal { goal, steps }: NormalizedGoal<'_>) {
+        self.admit_steps(steps);
         self.search
             .active_set
             .uncertain
@@ -769,7 +769,7 @@ impl Processor {
             .type_store()
             .arrows()
             .into();
-        self.search.setup = Ok(Some(goal));
+        self.search.setup = Ok(Some(goal.clone()));
     }
 
     pub fn iter_active_steps(&self) -> impl Iterator<Item = (usize, &ProofStep)> {
