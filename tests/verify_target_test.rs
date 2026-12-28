@@ -1995,3 +1995,19 @@ fn replay_generic_function_witness_after_specialization() {
         3,
     );
 }
+
+#[test]
+fn replay_distinct_witnesses_with_a_shared_class_bound() {
+    replay_witness(
+        "shared_constraint",
+        r#"
+        typeclass Z: Zero {
+            0: Z
+        }
+        let first[Z: Zero]: Z satisfy { first = Z.0 }
+        let second[Z: Zero]: Z satisfy { second = Z.0 }
+        theorem agree[Z: Zero] { first[Z] = second[Z] }
+    "#,
+        3,
+    );
+}
