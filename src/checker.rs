@@ -697,9 +697,7 @@ impl Checker {
         // A fresh name with no condition needs only an inhabited type.
         // Do not generalize this exception to an arbitrary predicate.
         if condition == AcornValue::Bool(true)
-            && types
-                .iter()
-                .all(|t| !matches!(t, AcornType::Empty) && !t.is_generic())
+            && types.iter().all(|t| premises.proof_scope().inhabited(t))
         {
             return Ok((names.into_iter().zip(types).collect(), None));
         }
@@ -1986,7 +1984,8 @@ mod tests {
     fn witness_conditions_use_their_declared_names_and_types() {
         use crate::statement::{Statement, StatementInfo};
         let project = Project::new_mock();
-        let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+        let mut bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+        bindings.add_arbitrary_type("T");
         let mut n = crate::normalizer::Normalizer::new();
         let b = AcornType::Bool;
         n.normalize_value(
@@ -2008,6 +2007,9 @@ mod tests {
             check("let chosen: Bool satisfy { chosen }").unwrap()[0].0,
             "chosen"
         );
+        assert!(check("let chosen: T satisfy { true }").is_err());
+        assert!(check("let (a: Bool, b: T) satisfy { true }").is_err());
+        assert!(check("let chosen: Bool satisfy { true }").is_ok());
         assert!(check("let chosen: Bool satisfy { not chosen }").is_err());
         assert!(check("let chosen: Bool satisfy { absent }").is_err());
         assert!(check("let (x: Bool, x: Bool) satisfy { x }").is_err());
