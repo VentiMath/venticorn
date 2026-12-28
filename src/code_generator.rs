@@ -987,3 +987,13 @@ fn replay_a_choice_with_a_binary_predicate_argument() {
     assert!(code.contains("s1(x0, x0)"), "{code}");
     assert_eq!(n.witness_counts(), (1, 1));
 }
+
+#[test]
+fn generated_choices_preserve_distinct_rigid_names() {
+    let mut env = crate::environment::Environment::new_test();
+    env.bindings.add_arbitrary_type("From");
+    env.bindings.add_arbitrary_type("Into");
+    let (code, _) = rendered_choice(&env, "exists(f: From -> Into, x: From) { f(x) = f(x) }");
+    assert!(code.contains("s0: From -> Into"), "{code}");
+    assert!(code.contains("s1: From"), "{code}");
+}
