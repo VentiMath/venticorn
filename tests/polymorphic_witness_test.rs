@@ -205,3 +205,21 @@ fn an_unrelated_bound_cannot_borrow_a_point() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn a_constant_function_needs_no_domain_element() {
+    assert_eq!(
+        check(
+            r#"
+        typeclass P: Pointed {
+            point: P
+        }
+
+        let inhabitant[P: Pointed, Q]: Q -> P satisfy {
+            true
+        }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
