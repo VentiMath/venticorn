@@ -583,3 +583,29 @@ fn instance_proof_is_available_only_to_later_goals() {
     verify_succeeds(&format!("{setup}\n{instance}\n{goal}"));
     verify_fails(&format!("{setup}\n{goal}\n{instance}"));
 }
+
+#[test]
+fn instantiate_both_sides_of_a_function_equality_at_the_same_argument() {
+    verify_succeeds(
+        r#"
+    type Item: axiom
+    let f: Item -> Item = axiom
+    let g: Item -> Item = axiom
+    axiom functions_agree { f = g }
+    theorem applied(x: Item) { f(x) = g(x) }
+    "#,
+    );
+}
+
+#[test]
+fn different_arguments_cannot_instantiate_a_common_equality() {
+    verify_fails(
+        r#"
+    type Item: axiom
+    let f: Item -> Item = axiom
+    let g: Item -> Item = axiom
+    axiom functions_agree { f = g }
+    theorem different(x: Item, y: Item) { f(x) = g(y) }
+    "#,
+    );
+}
