@@ -136,12 +136,14 @@ pub struct IfStatement {
 
 /// A witness declaration such as `let a: Nat satisfy { a > 0 }`.
 pub struct VariableSatisfyStatement {
+    pub type_params: Vec<TypeParamExpr>,
     pub declarations: Vec<Declaration>,
     pub condition: Expression,
 }
 
 /// A function specified by a condition on its inputs and output.
 pub struct FunctionSatisfyStatement {
+    pub type_params: Vec<TypeParamExpr>,
     /// Name of the new function.
     pub name_token: Token,
 
@@ -471,12 +473,14 @@ fn parse_theorem_statement(
 fn complete_variable_satisfy(
     keyword: Token,
     tokens: &mut TokenIter,
+    type_params: Vec<TypeParamExpr>,
     declarations: Vec<Declaration>,
 ) -> Result<Statement> {
     tokens.expect_type(TokenType::LeftBrace)?;
     let (condition, last_token) =
         Expression::parse_value(tokens, Terminator::Is(TokenType::RightBrace))?;
     let es = VariableSatisfyStatement {
+        type_params,
         declarations,
         condition,
     };
@@ -549,12 +553,13 @@ fn parse_let_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Stateme
             if token.token_type == TokenType::LeftParen {
                 // This is a parenthesized let..satisfy.
                 let (declarations, _) = parse_args(tokens, TokenType::Satisfy)?;
-                return complete_variable_satisfy(keyword, tokens, declarations);
+                return complete_variable_satisfy(keyword, tokens, vec![], declarations);
             }
         }
         None => return Err(tokens.error("unexpected end of file")),
     }
     let name_token = tokens.expect_variable_name(true)?;
+    let type_params = TypeParamExpr::parse_list(tokens)?;
     if let Some(token) = tokens.peek() {
         if token.token_type == TokenType::LeftParen {
             // This is a function defined via let..satisfy.
@@ -569,6 +574,7 @@ fn parse_let_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Stateme
                 Expression::parse_value(tokens, Terminator::Is(TokenType::RightBrace))?;
             let (body, last_token) = parse_by_block(right_brace, tokens)?;
             let fss = FunctionSatisfyStatement {
+                type_params,
                 name_token,
                 declarations,
                 satisfy_token,
@@ -582,7 +588,6 @@ fn parse_let_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Stateme
             });
         }
     }
-    let type_params = TypeParamExpr::parse_list(tokens)?;
     let type_expr = if tokens.peek_type() == Some(TokenType::Equals) {
         tokens.next();
         None
@@ -593,12 +598,10 @@ fn parse_let_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Stateme
             Terminator::Or(TokenType::Equals, TokenType::Satisfy),
         )?;
         if middle_token.token_type == TokenType::Satisfy {
-            if let Some(param) = type_params.first() {
-                return Err(param.error("witness declarations cannot have type parameters"));
-            }
             return complete_variable_satisfy(
                 keyword,
                 tokens,
+                type_params,
                 vec![Declaration::Typed(name_token, type_expr)],
             );
         }
@@ -1279,6 +1282,11 @@ impl Statement {
                 .append(proof(&s.body)),
             VariableSatisfy(s) => {
                 let names = match s.declarations.as_slice() {
+                    [Declaration::Typed(name, ty)] => a
+                        .text(name.text())
+                        .append(types(&s.type_params))
+                        .append(": ")
+                        .append(ty.layout(a)),
                     [one] => a.as_string(one),
                     many => args(many),
                 };
@@ -1291,6 +1299,7 @@ impl Statement {
                 let (result, inputs) = s.declarations.split_last().expect("function has an output");
                 a.text("let ")
                     .append(s.name_token.text())
+                    .append(types(&s.type_params))
                     .append(args(inputs))
                     .append(" -> ")
                     .append(a.as_string(result))

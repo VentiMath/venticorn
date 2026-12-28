@@ -1,3 +1,4 @@
+// Modified for Venticorn.
 use super::*;
 use indoc::indoc;
 
@@ -609,10 +610,10 @@ fn test_parsing_parameterized_let_statements() {
     ok("let foo[T]: T = bar[T]");
     ok("let foo[T: Thing]: T = bar[T]");
     ok("let same[T: Thing, U]: Bool = true");
-    fail_with(
-        "let x[T]: T satisfy { true }",
-        "witness declarations cannot have type parameters",
-    );
+    ok("let x[T]: T satisfy {\n    true\n}");
+    ok("let x[T: Thing]: T satisfy {\n    x = T.item\n}");
+    ok("let id[T](a: T) -> b: T satisfy {\n    a = b\n}");
+    ok("let op[T: Thing](a: T) -> b: T satisfy {\n    a = b\n}");
 }
 #[test]
 fn doc_comments_remove_at_most_one_separator_space() {

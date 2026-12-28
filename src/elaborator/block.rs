@@ -215,7 +215,11 @@ impl Block {
                 // In the block, we need to prove this goal in bound form, so bind args to it.
                 // The partial goal has variables 0..args.len() bound to the block's args,
                 // but there is one last variable that needs to be existentially quantified.
-                let partial_goal = unbound_goal.bind_values(0, 0, &internal_args);
+                let partial_goal =
+                    unbound_goal
+                        .instantiate(&param_pairs)
+                        .bind_values(0, 0, &internal_args);
+                let return_type = return_type.instantiate(&param_pairs);
                 let bound_goal = AcornValue::exists(vec![return_type], partial_goal);
                 let prop = Proposition::new(
                     bound_goal,
