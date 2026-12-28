@@ -51,3 +51,16 @@ fn unpublished_instance_members_cannot_recurse_or_escape() {
         assert!(env.bindings.get_constant_value("Nat.Walk.walk").is_some());
     }
 }
+
+#[test]
+fn a_decreasing_call_uses_the_instance_identity_only_within_its_body() {
+    let mut env = Environment::new_test();
+    env.add("typeclass T: Walk {\n walk: T -> T\n}\ninductive Nat {\n zero\n suc(Nat)\n}");
+    env.bad("instance Nat: Walk {\n define walk(self) -> Nat { walk(self) }\n}");
+    assert!(!env.bindings.name_in_use("walk"));
+    env.add("instance Nat: Walk {\n define walk(self) -> Nat {\n match self {\n Nat.zero { Nat.zero }\n Nat.suc(pred) { Nat.suc(walk(pred)) }\n }\n }\n}");
+    assert!(!env.bindings.name_in_use("walk"));
+    env.add("theorem base { Nat.zero.walk = Nat.zero }");
+    env.add("theorem step(n: Nat) { Nat.suc(n).walk = Nat.suc(n.walk) }");
+    env.bad("theorem escaped { walk(Nat.zero) = Nat.zero }");
+}

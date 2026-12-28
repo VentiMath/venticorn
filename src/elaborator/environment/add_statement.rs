@@ -530,7 +530,6 @@ impl Environment {
         ds: &DefineStatement,
         range: Range,
     ) -> elaboration::Result<()> {
-        let allow_recursive_binding = defined_name.as_local().is_some();
         let constant_name = self
             .declaration_identity(defined_name)
             .map_err(|message| ds.name_token.error(message))?;
@@ -571,7 +570,7 @@ impl Environment {
                 Some(&ds.return_type),
                 &ds.return_value,
                 self_type,
-                allow_recursive_binding.then_some(&constant_name),
+                Some(&constant_name),
                 project,
                 Some(&mut self.token_map),
             )?;
