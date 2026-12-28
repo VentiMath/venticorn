@@ -166,7 +166,12 @@ impl<'a> CodeGenerator<'a> {
         Ok(self.type_expr(ty, true)?.to_string())
     }
 
-    pub(crate) fn hover_value(&self, value: &AcornValue, spelling: &str) -> Result<String, Error> {
+    pub(crate) fn hover_value(
+        &self,
+        value: &AcornValue,
+        spelling: &str,
+        show_types: bool,
+    ) -> Result<String, Error> {
         let value = value.unapply();
         let label = match value {
             AcornValue::Variable(..) => spelling.to_owned(),
@@ -184,6 +189,18 @@ impl<'a> CodeGenerator<'a> {
                 };
                 match receiver {
                     Some((ty, member)) => format!("{}.{}", self.hover_type(ty)?, member),
+                    None if show_types && !c.params.is_empty() => {
+                        let types = c
+                            .params
+                            .iter()
+                            .map(|ty| self.hover_type(ty))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        format!(
+                            "{}[{}]",
+                            self.name_to_expr(c.global_name())?,
+                            types.join(", ")
+                        )
+                    }
                     None => self.name_to_expr(c.global_name())?.to_string(),
                 }
             }

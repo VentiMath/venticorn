@@ -1273,6 +1273,10 @@ impl<'ctx> Evaluator<'ctx> {
                                 self.bindings.proof_scope(),
                             )?;
                             instance.check_type(expected_type, expression)?;
+                            if let Some(map) = &self.token_map {
+                                map.borrow_mut()
+                                    .specialize(function_expr.last_token(), &instance);
+                            }
                             return Ok(PotentialValue::Resolved(instance));
                         }
                         arguments

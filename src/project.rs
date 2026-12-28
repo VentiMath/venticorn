@@ -1333,9 +1333,9 @@ impl Project {
     ) -> Result<String, crate::code_generator::Error> {
         let generator = CodeGenerator::new(&env.bindings);
         let label = match &info.entity {
-            NamedEntity::Value(value) => generator.hover_value(value, &info.text)?,
+            NamedEntity::Value(value) => generator.hover_value(value, &info.text, true)?,
             NamedEntity::Unresolved(value) => {
-                generator.hover_value(&value.clone().to_generic_value(), &info.text)?
+                generator.hover_value(&value.clone().to_generic_value(), &info.text, false)?
             }
             NamedEntity::Type(ty) => format!("type {}", generator.hover_type(ty)?),
             NamedEntity::UnresolvedType(ty) => {
