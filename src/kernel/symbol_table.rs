@@ -624,3 +624,30 @@ impl SymbolTable {
         self.types.capture_scope(scope);
     }
 }
+
+impl SymbolTable {
+    /// Reconstruct a type application without adding symbols, type declarations
+    /// or aliases. Normalization already checked each argument on entry.
+    pub fn type_application(&self, id: AtomId) -> Option<(&GlobalName, &[AcornType], ClosedType)> {
+        let instance = self.id_to_monomorph.get(usize::from(id))?;
+        let ty = self.types.get_closed_type(&instance.instance_type).ok()?;
+        Some((instance.global_name(), &instance.params, ty))
+    }
+}
+#[test]
+fn type_application_retains_argument_order_on_readback() {
+    use crate::{module::ModuleId, names::LocalName};
+    let name = GlobalName::new(ModuleId(7), LocalName::unqualified("pick"));
+    let c = ConstantInstance {
+        name: name.clone(),
+        params: vec![AcornType::Empty, AcornType::Bool],
+        instance_type: AcornType::Bool,
+    };
+    let mut map = SymbolTable::new();
+    map.register_monomorph(&c).unwrap();
+    assert_eq!(
+        map.type_application(0),
+        Some((&name, c.params.as_slice(), crate::term::BOOL))
+    );
+    assert!(map.type_application(1).is_none());
+}
