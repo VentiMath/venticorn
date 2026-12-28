@@ -954,6 +954,9 @@ impl Environment {
             let field_type = self.evaluator(project).evaluate_type(&field_type_expr)?;
             field_types.push(field_type);
             if field_name_token.text() == "new"
+                || (field_name_token.text() == "new_option"
+                    && ss.constraint.is_some()
+                    && self.bindings.has_type_name("Option"))
                 || TokenType::from_magic_method_name(field_name_token.text()).is_some()
             {
                 return Err(field_name_token.error(&format!(
@@ -1070,7 +1073,7 @@ impl Environment {
         // that a constructor's ordinary field arguments cannot infer.
         let new_fn = constructor.resolve_constant(
             &ss.name_token,
-            arbitrary_params,
+            arbitrary_params.clone(),
             self.bindings.proof_scope(),
         )?;
 
@@ -1132,7 +1135,7 @@ impl Environment {
         let new_eq =
             AcornValue::Binary(BinaryOp::Equals, Box::new(recreated), Box::new(object_var));
         let new_claim =
-            AcornValue::ForAll(vec![struct_type], Box::new(new_eq)).genericize(&formals);
+            AcornValue::ForAll(vec![struct_type.clone()], Box::new(new_eq)).genericize(&formals);
 
         self.push_node(Node::structural(
             project,
@@ -1162,9 +1165,79 @@ impl Environment {
         let new_application = self.bindings.apply_potential(
             &ss.name_token,
             crate::binding_map::PotentialValue::Resolved(new_fn),
-            var_args,
+            var_args.clone(),
             None,
         )?;
+
+        if let (Some(condition), Some(family)) = (
+            &unbound_constraint,
+            self.bindings.get_type_for_typename("Option").cloned(),
+        ) {
+            let site = &ss.name_token;
+            let scope = self.bindings.proof_scope();
+            let optional = family.resolve_in_scope(vec![struct_type.clone()], site, scope)?;
+            let AcornType::Data(option, _) = &optional else {
+                return Err(site.error("expected an Option datatype"));
+            };
+            // An ordinary alias or unrelated namespace must never confer constructor facts.
+            let constructor = |member: &str, ty: AcornType| -> elaboration::Result<_> {
+                let value = self
+                    .bindings
+                    .direct_datatype_attribute(project, option, member)
+                    .ok_or_else(|| site.error("Option needs some and none constructors"))?
+                    .clone()
+                    .resolve_constant(site, vec![struct_type.clone()], scope)?;
+                let (index, total) = Evaluator::new(&self.bindings, project)
+                    .expect_constructor(&optional, &value, site)?;
+                if total != 2 || value.get_type() != ty {
+                    return Err(site.error("invalid Option constructor signature"));
+                }
+                Ok((index, value))
+            };
+            let (i, some) = constructor(
+                "some",
+                AcornType::functional(vec![struct_type.clone()], optional.clone()),
+            )?;
+            let (j, none) = constructor("none", optional.clone())?;
+            if i == j {
+                return Err(site.error("expected distinct Option constructors"));
+            }
+            let signature = AcornType::functional(field_types.clone(), optional);
+            let checked = self
+                .bindings
+                .add_datatype_attribute(
+                    owner,
+                    "new_option",
+                    formals.clone(),
+                    signature.genericize(&formals),
+                    None,
+                    None,
+                )
+                .clone()
+                .resolve_constant(site, arbitrary_params, self.bindings.proof_scope())?;
+            let result = AcornValue::apply(checked, var_args);
+            let success = AcornValue::apply(some, vec![new_application.clone()]);
+            for (suffix, guard, value) in [
+                ("some", condition.clone(), success),
+                ("none", condition.clone().negate(), none),
+            ] {
+                let equation = AcornValue::equals(result.clone(), value);
+                let law =
+                    AcornValue::forall(field_types.clone(), AcornValue::implies(guard, equation));
+                let source = Source::type_definition(
+                    self.module_id,
+                    range,
+                    self.depth,
+                    site.text().to_owned(),
+                    format!("new_option.{suffix}"),
+                );
+                self.push_node(Node::structural(
+                    project,
+                    self,
+                    Proposition::generic(law.genericize(&formals), formals.clone(), source),
+                ));
+            }
+        }
         for i in 0..ss.fields.len() {
             let (field_name_token, field_type_expr) = &ss.fields[i];
             let member_fn = &member_fns[i];

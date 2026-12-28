@@ -2722,3 +2722,28 @@ fn imported_existential_uses_a_local_witness_for_the_goal() {
     );
     venticorn::checker::Checker::check_cert(&project, &node, &cert).unwrap();
 }
+
+#[test]
+fn test_prove_constrained_new_option_equations() {
+    let text = r#"
+    inductive Option[T] {
+        none
+        some(T)
+    }
+
+    structure Foo {
+        value: Bool
+    } constraint {
+        value
+    }
+
+    theorem goal_some(b: Bool) {
+        b implies Foo.new_option(b) = Option.some(Foo.new(b))
+    }
+
+    theorem goal_none(b: Bool) {
+        not b implies Foo.new_option(b) = Option.none[Foo]
+    }
+    "#;
+    verify_succeeds(text);
+}

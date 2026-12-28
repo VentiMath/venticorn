@@ -252,7 +252,7 @@ impl<'ctx> Evaluator<'ctx> {
 
     /// Errors if the value is not a constructor of the expected type.
     /// Returns the index of which constructor this is, and the total number of constructors.
-    fn expect_constructor(
+    pub(crate) fn expect_constructor(
         &self,
         expected_type: &AcornType,
         value: &AcornValue,
