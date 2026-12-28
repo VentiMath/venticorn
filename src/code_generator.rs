@@ -1014,3 +1014,12 @@ fn a_choice_in_a_bounded_scope_keeps_its_class() {
     assert_eq!(n.get_synthetic_type(0), Some(&ty));
     assert!(code.contains("s0: Element"), "{code}");
 }
+
+#[test]
+fn a_type_occurring_only_in_the_witness_condition_is_rendered() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("let flag[T]: Bool = axiom");
+    env.bindings.add_arbitrary_type("Hidden");
+    let (code, _) = rendered_choice(&env, "exists(x: Bool) { x = flag[Hidden] }");
+    assert!(code.contains("flag[Hidden]"), "{code}");
+}
