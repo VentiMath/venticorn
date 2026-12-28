@@ -13,6 +13,29 @@ impl Processor {
         Self::with_tokens(scope.clone(), [project.build_stopped.as_ref().clone()])
     }
 
+    pub(crate) fn with_imports(
+        project: &Project,
+        scope: &ProofScope,
+        filter: Option<&crate::project::ImportFilter>,
+    ) -> Result<Self, BuildError> {
+        let mut prover = Self::in_scope(project, scope);
+        for fact in project.imported_facts_in_scope(scope, filter) {
+            prover.ingest_fact(fact)?;
+        }
+        Ok(prover)
+    }
+
+    pub(crate) fn ingest_locals(
+        &mut self,
+        node: &crate::node::NodeCursor,
+        include_children: bool,
+    ) -> Result<(), BuildError> {
+        for fact in node.local_facts(include_children) {
+            self.ingest_fact(fact)?;
+        }
+        Ok(())
+    }
+
     /// Finish setup before handing a processor to a search. A failed
     /// installation consumes the partial state along with its symbol table.
     pub(crate) fn with_goal(mut self, goal: &Goal) -> Result<Self, BuildError> {

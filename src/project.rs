@@ -1910,10 +1910,8 @@ impl Project {
         filter: Option<&ImportFilter>,
         include_children: bool,
     ) -> Result<Processor, BuildError> {
-        let mut prover = Processor::in_scope(self, scope);
-        for fact in node.facts_in_scope(self, scope, filter, include_children) {
-            prover.ingest_fact(fact)?;
-        }
+        let mut prover = Processor::with_imports(self, scope, filter)?;
+        prover.ingest_locals(node, include_children)?;
         Ok(prover)
     }
 

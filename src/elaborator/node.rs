@@ -628,13 +628,15 @@ impl<'a> NodeCursor<'a> {
         include_children: bool,
     ) -> Vec<Fact> {
         let mut facts = project.imported_facts_in_scope(scope, filter);
-        facts.extend(
-            self.local_nodes(include_children)
-                .into_iter()
-                .filter_map(|(node, truthiness)| node.get_fact_with_truthiness(truthiness))
-                .filter(|fact| !self.is_goal_alias(fact)),
-        );
+        facts.extend(self.local_facts(include_children));
         facts
+    }
+
+    pub(crate) fn local_facts(&self, include_children: bool) -> impl Iterator<Item = Fact> + '_ {
+        self.local_nodes(include_children)
+            .into_iter()
+            .filter_map(|(node, truthiness)| node.get_fact_with_truthiness(truthiness))
+            .filter(|fact| !self.is_goal_alias(fact))
     }
 
     /// The lexical environment that owns the selected goal. Use
