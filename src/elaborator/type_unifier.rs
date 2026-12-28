@@ -288,6 +288,24 @@ pub(crate) fn match_instance<'t>(
             (xs, ys)
         }
         (AcornType::Function(f), AcornType::Function(g))
+            if f.arg_types.len() < g.arg_types.len() =>
+        {
+            // A function-valued result is flattened into the argument list.
+            // Peel off exactly the formal prefix before binding the result.
+            let split = f.arg_types.len();
+            for (formal, argument) in f.arg_types.iter().zip(&g.arg_types) {
+                match_instance(formal, argument, mapping, registry)?;
+            }
+            let suffix =
+                AcornType::functional(g.arg_types[split..].to_vec(), (*g.return_type).clone());
+            return match_instance(&f.return_type, &suffix, mapping, registry).map_err(|err| {
+                match err {
+                    ConflictingBinding => ConflictingBinding,
+                    _ => Mismatch,
+                }
+            });
+        }
+        (AcornType::Function(f), AcornType::Function(g))
             if f.arg_types.len() == g.arg_types.len() =>
         {
             match_instance(&f.return_type, &g.return_type, mapping, registry)?;

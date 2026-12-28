@@ -167,3 +167,21 @@ fn test_env_compose_type_inference() {
     env.bad("let wrong: Bool -> Bool = compose(f, to_nat)");
     env.bad("let wrong: (Bool -> Bool, Bool) -> Nat = compose(f)");
 }
+
+#[test]
+fn composition_infers_a_function_valued_intermediate() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+        type Item: axiom
+        define compose[T,U,V](f: U -> V, g: T -> U) -> T -> V {
+            function(t:T) { f(g(t)) }
+        }
+        let g: (Item, Bool) -> Item = axiom
+        let f: (Bool -> Item) -> Bool = axiom
+        let composed = compose(f,g)
+    "#,
+    );
+    env.expect_type("composed", "Item -> Bool");
+    env.bad("let wrong: Bool -> Bool = compose(f,g)");
+}
