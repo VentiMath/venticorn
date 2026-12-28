@@ -324,3 +324,29 @@ fn a_constructor_requiring_a_value_is_not_a_default() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn a_named_existence_test_does_not_inhabit_all_types() {
+    assert_eq!(
+        check(
+            r#"
+        let inhabited[T]: Bool = exists(x: T) { true }
+        theorem all_inhabited[T] { inhabited[T] }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn a_named_existence_test_can_use_a_parameter() {
+    assert_eq!(
+        check(
+            r#"
+        let inhabited[T]: Bool = exists(x: T) { true }
+        theorem inhabited_here[T](a: T) { inhabited[T] }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
