@@ -509,3 +509,27 @@ fn conditional_lambda_captures_a_counter_and_its_key() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn a_type_parameter_is_not_a_value_for_a_witness() {
+    assert_eq!(
+        check(
+            r#"
+        theorem missing[T] { exists(x: T) { x = x } }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn a_witness_can_use_a_value_from_its_own_parameter() {
+    assert_eq!(
+        check(
+            r#"
+        theorem supplied[T, U](a: T, b: U) { exists(x: U) { x = b } }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
