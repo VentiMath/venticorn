@@ -8,6 +8,7 @@ pub use saturation::active_set;
 pub mod build_cache;
 pub mod builder;
 pub mod certificate;
+mod certificate_step;
 pub mod checker;
 pub mod concrete_proof;
 pub use kernel::clause;
