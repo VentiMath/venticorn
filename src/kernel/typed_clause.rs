@@ -813,6 +813,14 @@ impl Clause {
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<(), &'static str> {
         for lit in &self.literals {
+            if lit
+                .left
+                .iter_vars()
+                .chain(lit.right.iter_vars())
+                .any(|(_, ty)| ty == crate::term::EMPTY)
+            {
+                return Err("variable has Empty type");
+            }
             lit.validate_in(local, kernel)?;
         }
         Ok(())
@@ -882,4 +890,22 @@ fn checked_clause_parsing_rejects_bad_signatures_before_normalizing() {
         assert!(parse(text).is_err(), "{text}");
     }
     assert_eq!(parse("c2(c0) = c1").unwrap().len(), 1);
+}
+
+#[test]
+fn empty_placeholders_cannot_serve_as_clause_variables() {
+    use super::{kernel_context::KernelContext, local_context::LocalContext};
+    use crate::{
+        atom::Atom,
+        literal::Literal,
+        term::{Term, EMPTY},
+    };
+    let var = Term::atom(EMPTY, Atom::Variable(0));
+    let c = Clause {
+        literals: vec![Literal::positive(var)],
+    };
+    assert_eq!(
+        c.validate_in(&LocalContext::new(vec![EMPTY]), &KernelContext::new()),
+        Err("variable has Empty type")
+    );
 }
