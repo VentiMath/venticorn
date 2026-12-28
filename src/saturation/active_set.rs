@@ -613,23 +613,27 @@ impl ActiveSet {
         clause.equality_resolutions()
     }
     fn equality_resolution_inferences(
+        &self,
         clause: &Clause,
         id: usize,
         mut emit: impl FnMut(Clause, Rule, Vec<LiteralTrace>),
     ) {
-        clause.visit_equality_resolutions(|i, literals, positions| {
-            let (clause, trace) = Clause::new_with_trace(literals, positions);
-            if !clause.is_tautology() {
-                emit(
-                    clause,
-                    Rule::EqualityResolution(DirectInfo {
-                        id,
-                        detail: Some(DirectDetail::Resolution { pivot: i }),
-                    }),
-                    trace,
-                );
-            }
-        });
+        clause.visit_equality_resolutions(
+            |ty| self.uncertain.contains(&ty),
+            |i, literals, positions| {
+                let (clause, trace) = Clause::new_with_trace(literals, positions);
+                if !clause.is_tautology() {
+                    emit(
+                        clause,
+                        Rule::EqualityResolution(DirectInfo {
+                            id,
+                            detail: Some(DirectDetail::Resolution { pivot: i }),
+                        }),
+                        trace,
+                    );
+                }
+            },
+        );
     }
 
     /// Derive argument disequalities while retaining the other alternatives.
@@ -1094,7 +1098,7 @@ impl ActiveSet {
             step.trace = Some(trace);
             output.push(step);
         };
-        Self::equality_resolution_inferences(&activated_step.clause, activated_id, &mut emit);
+        self.equality_resolution_inferences(&activated_step.clause, activated_id, &mut emit);
         Self::equality_factoring_inferences(&activated_step.clause, activated_id, &mut emit);
         Self::injectivity_inferences(&activated_step.clause, activated_id, &mut emit);
         // A positive unit from the library is already a rewrite rule. Splitting

@@ -421,7 +421,7 @@ impl ThinClause {
         k: &super::kernel_context::KernelContext,
     ) -> Result<Vec<Self>, &'static str> {
         self.materialize(k)?
-            .equality_resolutions()
+            .equality_resolutions_in(Some(k.type_store()))
             .into_iter()
             .map(|c| Self::encode_result(c, k))
             .collect()

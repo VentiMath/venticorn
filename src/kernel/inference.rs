@@ -252,6 +252,7 @@ impl Clause {
     /// and orientation of each surviving literal before normalization.
     pub(crate) fn visit_equality_resolutions(
         &self,
+        needs_witness: impl Fn(crate::term::ClosedType) -> bool,
         mut emit: impl FnMut(usize, Vec<Literal>, Vec<LiteralTrace>),
     ) {
         use crate::unifier::{Scope, Unifier};
@@ -285,18 +286,51 @@ impl Clause {
                 }
             }
 
+            // Applying the unifier can identify several binders. Only
+            // variables still present in a surviving literal remain bound.
+            // Erasing the last occurrence requires an independent witness.
+            if literal
+                .left
+                .iter_vars()
+                .chain(literal.right.iter_vars())
+                .any(|(_, ty)| needs_witness(ty))
+                && [&literal.left, &literal.right].into_iter().any(|term| {
+                    unifier
+                        .apply(Scope::LEFT, term)
+                        .iter_vars()
+                        .any(|(id, ty)| {
+                            needs_witness(ty)
+                                && !literals.iter().any(|lit| {
+                                    !lit.is_impossible()
+                                        && (lit.left.has_variable(id) || lit.right.has_variable(id))
+                                })
+                        })
+                })
+            {
+                continue;
+            }
             emit(i, literals, positions);
         }
     }
 
     pub fn equality_resolutions(&self) -> Vec<Clause> {
+        self.equality_resolutions_in(None)
+    }
+
+    pub(crate) fn equality_resolutions_in(
+        &self,
+        store: Option<&crate::type_store::TypeStore>,
+    ) -> Vec<Clause> {
         let mut output = vec![];
-        self.visit_equality_resolutions(|_, literals, _| {
-            let clause = Clause::new(literals);
-            if !clause.is_tautology() {
-                output.push(clause);
-            }
-        });
+        self.visit_equality_resolutions(
+            |ty| store.is_some_and(|s| s.needs_witness(ty)),
+            |_, literals, _| {
+                let clause = Clause::new(literals);
+                if !clause.is_tautology() {
+                    output.push(clause);
+                }
+            },
+        );
         output
     }
 }

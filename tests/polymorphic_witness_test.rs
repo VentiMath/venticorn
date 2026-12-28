@@ -662,3 +662,18 @@ fn an_unrelated_witness_cannot_discharge_resolution() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn equality_resolution_cannot_drop_two_uninhabited_arguments() {
+    assert_eq!(
+        check(
+            r#"
+    let done[T]: Bool = axiom
+    let pair[T]: (T, T) -> Bool = axiom
+    axiom premise[T](x: T, y: T) { pair(x, y) != pair(y, x) or done[T] }
+    theorem goal[T] { done[T] }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}

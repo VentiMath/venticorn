@@ -502,6 +502,11 @@ fn arbitrary_identity_includes_its_class_bound() {
 }
 
 impl TypeStore {
+    pub(crate) fn needs_witness(&self, ty: ClosedType) -> bool {
+        self.try_get_type(ty)
+            .is_none_or(|t| t.has_arbitrary() && !self.scope.inhabited(t))
+    }
+
     /// Search needs only the registered arrow edges for typing partial applications.
     /// Record only domains requiring evidence, once per newly interned
     /// signature. Most searches have no such types.
