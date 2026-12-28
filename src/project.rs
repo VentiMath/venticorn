@@ -513,7 +513,17 @@ impl Project {
 
     /// Register a named target and retain the cause of a failed load.
     pub fn try_add_target_by_name(&mut self, name: &str) -> Result<(), ImportError> {
-        self.try_add_target(&ModuleRef::named(name))
+        // Accept a file-stem spelling at the target boundary. Source imports
+        // still require the canonical path, so no second namespace is opened.
+        let canonical = name
+            .strip_suffix(".default")
+            .filter(|parent| {
+                self.path_from_module_name(parent).is_ok_and(|path| {
+                    path.ends_with("default.ac") && self.module_path_exists(&path)
+                })
+            })
+            .unwrap_or(name);
+        self.try_add_target(&ModuleRef::named(canonical))
     }
 
     pub fn add_target_by_name(&mut self, module_name: &str) -> bool {
@@ -1578,6 +1588,10 @@ impl Project {
         Ok(ModuleRef::Name(name))
     }
 
+    fn module_path_exists(&self, path: &Path) -> bool {
+        self.open_files.contains_key(path) || (self.use_filesystem && path.is_file())
+    }
+
     pub fn path_from_module_name(&self, module_name: &str) -> Result<PathBuf, LoadError> {
         let mut path = self.src_dir.clone();
         for part in module_name.split('.') {
@@ -1586,9 +1600,7 @@ impl Project {
         }
         let file = path.with_extension("ac");
         let default = path.join("default.ac");
-        let present = |path: &Path| {
-            self.open_files.contains_key(path) || (self.use_filesystem && path.is_file())
-        };
+        let present = |path: &Path| self.module_path_exists(path);
         // A nested default.ac belongs to its parent. Loading it again by
         // the file stem would create a second module ID for the same types.
         if let Some(parent) = module_name.strip_suffix(".default") {
