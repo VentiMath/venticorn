@@ -460,3 +460,17 @@ fn inconsistent_universals_cannot_witness_an_empty_type() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn equality_of_two_unspecialized_identity_functions() {
+    assert_eq!(
+        check(
+            r#"
+        define left_id[T](x: T) -> T { x }
+        define right_id[T](x: T) -> T { x }
+        theorem goal[T] { left_id[T] = right_id[T] }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
