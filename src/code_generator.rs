@@ -298,10 +298,7 @@ impl<'a> CodeGenerator<'a> {
                 }
                 self.define_witnesses(&dependencies, normalizer, output)?;
                 let mut declarations = vec![];
-                for &id in group.ids() {
-                    let ty = normalizer
-                        .get_synthetic_type(id)
-                        .ok_or_else(|| Error::Synthetic(format!("s{id}")))?;
+                for (id, ty) in group.declarations() {
                     let name = self.reserve_witness(id, ty)?;
                     declarations.push(format!("{name}: {}", self.type_to_expr(ty)?));
                 }
