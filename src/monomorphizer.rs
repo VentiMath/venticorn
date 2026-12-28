@@ -417,6 +417,7 @@ impl Monomorphizer {
             self.expand(monomorphic_prop.value(), generation + 1);
         }
         if previous.is_none() {
+            tracing::trace!(prop_id, generation, value=%monomorphic_prop.value(), "emitting instance");
             self.output.push(monomorphic_prop);
         }
     }
