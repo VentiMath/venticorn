@@ -156,6 +156,9 @@ fn match_parameterized_arrows_and_reject_indirect_cycles() {
     let cycle = list(x.clone());
     let mut m = TypeMatch::new(&k);
     let (a, b) = (Scope::LEFT, Scope::RIGHT);
+    let mut direct = TypeMatch::new(&k);
+    assert_eq!(direct.unify((a, x.view()), (a, cycle.view())), Ok(false));
+    assert_eq!(direct.unify((a, x.view()), (b, cycle.view())), Ok(true));
     assert_eq!(m.unify((a, pattern.view()), (b, goal.view())), Ok(true));
     assert_eq!(m.unify((b, x.view()), (a, y.view())), Ok(true));
     assert_eq!(m.unify((a, y.view()), (b, cycle.view())), Ok(false));

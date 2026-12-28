@@ -278,11 +278,9 @@ pub(crate) fn match_instance<'t>(
                     Err(ConflictingBinding)
                 };
             }
-            // Rigid arbitrary parameters may share a spelling with a formal.
-            // Only a substitutable occurrence inside a larger type is cyclic.
-            if generic != actual && actual.has_type_variable(&param.name) {
-                return Err(Mismatch);
-            }
+            // Matching is one-way. An actual is in the caller's scope,
+            // even when its variables have the same names as the formals.
+            // Substitution copies the actual once and never expands it again.
             mapping.insert(param.name.clone(), actual.clone());
             return Ok(());
         }
@@ -401,7 +399,7 @@ mod tests {
 }
 
 #[test]
-fn a_flexible_parameter_cannot_contain_itself() {
+fn a_caller_parameter_can_share_a_name_with_a_nested_result_formal() {
     use crate::acorn_type::TypeParam;
     let p = TypeParam::unconstrained("T");
     let x = AcornType::Variable(p.clone());
@@ -413,7 +411,13 @@ fn a_flexible_parameter_cannot_contain_itself() {
     };
     let scope = ProofScope::default();
     let mut u = TypeUnifier::new(&scope);
-    assert!(u.match_instance(&x, &list(x.clone())).is_err());
-    assert!(u.mapping.is_empty());
-    assert!(u.match_instance(&x, &list(AcornType::Arbitrary(p))).is_ok());
+    let nested = list(x.clone());
+    assert!(u.match_instance(&x, &nested).is_ok());
+    assert_eq!(
+        x.instantiate(&[("T".into(), u.get("T").unwrap().clone())]),
+        nested
+    );
+    assert!(u
+        .match_instance(&x, &list(AcornType::Arbitrary(p)))
+        .is_err());
 }
