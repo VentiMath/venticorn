@@ -265,3 +265,22 @@ fn a_type_slot_can_consume_an_entire_dependent_function() {
     assert_eq!(index.find_generalizations(pair.view()).unwrap(), [&1, &2]);
     assert!(index.find_generalizations(T::bound(0).view()).is_err());
 }
+
+#[test]
+fn type_parameters_cannot_capture_kinds_or_value_indices() {
+    let k = TypeStore::new();
+    let mut index = SignatureIndex::new(&k);
+    index.insert(T::variable(0), 1).unwrap();
+    let index_value = T::atom(TypeAtom::Index(
+        super::symbol::Symbol::True,
+        crate::term::BOOL,
+    ));
+    for bad in [T::universe(), index_value, T::bound(0)] {
+        assert!(index.find_generalizations(bad.view()).is_err());
+        assert!(index.find_unifying(bad.view()).is_err());
+    }
+    assert_eq!(
+        index.find_generalizations(T::boolean().view()).unwrap(),
+        [&1]
+    );
+}
