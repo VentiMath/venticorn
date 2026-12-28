@@ -332,6 +332,11 @@ impl TypeView<'_> {
     pub fn is_empty_type(self) -> bool {
         self.atom() == Some(TypeAtom::Ground(super::closed_type::GROUND_EMPTY))
     }
+    /// Type binders range over types, including class-constrained ones.
+    /// They cannot supply the domain of a value quantifier.
+    pub(crate) fn is_parameter_kind(self) -> bool {
+        matches!(self.atom(), Some(TypeAtom::Universe | TypeAtom::Class(_)))
+    }
     pub fn is_universe(self) -> bool {
         self.atom() == Some(TypeAtom::Universe)
     }
@@ -343,6 +348,9 @@ fn distinguish_truth_values_proposition_types_and_kinds() {
     assert!(b.view().is_boolean());
     assert!(!b.view().is_universe());
     assert!(sort.view().is_universe());
+    assert!(sort.view().is_parameter_kind());
+    assert!(!TypeExpression::variable(0).view().is_parameter_kind());
+    assert!(!b.view().is_parameter_kind());
     assert!(TypeExpression::empty().view().is_empty_type());
     assert!(!b.clone().pi(b).unwrap().view().is_boolean());
     assert!(TypeStore::new().resolve_expression(sort.view()).is_err());
@@ -412,6 +420,8 @@ fn declare_multiple_binders_with_class_bounds() {
         name: "Ordered".into(),
     });
     let input = TypeExpression::atom(TypeAtom::Class(class));
+    assert!(input.view().is_parameter_kind());
+    assert!(!input.view().is_universe());
     let b = TypeExpression::bound;
     let sig = s
         .signature(vec![input.clone(), TypeExpression::universe(), b(1)], b(1))
