@@ -1201,8 +1201,8 @@ impl<'ctx> Evaluator<'ctx> {
                             token.error("generic function requires explicit type arguments")
                         );
                     };
-                    if !args_expr.is_type_argument_list() || args.is_empty() {
-                        return Err(token.error("expected type arguments for a nonempty function"));
+                    if !args_expr.is_type_argument_list() {
+                        return Err(token.error("expected type arguments for a generic function"));
                     }
                     let params = self.evaluate_type_params(formals)?;
                     let actuals = arguments.flatten_comma_separated_list();
@@ -1227,6 +1227,11 @@ impl<'ctx> Evaluator<'ctx> {
                         tokens.as_mut().map(|t| &mut ***t),
                     );
                     nested.recursive_member = self.recursive_member.clone();
+                    if args.is_empty() {
+                        return nested
+                            .evaluate_value_with_stack(stack, body, expected_type)
+                            .map(PotentialValue::Resolved);
+                    }
                     let (names, types) = nested.bind_args(stack, args, None)?;
                     let result = nested.evaluate_value_with_stack(stack, body, None);
                     stack.remove_all(&names);
