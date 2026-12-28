@@ -1007,31 +1007,12 @@ impl Normalizer {
         demand: bool,
     ) -> Result<(), BuildError> {
         let range = fact.source().range;
-        if let Some(value) = self.register_definition_alias(&fact) {
-            // The two terms now have the same atom. The concrete member can
-            // still trigger specializations of generic laws already in scope.
-            if demand {
-                self.monomorphizer.add_monomorphs(value);
-            }
-        } else {
-            self.monomorphizer.insert_fact(fact, demand);
-        }
+        // Keep the checked equation and its source. Generic class members must
+        // retain their own symbol when the same law is used at several types.
+        self.monomorphizer.insert_fact(fact, demand);
         let propositions = self.monomorphizer.take_monomorphic();
         self.append_propositions(propositions.into_iter().map(Ok), steps)
             .map_err(|message| BuildError::new(range, message))
-    }
-
-    // Refused optimizations still lower their original equality with its provenance.
-    fn register_definition_alias<'a>(&mut self, fact: &'a Fact) -> Option<&'a AcornValue> {
-        if cfg!(feature = "no_instance_alias") {
-            return None;
-        }
-        let (generic, implementation) =
-            fact.normalization_alias(self.monomorphizer.proof_scope())?;
-        self.map
-            .alias_monomorph_to_constant(generic.clone(), implementation)
-            .ok()?;
-        Some(&fact.as_proposition()?.value)
     }
 
     fn append_propositions(
@@ -1079,9 +1060,6 @@ impl Normalizer {
         fact: Fact,
         steps: &mut Vec<ProofStep>,
     ) -> Result<(), String> {
-        if self.register_definition_alias(&fact).is_some() {
-            return Ok(());
-        }
         // Membership statements have no Boolean clause and cannot grant authority.
         let Some((proposition, _)) = fact.into_proposition() else {
             return Ok(());
@@ -1624,8 +1602,7 @@ mod checked_instance_alias_tests {
     }
 
     #[test]
-    #[cfg(feature = "no_instance_alias")]
-    fn disabled_aliases_keep_the_explicit_member_equation() {
+    fn checked_instances_keep_the_explicit_member_equation() {
         let (definition, scope, _, _) = fixture();
         explicit(
             Fact::Definition(definition.clone()),
@@ -1636,30 +1613,13 @@ mod checked_instance_alias_tests {
     }
 
     #[test]
-    #[cfg(not(feature = "no_instance_alias"))]
-    fn checked_alias_requires_the_current_canonical_membership() {
+    fn unchecked_membership_cannot_identify_atoms() {
         let (definition, scope, data, class) = fixture();
         let mut normalizer = Normalizer::with_scope(scope.clone());
-        let mut steps = vec![];
-        normalizer
-            .append_fact(Fact::Definition(definition.clone()), &mut steps)
-            .unwrap();
-        assert!(
-            steps.is_empty(),
-            "a registered alias needs no equality clause"
-        );
-        assert!(normalizer
+        assert!(!normalizer
             .normalize_monomorphic_fact(Fact::Definition(definition.clone()))
             .unwrap()
             .is_empty());
-        assert_eq!(
-            normalizer
-                .term_from_value(&definition.potential().clone().to_generic_value(), false)
-                .unwrap(),
-            normalizer
-                .term_from_value(definition.definition(), false)
-                .unwrap()
-        );
         explicit(
             Fact::Definition(definition.clone()),
             ProofScope::default(),
@@ -1787,8 +1747,7 @@ mod prepared_instance_normalization_tests {
     use crate::project::Project;
 
     #[test]
-    fn scoped_instance_definition_preparation_preserves_the_canonical_literal_and_tautology_result()
-    {
+    fn scoped_instance_equations_preserve_distinct_heads_on_round_trip() {
         let text = r#"
             typeclass M: Magma {
                 mul: (M, M) -> M
@@ -1823,7 +1782,7 @@ mod prepared_instance_normalization_tests {
             normalizer.append_fact(fact, &mut steps).unwrap();
         }
         let (_, value) = node.node().as_theorem().unwrap();
-        // Inspect canonical identity before the normalizer eliminates tautologies.
+        // Both sides must survive until the explicit equation is used.
         let AcornValue::ForAll(quantifiers, body) = value else {
             panic!("expected a universal premise")
         };
@@ -1831,17 +1790,18 @@ mod prepared_instance_normalization_tests {
             .register_value(body, NewConstantType::Local)
             .unwrap();
         let literal = normalizer.bound_literal(body, None).unwrap();
-        assert!(literal.is_tautology());
+        assert!(!literal.is_tautology());
         let clause = Clause::new(vec![literal]);
-        assert_eq!(
-            format!(
-                "{}",
-                DisplayClause {
-                    clause: &clause,
-                    context: normalizer.kernel_context()
-                }
-            ),
-            "Foo.mul(x0, x0) = Foo.mul(x0, x0)"
+        let display = format!(
+            "{}",
+            DisplayClause {
+                clause: &clause,
+                context: normalizer.kernel_context()
+            }
+        );
+        assert!(
+            display.contains("Foo.mul") && display.contains("Magma.mul"),
+            "{display}"
         );
         let denormalized = normalizer.denormalize(&clause);
         denormalized.validate().unwrap();
@@ -1851,10 +1811,10 @@ mod prepared_instance_normalization_tests {
         assert_eq!(roundtrip_quantifiers, quantifiers);
         let roundtrip = normalizer.bound_literal(roundtrip_body, None).unwrap();
         assert_eq!(Clause::new(vec![roundtrip]), clause);
-        assert!(normalizer
-            .normalize(value, true)
-            .expect_clauses()
-            .is_empty());
+        assert_eq!(
+            normalizer.normalize(value, true).expect_clauses(),
+            vec![clause]
+        );
     }
 }
 

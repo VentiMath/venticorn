@@ -649,7 +649,7 @@ pub(crate) fn goal_policy(
         resolve,
     };
     // Numeric literals can now resolve through the instance in the proof scope.
-    state.text("venticorn:goal-policy:v4");
+    state.text("venticorn:goal-policy:v5");
     state.number(goals.len() as u64);
     for goal in goals {
         if goal.has_generic() {

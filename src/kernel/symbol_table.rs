@@ -342,7 +342,8 @@ impl SymbolTable {
         Ok(())
     }
 
-    // Validate all rejection paths before interning a previously unseen target.
+    // Exercise low-level conflict handling independently of normalization.
+    #[cfg(test)]
     pub(crate) fn alias_monomorph_to_constant(
         &mut self,
         instance: ConstantInstance,

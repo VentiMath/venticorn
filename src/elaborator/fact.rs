@@ -213,8 +213,8 @@ impl Fact {
         Fact::from(Proposition::new(value, source))
     }
 
-    /// The only defining equations that can identify atoms during normalization
-    /// are checked instance aliases visible in this exact proof scope.
+    /// Keep the explicit member equation available when selecting premises
+    /// for a checked instance in this exact proof scope.
     pub(crate) fn normalization_alias(
         &self,
         scope: &ProofScope,

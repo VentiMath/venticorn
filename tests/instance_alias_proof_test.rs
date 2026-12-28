@@ -49,7 +49,7 @@ fn checked_instance_aliases_prove_the_member_equation() {
 }
 
 #[test]
-fn checked_instance_alias_finishes_as_an_assumption_and_replays_at_its_goal() {
+fn explicit_instance_equation_replays_at_its_goal() {
     let text = r#"
             typeclass M: Magma {
                 mul: (M, M) -> M
@@ -83,7 +83,7 @@ fn checked_instance_alias_finishes_as_an_assumption_and_replays_at_its_goal() {
     let mut prover = project.prover_for_node(&node, false);
     prover.set_goal(&goal);
     assert_eq!(prover.quick_search(), Outcome::Success);
-    assert!(prover.get_final_step().unwrap().rule.is_assumption());
+    assert!(prover.get_final_step().unwrap().clause.literals.is_empty());
     let code = prover
         .get_proof()
         .unwrap()
