@@ -153,6 +153,8 @@ pub struct Project {
 
     // module_map maps from a module ref to its id
     module_map: HashMap<ModuleRef, ModuleId>,
+    // Reserved IDs do not imply that a module was loaded or is in scope.
+    reserved: HashMap<ModuleRef, ModuleId>,
 
     // The module references that we want to build.
     targets: HashSet<ModuleRef>,
@@ -320,6 +322,7 @@ impl Project {
             modules: new_modules(),
             cache_modules: Arc::new(vec![ModuleRef::Anonymous; FIRST_NORMAL.index()]),
             module_map: HashMap::new(),
+            reserved: HashMap::new(),
             targets: HashSet::new(),
             scanned_library: false,
             workspace_targets: HashSet::new(),
@@ -474,7 +477,8 @@ impl Project {
     fn drop_modules(&mut self) {
         self.modules = new_modules();
         self.cache_modules = Arc::new(vec![ModuleRef::Anonymous; FIRST_NORMAL.index()]);
-        self.module_map = HashMap::new();
+        self.module_map.clear();
+        self.reserved.clear();
     }
 
     /// Signal every build in this generation while holding only a read lock.
@@ -599,20 +603,37 @@ impl Project {
         Ok(names.into_iter().collect())
     }
 
+    /// Fix disk identities before following imports. The prelude has its own
+    /// slot and unsaved or external files can still be appended on demand.
+    fn reserve_modules(&mut self, names: &[String]) -> Result<(), LoadError> {
+        if self.modules.len() != FIRST_NORMAL.index() {
+            return Ok(());
+        }
+        for name in names {
+            if name == "prelude" {
+                continue;
+            }
+            let id = ModuleId::from_index(self.modules.len())
+                .ok_or_else(|| LoadError("too many modules in project".into()))?;
+            let descriptor = ModuleRef::named(name);
+            self.reserved.insert(descriptor.clone(), id);
+            self.modules.push(ModuleRecord::anonymous());
+            Arc::make_mut(&mut self.cache_modules).push(descriptor);
+        }
+        Ok(())
+    }
+
     /// Register all source modules below the selected library, including exercises.
     pub fn add_src_targets(&mut self) -> Result<(), LoadError> {
         self.scanned_library = false;
         if !self.use_filesystem {
-            panic!("cannot add all targets without filesystem access")
+            return Err(LoadError("cannot scan an in-memory project".into()));
         }
-        for entry in WalkDir::new(&self.src_dir) {
-            let entry = entry.map_err(|error| LoadError(error.to_string()))?;
-            if entry.file_type().is_file() {
-                let path = entry.path();
-                if path.extension() == Some(std::ffi::OsStr::new("ac")) {
-                    self.add_target_by_path(path)?;
-                }
-            }
+        let names = self.source_modules()?;
+        self.reserve_modules(&names)?;
+        for name in names {
+            self.try_add_target_by_name(&name)
+                .map_err(|e| LoadError(e.to_string()))?;
         }
         self.scanned_library = true;
         Ok(())
@@ -1719,8 +1740,21 @@ impl Project {
             return Ok(*id);
         }
 
+        // A targeted build should still work when an unrelated directory
+        // cannot be scanned. A requested whole-library scan reports the error.
+        if self.use_filesystem
+            && self.modules.len() == FIRST_NORMAL.index()
+            && self.reserved.is_empty()
+        {
+            if let Ok(names) = self.source_modules() {
+                self.reserve_modules(&names)?;
+            }
+        }
         // Give this module an id before parsing it, so that we can catch circular imports.
-        let module_id = if module_ref.import_name() == Some("prelude") {
+        let module_id = if let Some(id) = self.reserved.remove(module_ref) {
+            self.modules[id.index()] = ModuleRecord::loading(module_ref.clone());
+            id
+        } else if module_ref.import_name() == Some("prelude") {
             let id = ModuleId::PRELUDE;
             self.modules[id.index()] = ModuleRecord::loading(module_ref.clone());
             Arc::make_mut(&mut self.cache_modules)[id.index()] = module_ref.clone();
