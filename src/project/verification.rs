@@ -5,6 +5,11 @@ use crate::builder::BuildError;
 use crate::prover::{ProofEngine, ProverMode};
 use std::rc::Rc;
 
+/// Single-quote shell arguments, including apostrophes in source text.
+fn replay_argument(value: &str) -> String {
+    format!("'{}'", value.replace('\'', r#"'\''"#))
+}
+
 /// Bind one build to its project without extending the lifetime of the handler.
 pub(crate) struct ProjectBuild<'p, 'b, 'a> {
     project: &'p Project,
@@ -446,13 +451,13 @@ impl ProjectBuild<'_, '_, '_> {
         let candidates = &mut proofs.candidates;
         let replay = crate::processor::CertificateReplay::new(project, node);
         let checked = if self.reverify {
-            candidates
-                .check_next(&goal.name, |cert| {
-                    replay.check_cached(cert, &mut self.replay)
+            let module = self.builder.module();
+            candidates.check_next(&goal.name, |cert| {
+                replay.check_cached(cert, &mut self.replay).map_err(|error| {
+                    let json=serde_json::to_string(cert).expect("strings serialize to JSON");
+                    BuildError::goal(goal, format!("saved certificate failed to verify: {error}\nReproduce with venticorn reverify {} --line {} --cert {}",replay_argument(&module.to_string()), goal.first_line+1,replay_argument(&json)))
                 })
-                .map_err(|error| {
-                    BuildError::goal(goal, format!("saved certificate failed to verify: {error}"))
-                })?
+            })?
         } else {
             candidates.take_matching(&goal.name, |cert| {
                 !project.build_stopped.is_cancelled()

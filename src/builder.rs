@@ -275,7 +275,7 @@ impl<'a> Builder<'a> {
     }
 
     // Returns Anonymous while loading
-    fn module(&self) -> &ModuleRef {
+    pub(crate) fn module(&self) -> &ModuleRef {
         match self.current_module {
             None => &ModuleRef::Anonymous,
             Some(ref m) => &m.module_ref,
