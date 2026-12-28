@@ -233,9 +233,9 @@ pub struct Checker {
     // signed facts as well when a later assertion closes the branch.
     units: std::collections::HashSet<crate::literal::Literal>,
     // Only interactive explanations need source copies or a line history.
-    reasons: Option<Vec<StepReason>>,
+    reasons: Option<Arc<Vec<StepReason>>>,
     // The same dense index as reasons. Only requested for explanations.
-    clauses: Option<Vec<Clause>>,
+    clauses: Option<Arc<Vec<Clause>>>,
     last_reason: Option<StepReason>,
     witness_sources: std::collections::HashMap<crate::atom::AtomId, crate::source::Source>,
     next: usize,
@@ -977,7 +977,7 @@ impl Checker {
     fn record_clause(&mut self, clause: &Clause) {
         if let Some(clauses) = &mut self.clauses {
             debug_assert_eq!(clauses.len(), self.next);
-            clauses.push(clause.clone());
+            Arc::make_mut(clauses).push(clause.clone());
         }
     }
 
@@ -1106,7 +1106,7 @@ impl Checker {
                     Resolution(id) => StepReason::EqualityResolution(id),
                 };
                 debug_assert_eq!(reasons.len(), self.next);
-                reasons.push(reason);
+                Arc::make_mut(reasons).push(reason);
             }
             self.next += 1;
         }
@@ -1959,8 +1959,11 @@ mod tests {
         let mut checker = Checker::seed(&[], true);
         let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
         let normalizer = crate::normalizer::Normalizer::new();
-        checker.clauses = Some(vec![Clause::impossible(), Clause::impossible()]);
-        checker.reasons = Some(vec![StepReason::PreviousClaim, StepReason::Injectivity(0)]);
+        checker.clauses = Some(Arc::new(vec![Clause::impossible(), Clause::impossible()]));
+        checker.reasons = Some(Arc::new(vec![
+            StepReason::PreviousClaim,
+            StepReason::Injectivity(0),
+        ]));
         let mut steps = Vec::new();
         checker.append_explanation(
             &mut steps,
@@ -2174,11 +2177,11 @@ mod tests {
         checker.insert_clause(&Clause::parse("c1"));
         assert_eq!(checker.next, 2);
         assert_eq!(
-            checker.reasons.as_deref().unwrap(),
+            checker.reasons.as_deref().unwrap().as_slice(),
             [StepReason::PreviousClaim, StepReason::Simplification]
         );
         assert_eq!(
-            checker.clauses.as_deref().unwrap(),
+            checker.clauses.as_deref().unwrap().as_slice(),
             [premise, Clause::parse("c1")]
         );
         assert!(Checker::new().reasons.is_none());
@@ -2705,4 +2708,23 @@ fn extensionality_discharges_two_independent_inputs_together() {
         checker.insert_clause(&Clause::parse(source));
         assert_eq!(checker.check_clause(&conclusion), expected, "{source}");
     }
+}
+
+#[test]
+fn explanations_share_a_frozen_prefix_until_the_branch_changes() {
+    let mut base = Checker::seed(&[], true);
+    base.insert_clause(&Clause::parse("c1"));
+    let mut branch = base.fork_for_goal();
+    assert!(Arc::ptr_eq(
+        base.clauses.as_ref().unwrap(),
+        branch.clauses.as_ref().unwrap()
+    ));
+    assert!(Arc::ptr_eq(
+        base.reasons.as_ref().unwrap(),
+        branch.reasons.as_ref().unwrap()
+    ));
+    branch.insert_clause(&Clause::parse("c2"));
+    assert_eq!(base.clauses.unwrap().len(), 1);
+    assert_eq!(base.reasons.unwrap().len(), 1);
+    assert_eq!(branch.reasons.unwrap().len(), 2);
 }
