@@ -69,6 +69,10 @@ impl<'ctx> Evaluator<'ctx> {
         }
     }
 
+    fn inference(&self) -> super::inference::InferenceEngine<'_> {
+        super::inference::InferenceEngine::new(self.bindings)
+    }
+
     fn track_token(&self, token: &Token, entity: impl FnOnce() -> NamedEntity) {
         if let Some(map) = &self.token_map {
             map.borrow_mut()
@@ -925,7 +929,7 @@ impl<'ctx> Evaluator<'ctx> {
                     return Err(expression
                         .error(&format!("expected a binary function for '{}' method", name)));
                 }
-                return self.resolve_call(
+                return self.inference().resolve_call(
                     method,
                     vec![right_value],
                     &[right],
@@ -988,20 +992,9 @@ impl<'ctx> Evaluator<'ctx> {
             .iter()
             .map(|expr| self.evaluate_value_with_stack(stack, expr, None))
             .collect::<elaboration::Result<Vec<_>>>()?;
-        self.resolve_call(unresolved, args, &arg_exprs, expected_type, source)
+        self.inference()
+            .resolve_call(unresolved, args, &arg_exprs, expected_type, source)
     }
-    fn resolve_call(
-        &self,
-        head: UnresolvedConstant,
-        args: Vec<AcornValue>,
-        sites: &[&Expression],
-        expected: Option<&AcornType>,
-        source: &dyn ErrorSource,
-    ) -> elaboration::Result<AcornValue> {
-        TypeUnifier::new(self.bindings.proof_scope())
-            .resolve_with_inference(head, args, sites, expected, source)
-    }
-
     /// Evaluate a completed value; unresolved declarations cannot enter nested proof expressions.
     pub fn evaluate_value_with_stack(
         &self,
@@ -1010,22 +1003,8 @@ impl<'ctx> Evaluator<'ctx> {
         expected_type: Option<&AcornType>,
     ) -> elaboration::Result<AcornValue> {
         let potential = self.evaluate_potential_value(stack, expression, expected_type)?;
-        self.complete_value(potential, expected_type, expression)
-    }
-
-    /// Resolve the remaining formals at a value boundary. Both bare
-    /// identifiers and delayed operands must pass the same final type check.
-    fn complete_value(
-        &self,
-        potential: PotentialValue,
-        expected: Option<&AcornType>,
-        source: &dyn ErrorSource,
-    ) -> elaboration::Result<AcornValue> {
-        let value = TypeUnifier::new(self.bindings.proof_scope())
-            .maybe_resolve_value(potential, expected, source)?
-            .value(source)?;
-        value.check_type(expected, source)?;
-        Ok(value)
+        self.inference()
+            .complete_value(potential, expected_type, expression)
     }
 
     /// Evaluates an expression that describes a value, with a stack given as context.
@@ -1145,7 +1124,9 @@ impl<'ctx> Evaluator<'ctx> {
                         PotentialValue::Unresolved(_) => {
                             let rhs = self.evaluate_value_with_stack(stack, right, None)?;
                             let ty = rhs.get_type();
-                            let value = self.complete_value(lhs, Some(&ty), left.as_ref())?;
+                            let value =
+                                self.inference()
+                                    .complete_value(lhs, Some(&ty), left.as_ref())?;
                             (value, rhs)
                         }
                     };
