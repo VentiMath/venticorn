@@ -424,3 +424,36 @@ fn a_clause_requires_an_opened_signature() {
     ctx.validate(&k).unwrap();
     assert!(ctx.validate_clause(&k).is_err());
 }
+
+impl SignatureContext {
+    /// Number pattern variables in structural order, independent of the
+    /// order required by the typing context. Retain the map into that context.
+    pub fn pattern_slots(
+        &self,
+        store: &super::type_store::TypeStore,
+        order: &[u16],
+    ) -> Result<(Self, Vec<u16>), &'static str> {
+        self.validate_clause(store)?;
+        let mut seen = std::collections::HashSet::new();
+        let first: Vec<_> = order
+            .iter()
+            .copied()
+            .filter(|id| seen.insert(*id))
+            .collect();
+        self.project(&first)
+    }
+}
+#[test]
+fn structural_variables_are_independent_from_declaration_numbers() {
+    let k = super::type_store::TypeStore::new();
+    let mut ctx = SignatureContext::default();
+    ctx.push(TypeExpression::universe()).unwrap();
+    ctx.push(TypeExpression::variable(0)).unwrap();
+    ctx.push(TypeExpression::boolean()).unwrap();
+    let (out, map) = ctx.pattern_slots(&k, &[1, 2, 1]).unwrap();
+    assert_eq!(map, [1, 2]);
+    out.validate_clause(&k).unwrap();
+    let (out, map) = ctx.pattern_slots(&k, &[2, 1, 2]).unwrap();
+    assert_eq!(map, [0, 2]);
+    assert_eq!(out.get(2), Some(TypeExpression::variable(1).view()));
+}
