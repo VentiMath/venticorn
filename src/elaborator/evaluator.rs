@@ -1108,27 +1108,36 @@ impl<'ctx> Evaluator<'ctx> {
                         Box::new(rhs),
                     ))
                 }
-                TokenType::Equals => {
+                TokenType::Equals | TokenType::NotEquals => {
                     AcornType::Bool.check_eq(expected_type, expression)?;
-                    let left_value = self.evaluate_value_with_stack(stack, left, None)?;
-                    let right_value =
-                        self.evaluate_value_with_stack(stack, right, Some(&left_value.get_type()))?;
-                    Ok(AcornValue::Binary(
-                        BinaryOp::Equals,
-                        Box::new(left_value),
-                        Box::new(right_value),
-                    ))
-                }
-                TokenType::NotEquals => {
-                    AcornType::Bool.check_eq(expected_type, expression)?;
-                    let left_value = self.evaluate_value_with_stack(stack, left, None)?;
-                    let right_value =
-                        self.evaluate_value_with_stack(stack, right, Some(&left_value.get_type()))?;
-                    Ok(AcornValue::Binary(
-                        BinaryOp::NotEquals,
-                        Box::new(left_value),
-                        Box::new(right_value),
-                    ))
+                    // Delay a bare generic name until the other operand can
+                    // supply its type. Two unresolved names remain ambiguous.
+                    let lhs = self.evaluate_potential_value(stack, left, None)?;
+                    let (lhs, rhs) = match lhs {
+                        PotentialValue::Resolved(value) => {
+                            let rhs = self.evaluate_value_with_stack(
+                                stack,
+                                right,
+                                Some(&value.get_type()),
+                            )?;
+                            (value, rhs)
+                        }
+                        PotentialValue::Unresolved(_) => {
+                            let rhs = self.evaluate_value_with_stack(stack, right, None)?;
+                            let ty = rhs.get_type();
+                            let value = TypeUnifier::new(self.bindings.proof_scope())
+                                .maybe_resolve_value(lhs, Some(&ty), left.as_ref())?
+                                .value(left.as_ref())?;
+                            value.check_type(Some(&ty), left.as_ref())?;
+                            (value, rhs)
+                        }
+                    };
+                    let op = if token.token_type == TokenType::Equals {
+                        BinaryOp::Equals
+                    } else {
+                        BinaryOp::NotEquals
+                    };
+                    Ok(AcornValue::Binary(op, Box::new(lhs), Box::new(rhs)))
                 }
                 TokenType::And => {
                     AcornType::Bool.check_eq(expected_type, expression)?;
