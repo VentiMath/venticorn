@@ -493,3 +493,30 @@ fn prior_assignments_cannot_capture_a_new_binder() {
         Ok(true)
     );
 }
+
+#[test]
+fn a_nested_result_may_use_its_own_binder_but_cannot_capture_an_outer_one() {
+    use super::type_expression::TypeExpression as T;
+    let k = TypeStore::new();
+    let sig = |t| T::universe().pi(t).unwrap();
+    let pattern = sig(T::variable(0));
+    let closed = sig(T::bound(0));
+    let target = sig(closed.clone());
+    let capture = sig(sig(T::bound(1)));
+    let mut m = TypeMatch::new(&k);
+    assert_eq!(
+        m.unify(
+            (Scope::LEFT, pattern.view()),
+            (Scope::RIGHT, capture.view())
+        ),
+        Ok(false)
+    );
+    assert_eq!(
+        m.unify((Scope::LEFT, pattern.view()), (Scope::RIGHT, target.view())),
+        Ok(true)
+    );
+    assert_eq!(
+        m.translate(Scope::LEFT, pattern.view(), |_, _, _| None),
+        Ok(target.clone())
+    );
+}
