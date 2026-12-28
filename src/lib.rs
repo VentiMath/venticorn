@@ -9,6 +9,7 @@ pub mod build_cache;
 pub mod builder;
 pub mod certificate;
 pub mod checker;
+pub mod concrete_proof;
 pub use kernel::clause;
 pub mod clause_set;
 pub mod cleaner;

@@ -1,6 +1,7 @@
 // Modified for Venticorn.
 mod concrete;
-pub use concrete::{ConcreteProof, ConcreteStepId, GroundStep};
+pub use crate::concrete_proof::ConcreteProof;
+pub use concrete::{ConcreteStepId, GroundStep};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
