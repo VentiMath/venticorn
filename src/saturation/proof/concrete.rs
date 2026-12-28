@@ -997,6 +997,16 @@ impl Proof<'_> {
                 renderer.witnesses(&instance, &mut lines)?;
                 continue;
             }
+            #[cfg(feature = "bigcert")]
+            if ConcreteStepId::assumption(id, step) == Some(instance.id)
+                && renderer.append_instance(
+                    self.generic_clause(instance.id)?,
+                    &instance,
+                    &mut lines,
+                )?
+            {
+                continue;
+            }
             renderer.append_step(&instance, true, &mut lines)?;
         }
         Ok(lines)
