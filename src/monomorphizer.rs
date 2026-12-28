@@ -306,7 +306,6 @@ impl Monomorphizer {
         proposition
             .value
             .find_constants(&|c| !c.params.is_empty() && c.is_generic(), &mut instances);
-        #[cfg(not(feature = "monomorphic"))]
         if instances.is_empty() && proposition.has_generic() {
             // A law can have no generic head (for example, equality on an
             // arbitrary type). Preserve it for explicit checked applications.
@@ -361,11 +360,9 @@ impl Monomorphizer {
 
     /// Open premises retain their binders, source and proof role. Applying
     /// one requires all actual arguments and the scope that owns this index.
-    #[cfg(not(feature = "monomorphic"))]
     pub fn generic_premises(&self) -> impl Iterator<Item = &Proposition> {
         self.prop_info.iter().map(|p| p.proposition.as_ref())
     }
-    #[cfg(not(feature = "monomorphic"))]
     pub fn specialize_premise(
         &self,
         index: usize,
@@ -393,7 +390,6 @@ impl Monomorphizer {
 
     /// Declared slots are visible to polymorphic matching before any
     /// concrete application requests the premise.
-    #[cfg(not(feature = "monomorphic"))]
     pub fn premise_context(
         &self,
         index: usize,
@@ -771,7 +767,7 @@ impl Monomorphizer {
     }
 }
 
-#[cfg(all(not(feature = "monomorphic"), test))]
+#[cfg(test)]
 #[test]
 fn an_open_premise_without_a_generic_head_requires_an_explicit_application() {
     use crate::{acorn_type::TypeParam, source::Source};
@@ -791,7 +787,7 @@ fn an_open_premise_without_a_generic_head_requires_an_explicit_application() {
     assert!(!fixed.proposition().has_generic());
 }
 
-#[cfg(all(test, not(feature = "monomorphic")))]
+#[cfg(test)]
 #[test]
 fn generic_premises_preserve_class_constraints_in_the_declared_order() {
     use crate::{
