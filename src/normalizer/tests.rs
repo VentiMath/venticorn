@@ -2060,3 +2060,35 @@ fn witness_replay_distinguishes_closed_lifted_functions_from_captured_variables(
     let changed = eval("exists(x: T) { r(function(i: T) { f(a, x) }, x) }");
     assert!(n.find_exact_synthetic_info(&changed).unwrap().is_none());
 }
+
+#[test]
+fn universal_condition_preserves_the_quantified_variable_type() {
+    // Test that if-then-else with a forall in the condition works correctly.
+    // This exercises a code path where forall variables need their types tracked
+    // in the context. The forall body is a conjunction so that it produces non-literal CNF.
+    let mut env = Environment::test();
+    env.add(
+        r#"
+        type Nat: axiom
+        let zero: Nat = axiom
+        let one: Nat = axiom
+        let p: Nat -> Bool = axiom
+        let q: Nat -> Bool = axiom
+
+        theorem goal {
+            if forall(n: Nat) { p(n) and q(n) } {
+                zero
+            } else {
+                one
+            } = zero
+        }
+        "#,
+    );
+    let mut norm = Normalizer::new();
+    // Distribution gives (one = zero) or (p and q) directly.
+    norm.check(
+        &env,
+        "goal",
+        &["one = zero or p(x0)", "one = zero or q(x0)"],
+    );
+}
