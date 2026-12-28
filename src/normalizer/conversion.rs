@@ -45,21 +45,18 @@ pub(super) struct Conversion<'a> {
 
 impl<'a> Conversion<'a> {
     pub(super) fn new(symbols: &'a mut Normalizer) -> Self {
-        Self {
-            symbols: Symbols::Facts(symbols),
-            stack: vec![],
-            universals: vec![],
-            external_vars: vec![],
-            external_width: 0,
-            declared: crate::kernel::local_context::LocalContext::empty(),
-            definitions: Vec::new(),
-            lambdas: Vec::new(),
-        }
+        Self::with_symbols(Symbols::Facts(symbols))
     }
 
     pub(super) fn proof(symbols: &'a Normalizer) -> Self {
+        Self::with_symbols(Symbols::Proof(symbols))
+    }
+
+    // All temporary binders and definitions are local to this conversion.
+    // Only the Facts variant can publish newly declared symbols.
+    fn with_symbols(symbols: Symbols<'a>) -> Self {
         Self {
-            symbols: Symbols::Proof(symbols),
+            symbols,
             stack: vec![],
             universals: vec![],
             external_vars: vec![],
