@@ -284,3 +284,30 @@ fn type_parameters_cannot_capture_kinds_or_value_indices() {
         [&1]
     );
 }
+
+#[test]
+fn constrained_lookup_requires_the_canonical_class() {
+    use crate::acorn_type::{AcornType, TypeParam, Typeclass};
+    let mut k = TypeStore::new();
+    let class = |i| Typeclass {
+        module_id: crate::module::ModuleId(i),
+        name: "Foo".into(),
+    };
+    let required = k.add_typeclass(&class(4));
+    let mut rigid = |i| {
+        let ty = k.add_type(&AcornType::Arbitrary(TypeParam {
+            name: "G".into(),
+            typeclass: Some(class(i)),
+        }));
+        k.type_expression(ty).unwrap()
+    };
+    let yes = rigid(4);
+    let no = rigid(5);
+    let mut index = SignatureIndex::new(&k);
+    index
+        .insert(T::atom(TypeAtom::Constrained(0, required)), 1)
+        .unwrap();
+    assert_eq!(index.find_generalizations(yes.view()).unwrap(), [&1]);
+    assert!(index.find_generalizations(no.view()).unwrap().is_empty());
+    assert!(index.find_unifying(T::boolean().view()).unwrap().is_empty());
+}

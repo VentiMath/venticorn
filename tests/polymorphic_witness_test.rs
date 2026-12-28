@@ -374,3 +374,47 @@ fn a_local_value_cannot_inhabit_an_unrelated_type() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn specialize_a_predicate_in_a_rigid_scope() {
+    assert_eq!(
+        check(
+            r#"
+        define foo[T](x: T) -> Bool {
+            axiom
+        }
+
+        axiom always_foo[T](x: T) {
+            foo(x)
+        }
+
+        theorem goal[T](a: T) {
+            foo(a)
+        }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn specialize_a_class_member_under_a_differently_named_bound() {
+    assert_eq!(
+        check(
+            r#"
+        typeclass F: Foo {
+            foo: F -> Bool
+        }
+
+        axiom always_foo[F: Foo](x: F) {
+            x.foo
+        }
+
+        theorem goal[G: Foo](a: G) {
+            a.foo
+        }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
