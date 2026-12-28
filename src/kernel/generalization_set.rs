@@ -1,6 +1,6 @@
 // Modified for Venticorn.
 use crate::clause::Clause;
-use crate::kernel::pattern_tree::ApplicationTree as PatternTree;
+use crate::kernel::pdt::Pdt;
 use crate::literal::Literal;
 use crate::term::Term;
 use std::cmp::Ordering;
@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 /// An index of whole clauses, with one substitution shared by all literals.
 #[derive(Clone)]
 pub struct GeneralizationSet {
-    tree: PatternTree<usize>,
+    tree: Pdt<usize>,
 }
 impl Default for GeneralizationSet {
     fn default() -> Self {
@@ -17,9 +17,7 @@ impl Default for GeneralizationSet {
 }
 impl GeneralizationSet {
     pub fn new() -> Self {
-        Self {
-            tree: PatternTree::new(),
-        }
+        Self { tree: Pdt::new() }
     }
     /// Index every orientation that a specialization could require.
     /// Stream admissible orders into the index without retaining a permutation list.
