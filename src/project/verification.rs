@@ -414,7 +414,11 @@ impl ProjectBuild<'_, '_, '_> {
         } else {
             ProverMode::Verification
         };
-        let outcome = ProofEngine::search(&mut prover, params);
+        let mut params = crate::prover::ProverParams::from(params);
+        if let Some(seconds) = self.builder.timeout {
+            params.seconds = seconds;
+        }
+        let outcome = prover.search(params);
         let elapsed = start.elapsed();
         if self.builder.stop_if_requested(&project.build_stopped) {
             self.builder.search_attempt_finished(&prover, elapsed);

@@ -2082,3 +2082,20 @@ fn stop_on_warning_applies_within_a_theorem_body() {
         text(&out)
     );
 }
+
+#[test]
+fn search_timeout_must_be_a_positive_finite_number() {
+    let f = Fixture::new("timeout");
+    for mode in ["verify", "reprove"] {
+        let ok = f.cli(&[mode, "main", "--timeout", "2.5"]);
+        assert!(ok.status.success(), "{}", text(&ok));
+        for arg in ["0", "-2", "inf", "NaN"] {
+            let out = f.cli(&[mode, "main", "--timeout", arg]);
+            assert!(!out.status.success(), "{}", text(&out));
+        }
+    }
+    assert!(!f
+        .run(&["main", "--reverify", "--timeout", "1"])
+        .status
+        .success());
+}
