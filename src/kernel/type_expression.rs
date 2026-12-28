@@ -389,3 +389,33 @@ fn a_dependent_identity_binds_only_its_own_type_variable() {
         assert!(store.check_type_expression(bad.view()).is_err());
     }
 }
+
+impl TypeStore {
+    /// Bind in declaration order. A later declaration may use earlier parameters.
+    pub fn signature(
+        &self,
+        inputs: Vec<TypeExpression>,
+        mut output: TypeExpression,
+    ) -> Result<TypeExpression, &'static str> {
+        for input in inputs.into_iter().rev() {
+            output = input.pi(output)?;
+        }
+        self.check_type_expression(output.view())?;
+        Ok(output)
+    }
+}
+#[test]
+fn declare_multiple_binders_with_class_bounds() {
+    let mut s = TypeStore::new();
+    let class = s.add_typeclass(&crate::acorn_type::Typeclass {
+        module_id: crate::module::ModuleId(4),
+        name: "Ordered".into(),
+    });
+    let input = TypeExpression::atom(TypeAtom::Class(class));
+    let b = TypeExpression::bound;
+    let sig = s
+        .signature(vec![input.clone(), TypeExpression::universe(), b(1)], b(1))
+        .unwrap();
+    assert_eq!(sig.view().split_pi().unwrap().0, input.view());
+    assert!(s.signature(vec![input, b(1)], b(1)).is_err());
+}
