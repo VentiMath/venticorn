@@ -2143,7 +2143,30 @@ impl Environment {
         statement: &Statement,
         ds: &crate::statement::DestructuringStatement,
     ) -> elaboration::Result<()> {
-        let function = self.evaluator(project).evaluate_value(&ds.function, None)?;
+        // A concrete pattern supplies the expected RHS type. Otherwise infer
+        // the missing arguments from the RHS before introducing any bindings.
+        let head = self.evaluator(project).evaluate_potential_value(
+            &mut Stack::new(),
+            &ds.function,
+            None,
+        )?;
+        let (function, rhs) = match head {
+            PotentialValue::Resolved(function) => (function, None),
+            PotentialValue::Unresolved(decl) => {
+                let AcornType::Function(signature) = decl.remaining_type() else {
+                    return Err(ds
+                        .function
+                        .error("a destructuring pattern needs a function"));
+                };
+                let value = self.evaluator(project).evaluate_value(&ds.value, None)?;
+                let mut inference =
+                    crate::elaborator::type_unifier::TypeUnifier::new(self.bindings.proof_scope());
+                inference.match_result(&signature.return_type, &value.get_type(), &ds.value)?;
+                let function =
+                    inference.resolve_with_inference(decl, vec![], &[], None, &ds.function)?;
+                (function, Some(value))
+            }
+        };
         let AcornType::Function(signature) = function.get_type() else {
             return Err(ds
                 .function
@@ -2168,9 +2191,15 @@ impl Environment {
         }
         // Evaluate both sides before introducing any witnesses. Pattern names
         // must be unavailable to the right-hand side and to the proof itself.
-        let value = self
-            .evaluator(project)
-            .evaluate_value(&ds.value, Some(&signature.return_type))?;
+        let value = match rhs {
+            Some(value) => {
+                value.check_type(Some(&signature.return_type), &ds.value)?;
+                value
+            }
+            None => self
+                .evaluator(project)
+                .evaluate_value(&ds.value, Some(&signature.return_type))?,
+        };
         let count =
             AtomId::try_from(vars.len()).map_err(|_| statement.error("too many witnesses"))?;
         let equality = AcornValue::equals(

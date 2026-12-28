@@ -1012,7 +1012,7 @@ impl<'ctx> Evaluator<'ctx> {
 
     /// Evaluates an expression that describes a value, with a stack given as context.
     /// Only function heads may carry pending generic arguments.
-    fn evaluate_potential_value(
+    pub(crate) fn evaluate_potential_value(
         &self,
         stack: &mut Stack,
         expression: &Expression,

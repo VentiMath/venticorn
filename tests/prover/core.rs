@@ -2747,3 +2747,27 @@ fn test_prove_constrained_new_option_equations() {
     "#;
     verify_succeeds(text);
 }
+
+#[test]
+fn test_proving_with_polymorphic_destructuring() {
+    let text = r#"
+    type Int: axiom
+
+    structure Rat {
+        value: Int
+    }
+
+    inductive Option[T] {
+        some(T)
+        none
+    }
+
+    let i: Int = axiom
+    let Option.some(rat_zero) = Option.some(Rat.new(i))
+
+    theorem goal {
+        rat_zero = Rat.new(i)
+    }
+    "#;
+    verify_succeeds(text);
+}

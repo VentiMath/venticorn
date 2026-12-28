@@ -1028,7 +1028,13 @@ impl Normalizer {
                 return Ok(());
             }
         }
-        let demand = fact.truthiness() != Some(Truthiness::Factual);
+        // A destructuring equation introduces a concrete witness. Later
+        // goals may mention only that witness, with no occurrence of
+        // the constructor that requests the corresponding generic laws.
+        let destructuring = matches!(&fact,Fact::Proposition(p)
+            if p.source.importable && matches!(p.source.source_type,SourceType::Anonymous)
+            && matches!(&p.value,AcornValue::Binary(BinaryOp::Equals,head,_) if matches!(head.unapply(),AcornValue::Constant(c) if !c.params.is_empty())));
+        let demand = destructuring || fact.truthiness() != Some(Truthiness::Factual);
         self.append_with_demand(fact, steps, demand)
     }
 
