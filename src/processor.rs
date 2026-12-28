@@ -109,3 +109,33 @@ fn explicit_tokens_interrupt_independently_or_allow_an_unbound_search() {
         assert!(!tokens[1 - i].is_cancelled());
     }
 }
+
+#[test]
+fn split_premises_match_a_fresh_search_and_replay() {
+    use crate::{checker::Checker, prover::Outcome};
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/base.ac",
+        "let seed: Bool = axiom\naxiom start { seed }",
+    );
+    project.mock("/mock/main.ac", "import base\nlet flag: Bool = axiom\naxiom bridge { base.seed implies flag }\ntheorem goal { flag }");
+    let id = project.expect_ok("main");
+    let node = project.get_env_by_id(id).unwrap().get_node_by_name("goal");
+    let goal = node.goal().unwrap();
+    let mut fresh = Processor::in_scope(&project, node.goal_scope());
+    for fact in node.usable_facts(&project) {
+        fresh.ingest_fact(fact).unwrap();
+    }
+    let mut split = Processor::with_imports(&project, node.goal_scope(), None).unwrap();
+    assert!(split.num_passive() > 0);
+    split.ingest_locals(&node, true).unwrap();
+    assert_eq!(fresh.num_passive(), split.num_passive());
+    for processor in [&mut fresh, &mut split] {
+        processor.try_set_goal(&goal).unwrap();
+        assert_eq!(processor.verification_search(), Outcome::Success);
+        let cert = processor.make_cert(&project, &node).unwrap();
+        Checker::check_cert(&project, &node, &cert).unwrap();
+    }
+    assert_eq!(fresh.num_activated(), split.num_activated());
+    assert_eq!(fresh.get_useful_fact_names(), split.get_useful_fact_names());
+}
