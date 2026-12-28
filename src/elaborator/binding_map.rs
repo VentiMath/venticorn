@@ -2939,11 +2939,18 @@ impl BindingMap {
         let value = if value_expr.is_axiom() {
             None
         } else {
-            let value = Evaluator::for_scope(project, self, tokens).evaluate_value_with_stack(
-                &mut stack,
-                value_expr,
-                Some(&value_type),
-            )?;
+            let mut evaluator = Evaluator::for_scope(project, self, tokens);
+            if let (Some(name), Some(target)) = (&function_name, receiver_type) {
+                if matches!(name.local_name, LocalName::Instance(..)) {
+                    evaluator.bind_recursive_member(
+                        name,
+                        target,
+                        AcornType::functional(arg_types.clone(), value_type.clone()),
+                    );
+                }
+            }
+            let value =
+                evaluator.evaluate_value_with_stack(&mut stack, value_expr, Some(&value_type))?;
             if let Some(name) = function_name {
                 let mut checker = TerminationChecker::new_named(name, arg_types.len());
                 if !checker.check(&value) {

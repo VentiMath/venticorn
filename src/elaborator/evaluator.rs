@@ -20,6 +20,7 @@ use std::collections::HashSet;
 pub struct Evaluator<'a> {
     bindings: &'a BindingMap,
     project: &'a Project,
+    recursive_member: Option<(crate::names::GlobalName, AcornType, AcornValue)>,
     // Evaluators are short-lived. Only an explicitly attached index is mutable.
     token_map: Option<std::cell::RefCell<&'a mut TokenMap<TokenInfo>>>,
 }
@@ -47,6 +48,24 @@ impl<'ctx> Evaluator<'ctx> {
             bindings,
             project,
             token_map: tokens.map(std::cell::RefCell::new),
+            recursive_member: None,
+        }
+    }
+
+    // Resolve only the exact class member at its own receiver type. Granting
+    // membership here would expose unrelated methods and unproved laws.
+    pub(crate) fn bind_recursive_member(
+        &mut self,
+        name: &crate::names::GlobalName,
+        target: &AcornType,
+        signature: AcornType,
+    ) {
+        if let LocalName::Instance(class, member, _) = &name.local_name {
+            self.recursive_member = Some((
+                crate::names::GlobalName::typeclass_attribute(class, member),
+                target.clone(),
+                AcornValue::constant_named(name.clone(), vec![], signature),
+            ));
         }
     }
 
@@ -1175,6 +1194,15 @@ impl<'ctx> Evaluator<'ctx> {
                                 .into_iter()
                                 .map(|argument| self.evaluate_type(argument))
                                 .collect::<elaboration::Result<Vec<_>>>()?;
+                            if let Some((member, target, implementation)) = &self.recursive_member {
+                                if unresolved.receiver.is_none()
+                                    && unresolved.global_name() == member
+                                    && actual_arguments.as_slice() == std::slice::from_ref(target)
+                                {
+                                    implementation.check_type(expected_type, expression)?;
+                                    return Ok(PotentialValue::Resolved(implementation.clone()));
+                                }
+                            }
                             let instance = unresolved.resolve(
                                 args_expr.as_ref(),
                                 actual_arguments,
