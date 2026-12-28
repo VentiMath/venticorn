@@ -420,20 +420,20 @@ impl Term {
         self.kbo_helper::<true>(other)
     }
 
-    // Extends the kbo comparison to be a total ordering, so that the only equal things
-    // are identical terms.
-    pub fn extended_kbo_cmp(&self, other: &Term) -> Ordering {
+    /// Compare shape and weight independently of the variable numbering.
+    /// A tie here is not evidence of term equality.
+    pub(crate) fn stable_cmp(&self, other: &Term) -> Ordering {
         let kbo_cmp = self.kbo_helper::<false>(other);
         if kbo_cmp != Ordering::Equal {
             return kbo_cmp;
         }
 
-        let tiebreak = self.partial_tiebreak(other);
-        if tiebreak != Ordering::Equal {
-            return tiebreak;
-        }
+        self.partial_tiebreak(other)
+    }
 
-        self.total_tiebreak(other)
+    pub fn extended_kbo_cmp(&self, other: &Term) -> Ordering {
+        self.stable_cmp(other)
+            .then_with(|| self.total_tiebreak(other))
     }
 
     // Does a partial ordering that is stable under variable renaming.
