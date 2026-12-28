@@ -408,29 +408,6 @@ impl Checker {
         ))
     }
 
-    /// Check a speculative prefix with the same lexical restrictions as a
-    /// submitted refutation. An open branch is never a completed proof.
-    pub(crate) fn check_prefix(
-        project: &Project,
-        node: &NodeCursor<'_>,
-        lines: &[String],
-    ) -> Result<bool, CheckError> {
-        let goal = node.goal().map_err(CheckError::Unsupported)?;
-        let prepared = Self::prepare_replay(project, node, goal, false, None)?;
-        Ok(matches!(
-            prepared.check_prefix(
-                project,
-                Replay {
-                    direct: None,
-                    indirect: lines,
-                    generated: false
-                },
-                None
-            )?,
-            Progress::Closed(_)
-        ))
-    }
-
     /// Rebuild the proof context from the selected goal. Do not copy the
     /// prover graph, which may already contain the negated goal and learned facts.
     pub fn check_proof(

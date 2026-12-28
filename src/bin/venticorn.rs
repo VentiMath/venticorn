@@ -83,10 +83,6 @@ enum Command {
         /// Override the time allowed for each full proof search.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<f32>,
-        /// Use a local generation model in place of saturation.
-        #[cfg(feature = "onnx")]
-        #[arg(long, value_name = "MODEL_DIR")]
-        generative: Option<PathBuf>,
         #[arg(long, requires = "target")]
         line: Option<u32>,
     },
@@ -204,8 +200,6 @@ fn main() -> ExitCode {
             fail_fast,
             timeout,
             line,
-            #[cfg(feature = "onnx")]
-            generative,
         }) => {
             let (line, end) = parse_location(&mut target, position, line);
             let verifier = args
@@ -215,12 +209,6 @@ fn main() -> ExitCode {
                 .with_range_end(end)
                 .with_fail_fast(fail_fast)
                 .with_timeout(timeout);
-            #[cfg(feature = "onnx")]
-            let verifier = if let Some(dir) = generative {
-                verifier.with_generation(dir)
-            } else {
-                verifier
-            };
             return match line {
                 Some(line) => verifier.with_line(line).with_verbose(true).run(),
                 None => verifier.run(),
