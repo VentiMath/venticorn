@@ -457,3 +457,18 @@ fn shared_reverse_key_keeps_each_rules_own_domains() {
             .is_err());
     }
 }
+
+#[test]
+fn backward_rewrite_assigns_one_fresh_slot_per_missing_input() {
+    let mut tree = RewriteTree::new();
+    let rule = Literal {
+        positive: true,
+        left: Term::parse("c0(x8, x4, x8, x1, x4)"),
+        right: Term::parse("c1(x4)"),
+    };
+    tree.insert_literal(9, &rule);
+    let rows = tree.get_rewrites(&Term::parse("c1(c2)"), 3);
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].forwards);
+    assert_eq!(rows[0].term, Term::parse("c0(x3, c2, x3, x4, c2)"));
+}
