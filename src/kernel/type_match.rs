@@ -555,3 +555,45 @@ fn matching_a_parameterized_input_requires_evidence_for_its_element() {
         );
     }
 }
+
+#[test]
+fn unification_keeps_the_stronger_class_in_either_order() {
+    use super::type_expression::TypeExpression as T;
+    use crate::{acorn_type::Typeclass, module::ModuleId, proof_scope::ProofScope};
+    let mut k = TypeStore::new();
+    let class = |name: &str| Typeclass {
+        module_id: ModuleId(4),
+        name: name.into(),
+    };
+    let (base, child, other) = (class("Base"), class("Child"), class("Other"));
+    let mut scope = ProofScope::default();
+    scope.record_bases(&child, &[base.clone()].into_iter().collect());
+    k.capture_scope(&scope);
+    let mut param = |c| T::atom(TypeAtom::Constrained(0, k.add_typeclass(c)));
+    let weak = param(&base);
+    let strong = param(&child);
+    let unrelated = param(&other);
+    for (l, r) in [(&weak, &strong), (&strong, &weak)] {
+        let mut m = TypeMatch::new(&k);
+        assert_eq!(
+            m.unify((Scope::LEFT, l.view()), (Scope::RIGHT, r.view())),
+            Ok(true)
+        );
+        assert_eq!(
+            m.translate(Scope::LEFT, l.view(), |_, _, _| Some(0)),
+            Ok(strong.clone())
+        );
+        assert_eq!(
+            m.translate(Scope::RIGHT, r.view(), |_, _, _| Some(0)),
+            Ok(strong.clone())
+        );
+    }
+    assert_eq!(
+        TypeMatch::new(&k).unify(
+            (Scope::LEFT, strong.view()),
+            (Scope::RIGHT, unrelated.view())
+        ),
+        Ok(false)
+    );
+    assert!(!TypeMatch::new(&k).specializes(strong.view(), weak.view()));
+}
