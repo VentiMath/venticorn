@@ -804,3 +804,33 @@ fn typed_patterns_do_not_confuse_equal_arity_functions() {
     );
     assert_eq!(tree.find_term(&k.test_term("c1(x0)", &[b]).unwrap()), None);
 }
+
+#[test]
+fn commutativity_matches_a_nested_operand_in_both_positions() {
+    use super::{kernel_context::KernelContext, local_context::LocalContext};
+    use crate::acorn_type::AcornType as A;
+    let mut k = KernelContext::new();
+    let t = k.test_datatype("Item");
+    k.test_symbol(
+        "combine",
+        A::functional(vec![t.clone(), t.clone()], t.clone()),
+    );
+    k.test_symbol("next", A::functional(vec![t.clone()], t.clone()));
+    k.test_symbols(&["first", "second"], &t);
+    let vars = [t.clone(), t];
+    let pattern = k.test_clause("c0(x0, x1) = c0(x1, x0)", &vars).unwrap();
+    let local = k.test_local(&vars);
+    let mut tree = ApplicationTree::new();
+    tree.insert_clause_in(pattern, 5, &local, &k).unwrap();
+    for (text, hit) in [
+        ("c0(c2, c1(c3)) = c0(c1(c3), c2)", Some(&5)),
+        ("c0(c2, c1(c3)) = c0(c1(c2), c2)", None),
+    ] {
+        let query = k.test_clause(text, &[]).unwrap();
+        assert_eq!(
+            tree.find_clause_in(&query, &LocalContext::empty(), &k)
+                .unwrap(),
+            hit
+        );
+    }
+}
