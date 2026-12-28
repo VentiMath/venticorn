@@ -1006,3 +1006,17 @@ fn share_an_arbitrary_witness_across_successive_implications() {
     "#,
     );
 }
+
+#[test]
+fn strip_an_independent_suffix_from_two_applications_of_one_function() {
+    verify_succeeds(
+        r#"
+    type Item: axiom
+    let a: Item = axiom
+    let b: Item = axiom
+    let f: (Item, Item) -> Item = axiom
+    axiom agree(x: Item) { f(a, x) = f(b, x) }
+    theorem goal { f(a) = f(b) }
+    "#,
+    );
+}

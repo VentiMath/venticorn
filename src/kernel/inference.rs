@@ -65,7 +65,7 @@ impl Clause {
         };
         let (a, b) = (&unit.left, &unit.right);
         if !unit.positive
-            || a.head() == b.head()
+            || a == b
             || a.head().is_variable()
             || b.head().is_variable()
             || a.get_term_type() != b.get_term_type()
