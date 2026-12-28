@@ -1,5 +1,5 @@
 // Modified for Venticorn.
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use crate::acorn_type::AcornType;
 use crate::acorn_value::{AcornValue, ConstantInstance};
@@ -72,10 +72,10 @@ pub struct SymbolTable {
     constants: ConstantMap,
     types: TypeStore,
     // Complete instances map to their atom and effective type ID.
-    monomorph_to_id: HashMap<ConstantInstance, (Symbol, ClosedType)>,
+    monomorph_to_id: HashMap<Arc<ConstantInstance>, (Symbol, ClosedType)>,
 
     // Reverse entries retain every ordered actual and the canonical owner.
-    id_to_monomorph: Vec<ConstantInstance>,
+    id_to_monomorph: Vec<(Arc<ConstantInstance>, ClosedType)>,
     // A declared name can precede its first typed occurrence.
     global_types: Vec<Option<ClosedType>>,
     local_types: Vec<Option<ClosedType>>,
@@ -106,10 +106,7 @@ impl SymbolTable {
             Symbol::True | Symbol::False => Some(crate::term::BOOL),
             Symbol::GlobalConstant(i) => self.global_types.get(usize::from(i)).copied().flatten(),
             Symbol::ScopedConstant(i) => self.local_types.get(usize::from(i)).copied().flatten(),
-            Symbol::Monomorph(i) => self
-                .types
-                .get_closed_type(&self.id_to_monomorph.get(usize::from(i))?.instance_type)
-                .ok(),
+            Symbol::Monomorph(i) => self.id_to_monomorph.get(usize::from(i)).map(|(_, ty)| *ty),
             Symbol::Synthetic(i) => self.synthetic_types.get(usize::from(i)).copied(),
         }
     }
@@ -400,8 +397,9 @@ impl SymbolTable {
             Symbol::Monomorph(id),
             self.add_type(&instance.instance_type),
         );
-        self.id_to_monomorph.push(instance.clone());
-        self.monomorph_to_id.insert(instance.clone(), mapping);
+        let applied = Arc::new(instance.clone());
+        self.id_to_monomorph.push((applied.clone(), mapping.1));
+        self.monomorph_to_id.insert(applied, mapping);
         Ok(mapping)
     }
 
@@ -426,12 +424,12 @@ impl SymbolTable {
                 Err("instantiated constant already has a different atom".into())
             };
         }
-        self.monomorph_to_id.insert(instance, mapping);
+        self.monomorph_to_id.insert(Arc::new(instance), mapping);
         Ok(())
     }
 
     pub fn get_monomorph(&self, id: AtomId) -> &ConstantInstance {
-        &self.id_to_monomorph[id as usize]
+        &self.id_to_monomorph[id as usize].0
     }
 }
 
@@ -491,6 +489,7 @@ mod tests {
         map.check_term(&first_term);
         map.check_clause(&Clause::new(vec![Literal::positive(second_term.clone())]));
         let mut copied = map.clone();
+        assert!(std::ptr::eq(map.get_monomorph(0), copied.get_monomorph(0)));
         assert_eq!(copied.get_monomorph(0), &first);
         assert_eq!(copied.get_monomorph(1), &second);
         assert_eq!(copied.term_from_monomorph(&second), second_term);
@@ -629,9 +628,8 @@ impl SymbolTable {
     /// Reconstruct a type application without adding symbols, type declarations
     /// or aliases. Normalization already checked each argument on entry.
     pub fn type_application(&self, id: AtomId) -> Option<(&GlobalName, &[AcornType], ClosedType)> {
-        let instance = self.id_to_monomorph.get(usize::from(id))?;
-        let ty = self.types.get_closed_type(&instance.instance_type).ok()?;
-        Some((instance.global_name(), &instance.params, ty))
+        let (instance, ty) = self.id_to_monomorph.get(usize::from(id))?;
+        Some((instance.global_name(), &instance.params, *ty))
     }
 }
 #[test]
