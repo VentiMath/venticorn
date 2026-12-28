@@ -997,3 +997,20 @@ fn generated_choices_preserve_distinct_rigid_names() {
     assert!(code.contains("s0: From -> Into"), "{code}");
     assert!(code.contains("s1: From"), "{code}");
 }
+
+#[test]
+fn a_choice_in_a_bounded_scope_keeps_its_class() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("typeclass M: Magma {\n    mul: (M, M) -> M\n}\nlet foo[T: Magma]: T -> Bool = axiom");
+    let class = env
+        .bindings
+        .get_typeclass_for_name("Magma")
+        .unwrap()
+        .clone();
+    let ty = env
+        .bindings
+        .add_arbitrary_type_with_class("Element", Some(&class));
+    let (code, n) = rendered_choice(&env, "exists(x: Element) { foo(x) }");
+    assert_eq!(n.get_synthetic_type(0), Some(&ty));
+    assert!(code.contains("s0: Element"), "{code}");
+}
