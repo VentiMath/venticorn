@@ -1071,3 +1071,13 @@ mod tests {
         );
     }
 }
+
+#[test]
+fn editor_columns_count_surrogate_pairs_on_both_edges() {
+    let tokens = Token::scan("😀  theorem");
+    let keyword = tokens.iter().find(|t| t.text() == "theorem").unwrap();
+    assert_eq!(keyword.start_pos().character, 4);
+    assert_eq!(keyword.end_pos().character, 11);
+    assert_eq!(tokens[0].start_pos().character, 0);
+    assert_eq!(tokens[0].end_pos().character, 2);
+}
