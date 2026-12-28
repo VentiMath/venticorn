@@ -150,8 +150,17 @@ impl ProjectBuild<'_, '_, '_> {
         }
         self.builder.loading_phase_complete();
 
-        let manifest = if project.use_certs && self.check_hashes && !self.reverify {
-            project.certificate_manifest()
+        let manifest = if project.use_certs {
+            match project.certificate_manifest() {
+                Ok(inventory) if self.check_hashes && !self.reverify => inventory,
+                Ok(_) => None,
+                Err(error) => {
+                    self.builder.log_global(format!("error: {error}"));
+                    self.builder.status = BuildStatus::Error;
+                    self.builder.finish_build(false);
+                    return;
+                }
+            }
         } else {
             None
         };
