@@ -28,14 +28,15 @@ impl ProofChoices<'_> {
                 .to_mut()
                 .arbitrary_for_proof(ty)
                 .map_err(CodeGenError::UnhandledValue)?;
+            if term.has_any_variable() || term.get_term_type() != ty {
+                return Err(CodeGenError::internal("invalid choice for proof variable"));
+            }
             choices.insert(id, term);
         }
         for map in maps {
             // The output scope was checked across all premises before creating
             // any choices. A replacement is ground and cannot introduce slots.
-            for (&id, term) in &choices {
-                map.substitute_in_place(id, term);
-            }
+            map.compose_outputs(|id| choices.get(&id));
         }
         Ok(())
     }
