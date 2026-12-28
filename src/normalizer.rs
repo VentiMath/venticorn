@@ -729,6 +729,13 @@ impl Normalizer {
         if params.len() != app.args.len() {
             return Err("incomplete premise application".into());
         }
+        let premise =
+            self.value_to_exact_clause(&AcornValue::forall(params.clone(), body.as_ref().clone()))?;
+        // An inlined constant function such as function(x: T) { true }(t)
+        // has no premise variables. Check it as an ordinary ground line.
+        if !premise.has_any_variable() {
+            return Ok(None);
+        }
         let mut substitution = crate::variable_map::VariableMap::new();
         for (i, (ty, arg)) in params.iter().zip(&app.args).enumerate() {
             if ty != &arg.get_type() {
@@ -739,13 +746,6 @@ impl Normalizer {
                 AtomId::try_from(i).map_err(|_| "too many premise arguments")?,
                 term,
             );
-        }
-        let premise =
-            self.value_to_exact_clause(&AcornValue::forall(params.clone(), body.as_ref().clone()))?;
-        // An inlined constant function such as function(x: T) { true }(t)
-        // has no premise variables. Check it as an ordinary ground line.
-        if !premise.has_any_variable() {
-            return Ok(None);
         }
         let instance = substitution
             .specialize_for_replay(&premise)
