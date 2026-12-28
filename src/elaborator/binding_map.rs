@@ -3080,7 +3080,10 @@ impl BindingMap {
                 return false;
             };
             let signature = match &info.value {
-                PotentialValue::Unresolved(declaration) => &declaration.generic_type,
+                PotentialValue::Unresolved(declaration) if declaration.describes(constant) => {
+                    &declaration.generic_type
+                }
+                PotentialValue::Unresolved(_) => return false,
                 PotentialValue::Resolved(AcornValue::Constant(value)) => &value.instance_type,
                 _ => return false,
             };
@@ -3101,6 +3104,9 @@ impl BindingMap {
             let PotentialValue::Unresolved(declaration) = &info.value else {
                 return false;
             };
+            if !declaration.describes(constant) {
+                return false;
+            }
             (declaration.params.as_slice(), &declaration.generic_type)
         };
         let AcornType::Function(function) = signature else {
