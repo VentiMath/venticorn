@@ -389,7 +389,17 @@ impl Proof<'_> {
         let scope = u.add_scope();
         let mut used = vec![false; step.clause.len()];
         let mut pivot = pivot_id.is_none();
-        for (position, (original, entry)) in base.iter().zip(positions).enumerate() {
+        // Constrain the premise with the pivots before applying a grounded
+        // output map. Preserve the relative order of all elimination scopes.
+        let entries = base.iter().zip(positions).enumerate();
+        let eliminated = |(_, (_, t)): &(usize, (&crate::literal::Literal, &LiteralTrace))| {
+            matches!(t, LiteralTrace::Eliminated { .. })
+        };
+        let ordered = entries
+            .clone()
+            .filter(eliminated)
+            .chain(entries.filter(|i| !eliminated(i)));
+        for (position, (original, entry)) in ordered {
             let matched = match *entry {
                 LiteralTrace::Eliminated { step: id, flipped } => {
                     if Some(id) != pivot_id && !step.simplification_rules.contains(&id) {
@@ -1848,7 +1858,7 @@ mod tests {
     }
 
     #[test]
-    fn ground_survivors_before_unifying_the_pivot() {
+    fn ground_survivors_with_the_same_substitution_as_the_pivot() {
         let n = Normalizer::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         let base = ProofStep::mock("c0(x0) or c1");
