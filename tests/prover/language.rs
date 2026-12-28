@@ -609,3 +609,58 @@ fn different_arguments_cannot_instantiate_a_common_equality() {
     "#,
     );
 }
+
+#[test]
+fn a_reexported_law_does_not_require_the_class_name_in_scope() {
+    let mut p = Project::new_mock();
+    p.mock(
+        "/mock/monoid.ac",
+        r#"
+    typeclass M: Monoid {
+        zero: M
+        add: (M, M) -> M
+    }
+
+    theorem monoid_thm[T: Monoid](f: T -> T, x: T) {
+        (forall(y: T) { f(y) = y }) implies f(x) = x
+    }
+    "#,
+    );
+    p.mock(
+        "/mock/ring.ac",
+        r#"
+    from monoid import Monoid
+
+    typeclass R: Ring extends Monoid {
+        one: R
+        mul: (R, R) -> R
+    }
+    "#,
+    );
+    p.mock(
+        "/mock/wrapper.ac",
+        r#"
+    from monoid import monoid_thm
+    "#,
+    );
+    p.mock(
+        "/mock/main.ac",
+        r#"
+    from ring import Ring
+    from wrapper import monoid_thm
+
+    theorem goal[R: Ring](f: R -> R, x: R) {
+        (forall(y: R) { f(y) = y }) implies f(x) = x
+    } by {
+        monoid_thm(f, x)
+    }
+    "#,
+    );
+
+    let id = p.expect_ok("main");
+    let env = p.get_env_by_id(id).unwrap();
+    assert!(env.bindings.get_typeclass_for_name("Monoid").is_none());
+    let node = env.iter_goals().next().unwrap();
+    let name = node.goal().unwrap().name.clone();
+    check_proof_and_certificate(&mut p, "main", &name);
+}
