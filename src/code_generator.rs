@@ -655,6 +655,17 @@ impl<'a> CodeGenerator<'a> {
                     return Ok(Expression::generate_identifier(name));
                 }
             }
+            // The checker binds witnesses under the spelling in the certificate.
+            // Only reuse that spelling for the very same, monomorphic witness.
+            if let Some(alias) = self.bindings.constant_alias(c.global_name()) {
+                if c.params.is_empty()
+                    && self.bindings.alias_matches(alias, c.global_name())
+                    && self.bindings.get_type_for_constant_name(alias).as_ref()
+                        == Some(&c.instance_type)
+                {
+                    return Ok(Expression::generate_identifier(alias));
+                }
+            }
             return Err(Error::synthetic(&format!("s{id}")));
         }
         // An imported signature may support inference even when we lack
@@ -1125,4 +1136,30 @@ fn application_binders_do_not_shadow_numbered_source_names() {
     let value = AcornValue::apply(lambda, vec![AcornValue::Bool(true)]);
     let line = generator.render_value(&value).unwrap();
     assert_eq!(line, "function(x2: Bool) { x2 }(true)");
+}
+
+#[test]
+fn checked_witness_alias_requires_matching_identity_and_type() {
+    let mut bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let name = GlobalName::synthetic(32);
+    let witness = AcornValue::constant_named(name.clone(), vec![], AcornType::Bool);
+    bindings.add_alias_named(
+        &LocalName::unqualified("chosen"),
+        name.clone(),
+        crate::binding_map::PotentialValue::Resolved(witness.clone()),
+    );
+    assert_eq!(
+        CodeGenerator::new(&bindings)
+            .value_to_code(&witness)
+            .unwrap(),
+        "chosen"
+    );
+    let forged = AcornValue::constant_named(
+        name,
+        vec![],
+        AcornType::functional(vec![AcornType::Bool], AcornType::Bool),
+    );
+    assert!(CodeGenerator::new(&bindings)
+        .value_to_code(&forged)
+        .is_err());
 }
