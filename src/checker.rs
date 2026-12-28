@@ -5,6 +5,7 @@ use crate::acorn_value::AcornValue;
 use crate::binding_map::BindingMap;
 use crate::block::NodeCursor;
 use crate::certificate::Certificate;
+use crate::certificate_step::ParsedStep;
 use crate::clause::Clause;
 use crate::kernel::generalization_set::GeneralizationSet;
 use crate::project::Project;
@@ -680,6 +681,51 @@ impl Checker {
         premises: Option<&crate::normalizer::Normalizer>,
         symbols: &mut crate::normalizer::Normalizer,
     ) -> Result<(), CheckError> {
+        let clauses = match Self::parse_statement(code, project, bindings, premises, symbols)? {
+            ParsedStep::Claim(clauses) => clauses,
+            #[cfg(feature = "bigcert")]
+            ParsedStep::Application { premise, instance } => {
+                return self.check_application(premise, instance)
+            }
+            ParsedStep::Witness {
+                clauses,
+                ids: witness,
+            } => {
+                for clause in &clauses {
+                    self.insert_typed(
+                        clause,
+                        Some(StepReason::Witness),
+                        Some(symbols.kernel_context().type_store()),
+                    );
+                }
+                self.last_reason = Some(
+                    witness
+                        .and_then(|ids| self.witness_sources.get(ids.first()?).cloned())
+                        .map(StepReason::Skolemization)
+                        .unwrap_or(StepReason::Witness),
+                );
+                return Ok(());
+            }
+        };
+        self.check_line_with(&clauses, |clause| {
+            if clauses.len() == 1 {
+                return format!("no ground evidence for claim {code:?}");
+            }
+            let value = symbols.denormalize(clause);
+            let rendered = crate::code_generator::CodeGenerator::new(bindings)
+                .value_to_code(&value)
+                .unwrap_or_else(|_| format!("{clause} (internal)"));
+            format!("no ground evidence for {rendered:?} in claim {code:?}")
+        })
+    }
+
+    fn parse_statement(
+        code: &str,
+        project: &Project,
+        bindings: &mut Cow<'_, BindingMap>,
+        premises: Option<&crate::normalizer::Normalizer>,
+        symbols: &mut crate::normalizer::Normalizer,
+    ) -> Result<ParsedStep, CheckError> {
         use crate::statement::{Statement, StatementInfo};
         let statement = Statement::parse_str_with_options(code, true)?;
         let claim = match statement.statement {
@@ -748,20 +794,10 @@ impl Checker {
                 let clauses = symbols
                     .proof_condition(&value)
                     .map_err(CheckError::Normalization)?;
-                for clause in &clauses {
-                    self.insert_typed(
-                        clause,
-                        Some(StepReason::Witness),
-                        Some(symbols.kernel_context().type_store()),
-                    );
-                }
-                self.last_reason = Some(
-                    witness
-                        .and_then(|ids| self.witness_sources.get(ids.first()?).cloned())
-                        .map(StepReason::Skolemization)
-                        .unwrap_or(StepReason::Witness),
-                );
-                return Ok(());
+                return Ok(ParsedStep::Witness {
+                    clauses,
+                    ids: witness,
+                });
             }
             _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
         };
@@ -771,8 +807,7 @@ impl Checker {
             .applied_premise(&value)
             .map_err(CheckError::Normalization)?
         {
-            self.check_application(premise, instance)?;
-            return Ok(());
+            return Ok(ParsedStep::Application { premise, instance });
         }
         // Standalone terms use structural parsing. The ordinary lambda
         // lifter still handles closures nested in ground arguments, and a
@@ -790,16 +825,7 @@ impl Checker {
         let clauses = symbols
             .proof_clauses(&value)
             .map_err(CheckError::Normalization)?;
-        self.check_line_with(&clauses, |clause| {
-            if clauses.len() == 1 {
-                return format!("no ground evidence for claim {code:?}");
-            }
-            let value = symbols.denormalize(clause);
-            let rendered = crate::code_generator::CodeGenerator::new(bindings)
-                .value_to_code(&value)
-                .unwrap_or_else(|_| format!("{clause} (internal)"));
-            format!("no ground evidence for {rendered:?} in claim {code:?}")
-        })
+        Ok(ParsedStep::Claim(clauses))
     }
 
     /// An explicit application must name a universal clause already in
