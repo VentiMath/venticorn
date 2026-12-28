@@ -559,3 +559,16 @@ fn polymorphic_identity_specializes_to_a_closed_arrow() {
     assert_eq!(k.specialize_signature(s.view(), b.view()), b.clone().pi(b));
     assert!(k.polymorphic_signature(&[], &f).is_err());
 }
+
+#[test]
+fn a_phantom_type_argument_does_not_become_a_value_parameter() {
+    use crate::acorn_type::{AcornType, TypeParam};
+    let mut k = TypeStore::new();
+    let f = k
+        .polymorphic_signature(&[TypeParam::unconstrained("T")], &AcornType::Bool)
+        .unwrap();
+    let b = TypeExpression::boolean();
+    let result = k.specialize_signature(f.view(), b.view()).unwrap();
+    assert_eq!(k.resolve_expression(result.view()), Ok(ClosedType::bool()));
+    assert!(k.specialize_signature(result.view(), b.view()).is_err());
+}
