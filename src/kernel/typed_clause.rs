@@ -909,3 +909,17 @@ fn empty_placeholders_cannot_serve_as_clause_variables() {
         Err("variable has Empty type")
     );
 }
+
+#[test]
+fn extensionality_depends_on_distinct_inputs_not_their_numbering() {
+    use crate::term::Term;
+    let eq = |a, b| Clause {
+        literals: vec![Literal::equals(Term::parse(a), Term::parse(b))],
+    };
+    assert!(eq("c0(c4, x8, x3)", "c1(x8, x3)")
+        .extensionality()
+        .is_some());
+    assert!(eq("c0(c4, x8, x8)", "c1(x8, x8)")
+        .extensionality()
+        .is_none());
+}
