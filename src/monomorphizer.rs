@@ -248,7 +248,7 @@ impl Monomorphizer {
         let [param] = proposition.params.as_slice() else {
             return;
         };
-        if !proposition.source.is_axiom() || param.typeclass.is_some() {
+        if !proposition.source.is_axiom() {
             return;
         }
         let mut endpoints = vec![];
@@ -259,8 +259,22 @@ impl Monomorphizer {
         if endpoints.is_empty() {
             return;
         }
+        let actual =
+            match &param.typeclass {
+                None => AcornType::Bool,
+                Some(bound) => {
+                    // Pick a visible instance in stable scope order. A missing
+                    // or denied membership must leave the law uninstantiated.
+                    let Some(member) = self.scope.memberships.iter().find(|m| {
+                        &m.class == bound && self.scope.has_class_membership(&m.data, bound)
+                    }) else {
+                        return;
+                    };
+                    AcornType::Data(member.data.clone(), vec![])
+                }
+            };
         let Ok(instance) =
-            proposition.try_instantiate(&[(param.name.clone(), AcornType::Bool)], &self.scope)
+            proposition.try_instantiate(&[(param.name.clone(), actual)], &self.scope)
         else {
             return;
         };
