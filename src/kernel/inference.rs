@@ -76,7 +76,11 @@ impl Clause {
             return None;
         }
         for (index, arg) in inputs.iter().enumerate() {
-            if usize::from(arg.atomic_variable()?) != index {
+            let id = arg.atomic_variable()?;
+            if inputs[..index]
+                .iter()
+                .any(|prev| prev.atomic_variable() == Some(id))
+            {
                 return None;
             }
         }
