@@ -766,3 +766,76 @@ fn test_import_normalization_handles_conflicting_attribute_ids() {
     p.try_add_target_by_name("int").unwrap();
     p.expect_build_ok();
 }
+
+#[test]
+fn test_import_normalization_handles_conflicting_typeclass_attribute_ids() {
+    let mut p = Project::new_mock();
+
+    p.mock(
+        "/mock/thing/base.ac",
+        r#"
+            typeclass T: Thing {
+                unit: T
+            }
+        "#,
+    );
+
+    p.mock(
+        "/mock/thing/left.ac",
+        r#"
+            from thing.base import Thing
+
+            attributes T: Thing {
+                define left(self, other: T) -> T {
+                    self
+                }
+            }
+        "#,
+    );
+
+    p.mock(
+        "/mock/thing/right.ac",
+        r#"
+            from thing.base import Thing
+
+            attributes T: Thing {
+                define is_unit(self) -> Bool {
+                    self = T.unit
+                }
+            }
+
+            define check_unit[T: Thing](x: T) -> Bool {
+                x.is_unit
+            }
+        "#,
+    );
+
+    p.mock(
+        "/mock/main.ac",
+        r#"
+            from thing.left import Thing
+            from thing.right import check_unit
+
+            inductive Item {
+                mk
+            }
+
+            instance Item: Thing {
+                let unit: Item = Item.mk
+            }
+
+            define use_left(x: Item, y: Item) -> Item {
+                x.left(y)
+            }
+
+            define use_is_unit(x: Item) -> Bool {
+                check_unit(x)
+            }
+
+            let mixed_attribute_use: Bool = use_is_unit(use_left(Item.mk, Item.mk))
+        "#,
+    );
+
+    assert!(p.add_target_by_name("main"));
+    p.expect_build_ok();
+}
