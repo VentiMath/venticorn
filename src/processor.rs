@@ -29,9 +29,7 @@ impl Processor {
                 format!("unavailable proof dependency {}", missing.get()),
             ));
         }
-        for fact in project.iter_dependency_facts(dependencies, filter) {
-            prover.ingest_fact(fact)?;
-        }
+        prover.ingest_prefix(project.iter_dependency_facts(dependencies, filter))?;
         Ok(prover)
     }
 
@@ -40,10 +38,7 @@ impl Processor {
         node: &crate::node::NodeCursor,
         include_children: bool,
     ) -> Result<(), BuildError> {
-        for fact in node.local_facts(include_children) {
-            self.ingest_fact(fact)?;
-        }
-        Ok(())
+        self.ingest_prefix(node.local_facts(include_children))
     }
 
     /// Finish setup before handing a processor to a search. A failed

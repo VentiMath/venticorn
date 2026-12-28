@@ -691,6 +691,40 @@ impl Processor {
         self.ingest(fact, Normalizer::search_fact)
     }
 
+    /// Normalize a whole prefix before committing any of it to the queue.
+    /// Keep a closing fact separate so its source and role survive batching.
+    pub(crate) fn ingest_prefix(
+        &mut self,
+        facts: impl IntoIterator<Item = Fact>,
+    ) -> Result<(), BuildError> {
+        let mut pending = Vec::new();
+        let mut closing = None;
+        for fact in facts {
+            if let Some(error) = self.error() {
+                return Err(BuildError::new(fact.source().range, error));
+            }
+            let start = pending.len();
+            self.normalizer
+                .append_search_fact(fact, &mut pending)
+                .map_err(|error| {
+                    self.search.setup = Err(error.message.clone());
+                    error
+                })?;
+            if let Some(offset) = pending[start..]
+                .iter()
+                .rposition(|step| step.clause.is_impossible())
+            {
+                closing = Some(pending.swap_remove(start + offset));
+                pending.truncate(start);
+            }
+        }
+        self.admit_steps(pending);
+        if let Some(step) = closing {
+            self.search.final_step = Some(step);
+        }
+        Ok(())
+    }
+
     fn ingest(
         &mut self,
         fact: Fact,
