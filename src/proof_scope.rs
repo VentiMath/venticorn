@@ -32,6 +32,17 @@ impl ProofScope {
         }
     }
 
+    /// A rigid parameter has no default element. Only a value in scope
+    /// can justify a fresh unconstrained choice of that type.
+    pub(crate) fn inhabited(&self, ty: &AcornType) -> bool {
+        match ty {
+            AcornType::Empty | AcornType::Variable(_) => false,
+            AcornType::Bool => true,
+            AcornType::Arbitrary(_) => self.has_input(ty),
+            _ => !ty.has_generic() && (!ty.has_arbitrary() || self.has_input(ty)),
+        }
+    }
+
     pub(crate) fn has_input(&self, ty: &AcornType) -> bool {
         self.inputs.contains(ty)
     }
