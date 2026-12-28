@@ -648,6 +648,11 @@ impl Checker {
         if condition == AcornValue::Bool(true)
             && types.iter().all(|t| premises.proof_scope().inhabited(t))
         {
+            if names.len() != 1 {
+                return Err(CheckError::Unsupported(
+                    "expected exactly one arbitrary witness".into(),
+                ));
+            }
             return Ok((names.into_iter().zip(types).collect(), None));
         }
         let exists = AcornValue::exists(types.clone(), condition);
@@ -2044,6 +2049,7 @@ mod tests {
         );
         assert!(check("let chosen: T satisfy { true }").is_err());
         assert!(check("let (a: Bool, b: T) satisfy { true }").is_err());
+        assert!(check("let (a: Bool, b: Bool) satisfy { true }").is_err());
         assert!(check("let chosen: Bool satisfy { true }").is_ok());
         assert!(check("let chosen: Bool satisfy { not chosen }").is_err());
         assert!(check("let chosen: Bool satisfy { absent }").is_err());
