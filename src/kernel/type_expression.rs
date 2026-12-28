@@ -677,3 +677,71 @@ fn specialize_with_an_arrow_nested_in_a_constructor() {
         .check_type_expression(arrow.apply(nested).unwrap().view())
         .is_err());
 }
+
+#[cfg(test)]
+impl TypeStore {
+    /// Read a named binder list and a right-associated arrow for fixtures.
+    /// Use the real signature builder to count intervening value binders.
+    pub(super) fn test_pi(
+        &mut self,
+        binders: &str,
+        body: &str,
+    ) -> Result<TypeExpression, &'static str> {
+        use crate::{
+            acorn_type::{AcornType as A, TypeParam, Typeclass},
+            module::ModuleId,
+        };
+        let mut params = vec![];
+        for item in binders.split(',').filter(|_| !binders.trim().is_empty()) {
+            let (name, kind) = item.split_once(':').ok_or("expected name and kind")?;
+            if name.trim().is_empty() || kind.trim().is_empty() {
+                return Err("empty binder");
+            }
+            let typeclass = match kind.trim() {
+                "Type" => None,
+                name => Some(Typeclass {
+                    module_id: ModuleId(8),
+                    name: name.to_owned(),
+                }),
+            };
+            params.push(TypeParam {
+                name: name.trim().to_owned(),
+                typeclass,
+            });
+        }
+        let mut types = body
+            .split("->")
+            .map(|s| match s.trim() {
+                "Bool" => Ok(A::Bool),
+                name => params
+                    .iter()
+                    .find(|p| p.name == name)
+                    .cloned()
+                    .map(A::Variable)
+                    .ok_or("unknown type"),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let ret = types.pop().ok_or("missing result")?;
+        let ty = if types.is_empty() {
+            ret
+        } else {
+            A::functional(types, ret)
+        };
+        self.polymorphic_signature(&params, &ty)
+    }
+}
+#[test]
+fn named_binders_count_the_intervening_value_arguments() {
+    let mut k = TypeStore::new();
+    let t = k.test_pi("X: Type, R: Ring", "R -> X -> R").unwrap();
+    let (_, t) = t.view().split_pi().unwrap();
+    let (class, t) = t.split_pi().unwrap();
+    assert!(matches!(class.atom(), Some(TypeAtom::Class(_))));
+    let (r, t) = t.split_pi().unwrap();
+    let (x, out) = t.split_pi().unwrap();
+    assert_eq!(r.atom(), Some(TypeAtom::Bound(0)));
+    assert_eq!(x.atom(), Some(TypeAtom::Bound(2)));
+    assert_eq!(out.atom(), Some(TypeAtom::Bound(2)));
+    assert!(k.test_pi("R: Ring", "X -> R").is_err());
+    assert!(k.test_pi("T: Type,T: Type", "T").is_err());
+}
