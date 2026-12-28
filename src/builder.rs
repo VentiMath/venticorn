@@ -74,6 +74,7 @@ pub struct Builder<'a> {
     pub(crate) generator: Option<crate::generative::generative_prover::GenerativeProver>,
     /// Stop a speculative build when a proof fails. Never publish partial results.
     pub(crate) exit_on_warning: bool,
+    pub(crate) operation: &'static str,
 
     /// Allow this run to reuse matching proof results when the project permits it.
     pub check_hashes: bool,
@@ -249,6 +250,7 @@ impl<'a> Builder<'a> {
             #[cfg(feature = "onnx")]
             generator: None,
             exit_on_warning: false,
+            operation: "verified",
             check_hashes: true,
             single_goal: None,
             include_declarations: false,
@@ -732,16 +734,18 @@ impl<'a> Builder<'a> {
                 }
                 return true;
             }
-            Outcome::Exhausted => {
-                self.log_goal_warning(&goal_context, "could not be verified (exhaustion)")
-            }
+            Outcome::Exhausted => self.log_goal_warning(
+                &goal_context,
+                &format!("could not be {} (exhaustion)", self.operation),
+            ),
             Outcome::Inconsistent => {
                 self.log_goal_warning(&goal_context, "- prover found an inconsistency")
             }
             Outcome::Timeout => self.log_goal_warning(
                 &goal_context,
                 &format!(
-                    "could not be verified (timeout after {:.3}s)",
+                    "could not be {} (timeout after {:.3}s)",
+                    self.operation,
                     elapsed.as_secs_f64()
                 ),
             ),
@@ -754,9 +758,10 @@ impl<'a> Builder<'a> {
                     format!("had an error: {}", error),
                 ));
             }
-            Outcome::Constrained => {
-                self.log_goal_warning(&goal_context, "could not be verified (constraints)")
-            }
+            Outcome::Constrained => self.log_goal_warning(
+                &goal_context,
+                &format!("could not be {} (constraints)", self.operation),
+            ),
         }
         false
     }

@@ -2050,6 +2050,11 @@ fn reprove_can_stop_after_the_first_search_warning() {
     .unwrap();
     let stop = f.cli(&["reprove", "pair", "--fail-fast"]);
     let all = f.cli(&["reprove", "pair"]);
+    assert!(
+        text(&stop).contains("could not be reproved"),
+        "{}",
+        text(&stop)
+    );
     for (out, count) in [(&stop, 1), (&all, 2)] {
         assert!(!out.status.success());
         assert!(
