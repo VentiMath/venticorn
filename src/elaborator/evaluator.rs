@@ -14,7 +14,6 @@ use crate::names::LocalName;
 use crate::project::Project;
 use crate::token::{Token, TokenType};
 use crate::token_map::{TokenInfo, TokenMap};
-use crate::type_unifier::TypeUnifier;
 use std::collections::HashSet;
 
 pub struct Evaluator<'a> {
@@ -557,8 +556,9 @@ impl<'ctx> Evaluator<'ctx> {
         name: &str,
     ) -> elaboration::Result<PotentialValue> {
         match self.instance_member(source, &instance, name)? {
-            PotentialValue::Unresolved(method) => TypeUnifier::new(self.bindings.proof_scope())
-                .bind_receiver(method, instance, source),
+            PotentialValue::Unresolved(method) => {
+                self.inference().bind_receiver(method, instance, source)
+            }
             PotentialValue::Resolved(function) => function
                 .check_apply(vec![instance], None, source)
                 .map(PotentialValue::Resolved),
