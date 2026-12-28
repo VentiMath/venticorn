@@ -199,3 +199,17 @@ fn inferred_numerals_still_belong_to_their_owner() {
     env.add("instance State: Foo {\n let 0 = State.only\n}");
     env.add("theorem specialized { State.Foo.0 = State.1 }");
 }
+
+#[test]
+fn default_digits_resolve_through_the_declared_class() {
+    use venticorn::expression::Expression;
+    let mut env = Environment::new_test();
+    env.add("typeclass Z: Zero {\n 0: Z\n}\ninductive State {\n only\n}\ninstance State: Zero {\n let 0: State = State.only\n}\nnumerals State");
+    let project = Project::new_mock();
+    let eval = |s: &str| {
+        env.bindings
+            .evaluate_value(&Expression::expect_value(s), None, &project)
+    };
+    assert_eq!(eval("0").unwrap(), eval("Zero.0<State>").unwrap());
+    assert!(eval("1").is_err());
+}
