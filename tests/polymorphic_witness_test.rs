@@ -677,3 +677,27 @@ fn equality_resolution_cannot_drop_two_uninhabited_arguments() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn one_live_witness_cannot_cover_an_unused_quantifier_of_another_type() {
+    assert_eq!(
+        check(
+            r#"
+    theorem goal[T, U](a: T) { exists(x: T, y: U) { x = a } }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn both_quantified_types_have_values_in_the_current_scope() {
+    assert_eq!(
+        check(
+            r#"
+    theorem goal[T, U](a: T, b: U) { exists(x: T, y: U) { x = a } }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
