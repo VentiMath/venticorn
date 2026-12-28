@@ -669,7 +669,13 @@ impl<'a> Conversion<'a> {
         let mut guards = Vec::new();
         if universal && matches!(self.symbols, Symbols::Facts(_)) {
             for (index, ty) in types.iter().enumerate() {
-                if self.symbols.get().proof_scope().inhabited(ty) {
+                let symbols = self.symbols.get();
+                if symbols.proof_scope().inhabited(ty)
+                    || self
+                        .stack
+                        .iter()
+                        .any(|term| symbols.map.try_get_type(term.get_term_type()) == Some(ty))
+                {
                     continue;
                 }
                 let mut supplied = false;
