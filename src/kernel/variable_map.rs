@@ -238,7 +238,9 @@ impl VariableMap {
                 continue;
             }
             for (id, ty) in term.iter_vars() {
-                if slots.insert(id, ty).is_some_and(|prev| prev != ty) {
+                // Output identifiers are independent of the input map. A
+                // conflicting use must not overwrite the original constraint.
+                if *slots.entry(id).or_insert(ty) != ty {
                     return Err("conflicting types for unresolved proof variable");
                 }
             }
@@ -637,4 +639,24 @@ fn an_identity_substitution_recovers_the_original_binder_types() {
     let expected = source.get_local_context().unwrap();
     assert_eq!(map.build_output_context().unwrap(), expected);
     map.validate_in(&expected, &expected, &k).unwrap();
+}
+
+#[test]
+fn overlapping_input_and_output_slots_have_independent_types() {
+    use crate::term::{BOOL, EMPTY};
+    let mut map = VariableMap::new();
+    map.set(0, Term::atom(BOOL, Atom::Variable(1)));
+    map.set(1, Term::atom(EMPTY, Atom::Variable(0)));
+    let mut slots = std::collections::BTreeMap::new();
+    map.unresolved_types(&mut slots).unwrap();
+    assert_eq!(slots[&0], EMPTY);
+    assert_eq!(slots[&1], BOOL);
+    let mut other = VariableMap::new();
+    other.set(1, Term::atom(BOOL, Atom::Variable(0)));
+    assert!(other.unresolved_types(&mut slots).is_err());
+    assert_eq!(slots[&0], EMPTY);
+    map.fill_unresolved(&[(0, Term::parse("c1")), (1, Term::parse("true"))].into())
+        .unwrap();
+    assert_eq!(map.get_mapping(0), Some(&Term::parse("true")));
+    assert_eq!(map.get_mapping(1), Some(&Term::parse("c1")));
 }
