@@ -2011,3 +2011,21 @@ fn replay_distinct_witnesses_with_a_shared_class_bound() {
         3,
     );
 }
+
+#[test]
+fn replay_inherited_predicate_without_assuming_proof_length() {
+    replay_witness(
+        "inherited_predicate",
+        r#"
+        typeclass F: Foo {
+            foo: F -> Bool
+        }
+        typeclass B: Bar extends Foo {
+            bar: B -> Bool
+        }
+        axiom holds[F: Foo](x: F) { x.foo }
+        theorem goal[B: Bar](x: B) { x.foo }
+    "#,
+        1,
+    );
+}
