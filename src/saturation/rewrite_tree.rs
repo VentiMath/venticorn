@@ -393,3 +393,32 @@ fn reversed_rewrites_keep_distinct_domains_for_output_only_slots() {
     assert!(out[0].term.get_term_type_with_context(&wrong, &k).is_err());
     assert_eq!(out[0].term.args()[0], out[0].term.args()[2]);
 }
+
+#[test]
+fn reverse_composition_preserves_distinct_function_signatures() {
+    use crate::{acorn_type::AcornType as A, kernel::kernel_context::KernelContext};
+    let mut k = KernelContext::new();
+    let [t, u, v] = k.test_datatypes(["Input", "Middle", "Result"]);
+    let f = A::functional(vec![u.clone()], v.clone());
+    let g = A::functional(vec![t.clone()], u);
+    k.test_symbol(
+        "compose",
+        A::functional(vec![f.clone(), g.clone(), t.clone()], v),
+    );
+    k.test_symbol("outer", f.clone());
+    k.test_symbol("inner", g.clone());
+    k.test_symbol("input", t.clone());
+    let row = k
+        .test_clause("c0(x0, x1, x2) = x0(x1(x2))", &[f, g, t])
+        .unwrap();
+    let mut index = RewriteTree::new();
+    index.insert_literal(4, &row.literals[0]);
+    let composition = k.test_term("c0(c1, c2, c3)", &[]).unwrap();
+    let nested = k.test_term("c1(c2(c3))", &[]).unwrap();
+    for (from, to) in [(&composition, &nested), (&nested, &composition)] {
+        assert!(index
+            .get_rewrites(from, 0)
+            .iter()
+            .any(|p| p.pattern_id == 4 && &p.term == to));
+    }
+}
