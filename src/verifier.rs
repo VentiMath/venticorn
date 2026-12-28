@@ -54,6 +54,7 @@ struct RunOptions {
     strict: bool,
     training_dir: Option<std::path::PathBuf>,
     line: Option<u32>,
+    certificate: Option<crate::certificate::Certificate>,
     verbose: bool,
     dataset: bool,
 }
@@ -117,6 +118,12 @@ impl Verifier {
     /// Deliver proof output through the same handler as other build messages.
     pub fn with_verbose(mut self, enabled: bool) -> Self {
         self.options.verbose = enabled;
+        self
+    }
+
+    /// Supply proof lines for one selected obligation in strict replay mode.
+    pub fn with_certificate(mut self, cert: crate::certificate::Certificate) -> Self {
+        self.options.certificate = Some(cert);
         self
     }
 
@@ -203,6 +210,11 @@ impl Verifier {
                 || self.options.training_dir.is_some())
         {
             return Err("generation requires fresh certificate search".into());
+        }
+        if let Some(cert) = &self.options.certificate {
+            if !self.config.verify || self.options.line.is_none() || cert.proof.is_none() {
+                return Err("--cert requires reverify, a line, and a proof".into());
+            }
         }
         let from_stdin = !self.named_module && self.target.as_deref() == Some("-");
         if let Some(line) = self.options.line {
@@ -328,6 +340,7 @@ impl PreparedVerification<'_> {
         builder.include_declarations = !print_stats;
         builder.log_when_slow = self.filtered;
         builder.verbose = self.options.verbose;
+        builder.cert_override = self.options.certificate.clone();
         builder.log_secondary_errors = self.targeted;
         if let Some(line) = self.options.line {
             if let Some(error) = self.load_failure.take() {

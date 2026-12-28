@@ -85,6 +85,9 @@ enum Command {
         /// Check only the selected one-based source line.
         #[arg(long, requires = "target")]
         line: Option<u32>,
+        /// Replay a JSON certificate for this single goal without using the saved entry.
+        #[arg(long, requires = "line")]
+        cert: Option<String>,
     },
 }
 
@@ -107,6 +110,7 @@ fn main() -> ExitCode {
             .exit();
     }
     let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+    let mut supplied = None;
     match args.command {
         Some(Command::Clean { module }) => {
             let result = std::env::current_dir()
@@ -188,7 +192,16 @@ fn main() -> ExitCode {
                 None => verifier.run(),
             };
         }
-        Some(Command::Reverify { target, line }) => {
+        Some(Command::Reverify { target, line, cert }) => {
+            if let Some(json) = cert {
+                match serde_json::from_str::<venticorn::certificate::Certificate>(&json) {
+                    Ok(c) => supplied = Some(c),
+                    Err(e) => {
+                        eprintln!("Invalid certificate JSON: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
             args.verification = args.verification.replay(target, None);
             args.line = line;
         }
@@ -219,7 +232,10 @@ fn main() -> ExitCode {
             extension_root: Some(root),
         });
     }
-    let verifier = args.verification.verifier_for_run(args.line.is_some());
+    let mut verifier = args.verification.verifier_for_run(args.line.is_some());
+    if let Some(cert) = supplied {
+        verifier = verifier.with_certificate(cert);
+    }
     if let Some(line) = args.line {
         return verifier.with_line(line).with_verbose(true).run();
     }
