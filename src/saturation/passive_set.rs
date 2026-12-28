@@ -528,6 +528,20 @@ mod tests {
         passive_set.simplify(3, &ProofStep::mock("not c0(x0)"));
         let step = passive_set.pop().unwrap();
         assert_eq!(step.clause.to_string(), "<empty>");
+        let crate::proof_step::Rule::Assumption(info) = step.rule else {
+            unreachable!()
+        };
+        // Each match needs its own substitution when reconstructing the proof.
+        assert_eq!(
+            info.original.unwrap().1.into_inner(),
+            vec![
+                LiteralTrace::Eliminated {
+                    step: 3,
+                    flipped: false
+                };
+                2
+            ]
+        );
     }
 }
 
