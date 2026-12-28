@@ -2159,3 +2159,30 @@ fn replay_profile_never_falls_back_to_search() {
         text(&out)
     );
 }
+
+#[test]
+fn ranges_include_both_boundaries_and_exclude_other_claims() {
+    let f = Fixture::new("inclusive_lines");
+    let module = f.0.join("library/ranged.ac");
+    fs::write(&module,"theorem first { true }\ntheorem second { true }\ntheorem third { true }\ntheorem fourth { true }").unwrap();
+    assert!(f
+        .cli(&["reprove", "ranged", "--write-cache"])
+        .status
+        .success());
+    for mode in ["verify", "reprove", "reverify"] {
+        let out = f.cli(&[mode, "ranged:2-3"]);
+        assert!(
+            out.status.success() && text(&out).contains("2/2 OK"),
+            "{mode}: {}",
+            text(&out)
+        );
+        for bad in ["ranged:0-2", "ranged:3-2", "ranged:7-8", "ranged:2-"] {
+            assert!(!f.cli(&[mode, bad]).status.success(), "{mode} {bad}");
+        }
+    }
+    assert!(!f.cli(&["select", "ranged:2-3"]).status.success());
+    assert!(!f
+        .cli(&["reprove", "ranged:2-3", "--write-cache"])
+        .status
+        .success());
+}

@@ -20,13 +20,17 @@ struct Args {
 fn main() -> std::process::ExitCode {
     venticorn::verifier::init_tracing();
     let mut args = Args::parse();
-    let line = args.verification.take_location(args.line);
+    let (line, end) = args.verification.take_location(args.line);
     let verifier = args
         .verification
         .verifier_for_run(args.dataset || line.is_some())
         .with_dataset(args.dataset);
     match line {
-        Some(i) => verifier.with_line(i).with_verbose(true).run(),
+        Some(i) => verifier
+            .with_range_end(end)
+            .with_line(i)
+            .with_verbose(true)
+            .run(),
         None => verifier.run(),
     }
 }

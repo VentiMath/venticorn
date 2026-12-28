@@ -82,6 +82,7 @@ pub struct Builder<'a> {
     pub check_hashes: bool,
 
     /// A selected module and zero-based editor line. Partial builds publish no cache.
+    pub(crate) range_end: Option<u32>,
     pub(crate) single_goal: Option<(ModuleRef, u32)>,
 
     /// Also report top-level declarations without a proof obligation.
@@ -256,6 +257,7 @@ impl<'a> Builder<'a> {
             operation: "verified",
             timeout: None,
             check_hashes: true,
+            range_end: None,
             single_goal: None,
             include_declarations: false,
             log_secondary_errors: true,

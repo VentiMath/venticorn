@@ -54,6 +54,7 @@ struct RunOptions {
     strict: bool,
     training_dir: Option<std::path::PathBuf>,
     line: Option<u32>,
+    range_end: Option<u32>,
     certificate: Option<crate::certificate::Certificate>,
     verbose: bool,
     dataset: bool,
@@ -154,6 +155,11 @@ impl Verifier {
         self
     }
 
+    /// Include goals whose starting lines fall in this inclusive interval.
+    pub fn with_range_end(mut self, end: Option<u32>) -> Self {
+        self.options.range_end = end;
+        self
+    }
     /// Check only the goal at a one-based source line in the selected target.
     pub fn with_line(mut self, line: u32) -> Self {
         self.options.line = Some(line);
@@ -250,6 +256,15 @@ impl Verifier {
             && (self.options.line.is_some() || self.target.as_deref() == Some("-"))
         {
             return Err("--write-cache requires complete modules".into());
+        }
+        if let Some(end) = self.options.range_end {
+            if !self.options.line.is_some_and(|start| start <= end)
+                || self.options.certificate.is_some()
+            {
+                return Err(
+                    "expected an ascending line range without a certificate override".into(),
+                );
+            }
         }
         if let Some(cert) = &self.options.certificate {
             if !self.config.verify || self.options.line.is_none() || cert.proof.is_none() {
@@ -397,6 +412,11 @@ impl PreparedVerification<'_> {
                 return Err(error);
             }
             builder.select_target_line(line, project)?;
+            builder.range_end = self
+                .options
+                .range_end
+                .map(crate::builder::Builder::editor_line)
+                .transpose()?;
         }
         if let Some(dir) = self.options.training_dir.as_ref() {
             builder
@@ -445,7 +465,7 @@ pub struct VerificationArgs {
     #[clap(long = "lib", value_name = "DIR", global = true)]
     library: Option<std::path::PathBuf>,
 
-    /// Verify a module, an .ac file or piped source (-). Omit to verify the library.
+    /// Verify a module, an .ac file or piped source (-). Append :LINE or :START-END for a selection.
     /// Piped source is verified without caching.
     target: Option<String>,
     #[clap(value_name = "LINE", requires = "target")]
@@ -489,16 +509,17 @@ pub struct VerificationArgs {
     verify: bool,
 }
 
-/// Accept module:line and file:line as well as the two separate line forms.
+/// Accept module:start-end, module:line and file:line as well as the two separate line forms.
 /// A drive prefix or a colon in a directory name belongs to the path.
 pub fn parse_location(
     target: &mut Option<String>,
     position: Option<u32>,
     flag: Option<u32>,
-) -> Option<u32> {
+) -> (Option<u32>, Option<u32>) {
     let fail =
         |msg: &str| -> ! { clap::Error::raw(clap::error::ErrorKind::ValueValidation, msg).exit() };
     let mut line = flag;
+    let mut end = None;
     if let Some(pos) = position {
         if line.replace(pos).is_some() {
             fail("specify a line only once");
@@ -506,6 +527,13 @@ pub fn parse_location(
     }
     if let Some(name) = target {
         if let Some((base, suffix)) = name.rsplit_once(':') {
+            let suffix = match suffix.split_once('-') {
+                Some((first, last)) if first.bytes().all(|b| b.is_ascii_digit()) => {
+                    end = Some(last.parse().unwrap_or_else(|_| fail("invalid range end")));
+                    first
+                }
+                _ => suffix,
+            };
             if suffix.bytes().all(|b| b.is_ascii_digit()) {
                 if base.is_empty() || line.is_some() {
                     fail("expected one target and one line");
@@ -519,11 +547,15 @@ pub fn parse_location(
             }
         }
     }
-    line
+    (line, end)
 }
 
 impl VerificationArgs {
-    pub fn take_location(&mut self, flag: Option<u32>) -> Option<u32> {
+    pub fn with_position(mut self, position: Option<u32>) -> Self {
+        self.position = position;
+        self
+    }
+    pub fn take_location(&mut self, flag: Option<u32>) -> (Option<u32>, Option<u32>) {
         let target = if self.module.is_some() {
             &mut self.module
         } else {
