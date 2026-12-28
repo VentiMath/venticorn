@@ -71,6 +71,9 @@ enum Command {
     /// Search again and check fresh certificates without reading or writing caches.
     Reprove {
         target: Option<String>,
+        /// Stop after the first unsuccessful goal.
+        #[arg(long)]
+        fail_fast: bool,
         /// Use a local generation model in place of saturation.
         #[cfg(feature = "onnx")]
         #[arg(long, value_name = "MODEL_DIR")]
@@ -176,11 +179,12 @@ fn main() -> ExitCode {
         }
         Some(Command::Reprove {
             target,
+            fail_fast,
             line,
             #[cfg(feature = "onnx")]
             generative,
         }) => {
-            let verifier = args.verification.reprove(target);
+            let verifier = args.verification.reprove(target).with_fail_fast(fail_fast);
             #[cfg(feature = "onnx")]
             let verifier = if let Some(dir) = generative {
                 verifier.with_generation(dir)

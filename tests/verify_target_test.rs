@@ -2029,3 +2029,34 @@ fn replay_inherited_predicate_without_assuming_proof_length() {
         1,
     );
 }
+
+impl Fixture {
+    fn cli(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&self.0)
+            .env("VENTICORN_LIBRARY", self.0.join("library"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+}
+#[test]
+fn reprove_can_stop_after_the_first_search_warning() {
+    let f = Fixture::new("fail_fast");
+    fs::write(
+        f.0.join("library/pair.ac"),
+        "let p: Bool = axiom\ntheorem first { p }\ntheorem second { true }",
+    )
+    .unwrap();
+    let stop = f.cli(&["reprove", "pair", "--fail-fast"]);
+    let all = f.cli(&["reprove", "pair"]);
+    for (out, count) in [(&stop, 1), (&all, 2)] {
+        assert!(!out.status.success());
+        assert!(
+            text(out).contains(&format!("{count} searches performed")),
+            "{}",
+            text(out)
+        );
+    }
+    assert!(!f.0.join("library/.venticorn-cache").exists());
+}
