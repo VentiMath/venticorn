@@ -141,6 +141,22 @@ impl SearchState {
             setup: Ok(None),
         }
     }
+    // Saturation accepts only prepared clauses and the declarations that
+    // type them. It has no authority to allocate new proof symbols.
+    fn install_normalized_goal(
+        &mut self,
+        NormalizedGoal { goal, steps }: NormalizedGoal<'_>,
+        types: &crate::type_store::TypeStore,
+    ) {
+        self.passive_set.register_domains(types);
+        self.add_steps(steps.into());
+        self.active_set
+            .uncertain
+            .clone_from(&self.passive_set.uncertain);
+        self.active_set.arrows = types.arrows().into();
+        self.setup = Ok(Some(goal.clone()));
+    }
+
     fn add_steps(&mut self, steps: Cow<'_, [ProofStep]>) {
         // An empty clause is already a known outcome, before search or subset selection.
         // Preserve the last impossible fact's truthiness and source, as sequential
@@ -790,24 +806,9 @@ impl Processor {
             ));
         }
         let normalized = self.normalizer.normalize_goal(goal)?;
-        self.install_normalized_goal(normalized);
-        Ok(())
-    }
-
-    // Keep the prepared goal and the steps that establish its counterfactual together.
-    fn install_normalized_goal(&mut self, NormalizedGoal { goal, steps }: NormalizedGoal<'_>) {
-        self.admit_steps(steps);
         self.search
-            .active_set
-            .uncertain
-            .clone_from(&self.search.passive_set.uncertain);
-        self.search.active_set.arrows = self
-            .normalizer
-            .kernel_context()
-            .type_store()
-            .arrows()
-            .into();
-        self.search.setup = Ok(Some(goal.clone()));
+            .install_normalized_goal(normalized, self.normalizer.kernel_context().type_store());
+        Ok(())
     }
 
     pub fn iter_active_steps(&self) -> impl Iterator<Item = (usize, &ProofStep)> {
