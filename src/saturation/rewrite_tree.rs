@@ -367,3 +367,29 @@ fn exhausting_output_ids_does_not_hide_a_ground_alternative() {
     let rs = tree.get_rewrites(&c, 4);
     assert_eq!(rs[0].term, Term::parse("c2(x4, x5)"));
 }
+
+#[test]
+fn reversed_rewrites_keep_distinct_domains_for_output_only_slots() {
+    use crate::{acorn_type::AcornType as A, kernel::kernel_context::KernelContext};
+    let mut k = KernelContext::new();
+    let [a, b] = k.test_datatypes(["A", "B"]);
+    k.test_symbol(
+        "combine",
+        A::functional(vec![a.clone(), b.clone(), a.clone()], A::Bool),
+    );
+    k.test_symbol("value", A::Bool);
+    let vars = [a, b];
+    let row = k.test_clause("c0(x0, x1, x0) = c1", &vars).unwrap();
+    let mut tree = RewriteTree::new();
+    tree.insert_literal(0, &row.literals[0]);
+    let out = tree.get_rewrites(&k.test_term("c1", &[]).unwrap(), 2);
+    assert_eq!(out.len(), 1);
+    let local = k.test_local(&[A::Bool, A::Bool, vars[0].clone(), vars[1].clone()]);
+    let wrong = k.test_local(&[A::Bool, A::Bool, vars[1].clone(), vars[0].clone()]);
+    assert_eq!(
+        out[0].term.get_term_type_with_context(&local, &k),
+        Ok(crate::term::BOOL)
+    );
+    assert!(out[0].term.get_term_type_with_context(&wrong, &k).is_err());
+    assert_eq!(out[0].term.args()[0], out[0].term.args()[2]);
+}
