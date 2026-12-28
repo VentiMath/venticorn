@@ -52,6 +52,7 @@ pub use saturation::ort_model;
 mod ort_utils;
 pub use kernel::pattern_tree;
 pub use kernel::pattern_tree as application_tree;
+pub use kernel::pdt;
 pub use saturation::passive_set;
 pub mod persistent_cache;
 pub use elaborator::potential_value;

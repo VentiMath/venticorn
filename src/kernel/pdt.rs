@@ -32,7 +32,7 @@ struct Node {
     has_slots: bool,
 }
 #[derive(Clone)]
-pub struct ApplicationTree<T> {
+pub struct Pdt<T> {
     nodes: Vec<Node>,
     values: Vec<T>,
 }
@@ -41,12 +41,12 @@ pub(crate) enum Task<'a> {
     Term(&'a Term),
     Prefix(&'a Term, usize, ClosedType),
 }
-impl<T> Default for ApplicationTree<T> {
+impl<T> Default for Pdt<T> {
     fn default() -> Self {
         Self::new()
     }
 }
-impl<T> ApplicationTree<T> {
+impl<T> Pdt<T> {
     pub fn new() -> Self {
         Self {
             nodes: vec![Node::default(); 3],
@@ -70,7 +70,7 @@ impl<T> ApplicationTree<T> {
         update: impl FnOnce(Option<&mut T>) -> Option<T>,
     ) {
         fn encode<T>(
-            tree: &mut ApplicationTree<T>,
+            tree: &mut Pdt<T>,
             mut id: usize,
             t: &Term,
             slots: &mut FxHashMap<AtomId, AtomId>,
@@ -248,7 +248,7 @@ impl<'a> Task<'a> {
 }
 #[test]
 fn whole_terms_and_pairs_use_independent_namespaces() {
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     let x = Term::parse("x4");
     let c = Term::parse("c0(c1)");
     tree.insert_term(&x, 1);
@@ -261,7 +261,7 @@ fn whole_terms_and_pairs_use_independent_namespaces() {
 
 #[test]
 fn a_failed_variable_branch_restores_the_nested_query() {
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     let pattern = Term::parse("c1(x0)");
     let query = Term::parse("c1(c2(c3))");
     let other = Term::parse("c5");
@@ -272,7 +272,7 @@ fn a_failed_variable_branch_restores_the_nested_query() {
     assert_eq!(tree.find_pair(&query, &Term::parse("c6")), None);
 }
 
-impl<T> ApplicationTree<T> {
+impl<T> Pdt<T> {
     fn signature(c: &crate::clause::Clause) -> impl Iterator<Item = Edge> + '_ {
         std::iter::once(Edge::Clause(c.len()))
             .chain(c.literals.iter().map(|l| Edge::Polarity(l.positive)))
@@ -312,7 +312,7 @@ impl<T> ApplicationTree<T> {
 #[test]
 fn empty_and_signed_clauses_have_their_own_paths() {
     use crate::clause::Clause;
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     tree.insert_clause(Clause::impossible(), 1);
     tree.insert_clause(Clause::parse("not c1(x0)"), 2);
     assert_eq!(tree.find_clause(&Clause::impossible()), Some(&1));
@@ -337,7 +337,7 @@ fn ordered_lookup_respects_shared_slots_and_orientation() {
             },
         ],
     };
-    let mut new = ApplicationTree::new();
+    let mut new = Pdt::new();
     for (x, y, id) in [("x4", "x4", 1), ("c1", "x0", 2)] {
         new.insert_clause(make(x, y), id);
     }
@@ -351,7 +351,7 @@ fn ordered_lookup_respects_shared_slots_and_orientation() {
     }
 }
 
-impl<T> ApplicationTree<Vec<T>> {
+impl<T> Pdt<Vec<T>> {
     /// Equivalent patterns share a leaf. Keep the original order of rules.
     pub fn insert_or_append(&mut self, t: &Term, value: T) {
         self.store(TERMS, std::iter::once(t), |values| match values {
@@ -393,7 +393,7 @@ impl Task<'_> {
 }
 #[test]
 fn overlapping_rules_share_a_leaf_but_restore_their_bindings() {
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     for (id, pattern) in ["c1(x0,c2)", "c1(x3,c2)", "c1(c2,x0)"].iter().enumerate() {
         tree.insert_or_append(&Term::parse(pattern), id);
     }
@@ -427,7 +427,7 @@ fn a_shared_function_slot_can_capture_a_typed_application_prefix() {
     );
     let local = LocalContext::new(vec![kernel.add_type(&unary)]);
     let parse = |s| Term::parse_with_context(s, &local, &kernel).unwrap();
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     tree.insert_pair(&parse("x0(c2)"), &parse("x0"), 7);
     for f in ["c1", "c0(c2)", "c0(c1(c2))"] {
         let applied = match f {
@@ -446,7 +446,7 @@ fn a_shared_function_slot_can_capture_a_typed_application_prefix() {
 }
 #[test]
 fn partial_matches_do_not_duplicate_exact_rules_or_capture_constants() {
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     for (id, s) in ["x0(c2)", "c1(c2)", "x0(c3,c2)"].iter().enumerate() {
         tree.insert_or_append(&Term::parse(s), id);
     }
@@ -458,7 +458,8 @@ fn partial_matches_do_not_duplicate_exact_rules_or_capture_constants() {
     assert_eq!(seen, [(2, Term::parse("c1")), (0, Term::parse("c1(c3)"))]);
 }
 
-pub use ApplicationTree as PatternTree;
+pub use Pdt as PatternTree;
+pub use Pdt as ApplicationTree;
 
 /// The LiteralSet stores a bunch of literals in a way that makes it quick to check whether
 /// the set contains a generalization for a new literal.
@@ -694,7 +695,7 @@ fn repeated_function_slot_must_agree_across_literals() {
     let local = LocalContext::new(vec![constants[0].get_term_type(), BOOL]);
     let pattern = Clause::parse_with_context("not x0(c2) or x0(x1)", &local, &k).unwrap();
     let empty = LocalContext::empty();
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     tree.insert_clause_in(pattern, 42, &local, &k).unwrap();
     for (text, want) in [
         ("not c0(c2) or c0(c3)", Some(&42)),
@@ -707,7 +708,7 @@ fn repeated_function_slot_must_agree_across_literals() {
 
 #[test]
 fn a_function_prefix_can_recur_as_a_nested_argument() {
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     let rhs = Term::parse("c5");
     tree.insert_pair(&Term::parse("x0(c1(x0))"), &rhs, 42);
     assert_eq!(
@@ -732,7 +733,7 @@ fn boolean_symbols_are_distinct_even_inside_arguments() {
         Term::parse_with_context(s, &crate::kernel::local_context::LocalContext::empty(), &k)
             .unwrap()
     };
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     for (id, text) in ["true", "false", "c0(true)", "c0(false)"]
         .into_iter()
         .enumerate()
@@ -795,7 +796,7 @@ fn typed_patterns_do_not_confuse_equal_arity_functions() {
     for (name, t) in [("first", a.clone()), ("second", b.clone())] {
         k.test_symbol(name, AcornType::functional(vec![t], AcornType::Bool));
     }
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     let pattern = k.test_term("c0(x0)", &[a.clone()]).unwrap();
     tree.insert_term(&pattern, 7);
     assert_eq!(
@@ -820,7 +821,7 @@ fn commutativity_matches_a_nested_operand_in_both_positions() {
     let vars = [t.clone(), t];
     let pattern = k.test_clause("c0(x0, x1) = c0(x1, x0)", &vars).unwrap();
     let local = k.test_local(&vars);
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     tree.insert_clause_in(pattern, 5, &local, &k).unwrap();
     for (text, hit) in [
         ("c0(c2, c1(c3)) = c0(c1(c3), c2)", Some(&5)),
@@ -860,7 +861,7 @@ fn a_curried_slot_captures_two_arguments_without_swallowing_the_last() {
     let unary = A::functional(vec![b.clone()], b.clone());
     k.test_symbol("ternary", A::functional(vec![b.clone(); 3], b.clone()));
     k.test_symbols(&["one", "two", "three"], &b);
-    let mut tree = ApplicationTree::new();
+    let mut tree = Pdt::new();
     let mut parse = |s: &str| k.test_term(s, std::slice::from_ref(&unary)).unwrap();
     tree.insert_pair(&parse("x0(c3)"), &parse("x0"), 5);
     let full = parse("c0(c1, c2, c3)");

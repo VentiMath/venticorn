@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use crate::clause::{Clause, LiteralTrace};
 use crate::kernel::fingerprint::FingerprintUnifier;
-use crate::kernel::pattern_tree::LiteralSet;
+use crate::kernel::pdt::LiteralSet;
 use crate::kernel::term_graph::{StepId, TermGraph, TermId};
 use crate::literal::Literal;
 use crate::proof_step::{DirectDetail, DirectInfo, ProofStep, Rule, Truthiness};

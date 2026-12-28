@@ -3,7 +3,7 @@
 //! result type for lookup. Only output instantiation needs a fresh slot range.
 
 use crate::atom::AtomId;
-use crate::kernel::pattern_tree::{ApplicationTree as PatternTree, Task};
+use crate::kernel::pdt::{Pdt, Task};
 use crate::literal::Literal;
 use crate::term::Term;
 // Each term can correspond with multiple RewriteValues.
@@ -36,14 +36,12 @@ pub struct Rewrite {
 
 #[derive(Clone)]
 pub struct RewriteTree {
-    tree: PatternTree<Vec<RewriteValue>>,
+    tree: Pdt<Vec<RewriteValue>>,
 }
 
 impl RewriteTree {
     pub fn new() -> RewriteTree {
-        RewriteTree {
-            tree: PatternTree::new(),
-        }
+        RewriteTree { tree: Pdt::new() }
     }
 
     // Inserts one direction.
