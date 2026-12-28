@@ -851,3 +851,19 @@ fn a_binder_cannot_escape_its_signature_into_a_pattern() {
     assert_eq!(tree.insert(&k, sig.clone(), 2), Ok(None));
     assert_eq!(tree.get(&sig), Some(&2));
 }
+
+#[test]
+fn a_curried_slot_captures_two_arguments_without_swallowing_the_last() {
+    use crate::{acorn_type::AcornType as A, kernel::kernel_context::KernelContext};
+    let mut k = KernelContext::new();
+    let b = A::Bool;
+    let unary = A::functional(vec![b.clone()], b.clone());
+    k.test_symbol("ternary", A::functional(vec![b.clone(); 3], b.clone()));
+    k.test_symbols(&["one", "two", "three"], &b);
+    let mut tree = ApplicationTree::new();
+    let mut parse = |s: &str| k.test_term(s, std::slice::from_ref(&unary)).unwrap();
+    tree.insert_pair(&parse("x0(c3)"), &parse("x0"), 5);
+    let full = parse("c0(c1, c2, c3)");
+    assert_eq!(tree.find_pair(&full, &parse("c0(c1, c2)")), Some(&5));
+    assert_eq!(tree.find_pair(&full, &parse("c0(c2, c1)")), None);
+}
