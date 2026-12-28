@@ -422,3 +422,38 @@ fn reverse_composition_preserves_distinct_function_signatures() {
             .any(|p| p.pattern_id == 4 && &p.term == to));
     }
 }
+
+#[test]
+fn shared_reverse_key_keeps_each_rules_own_domains() {
+    use crate::{acorn_type::AcornType as A, kernel::kernel_context::KernelContext};
+    let mut k = KernelContext::new();
+    let [a, b] = k.test_datatypes(["A", "B"]);
+    k.test_symbol("first", A::functional(vec![a.clone()], A::Bool));
+    k.test_symbol("second", A::functional(vec![b.clone()], A::Bool));
+    k.test_symbol("key", A::Bool);
+    let mut tree = RewriteTree::new();
+    let inputs = [a, b];
+    for (i, domain) in inputs.iter().enumerate() {
+        let clause = k
+            .test_clause(&format!("c{}(x0) = c2", i), std::slice::from_ref(domain))
+            .unwrap();
+        tree.insert_literal(i, &clause.literals[0]);
+    }
+    let mut results = tree.get_rewrites(&k.test_term("c2", &[]).unwrap(), 0);
+    results.sort_by_key(|r| r.pattern_id);
+    assert_eq!(results.len(), 2);
+    for (i, r) in results.iter().enumerate() {
+        assert_eq!(r.pattern_id, i);
+        let locals = inputs
+            .each_ref()
+            .map(|t| k.test_local(std::slice::from_ref(t)));
+        assert_eq!(
+            r.term.get_term_type_with_context(&locals[i], &k),
+            Ok(crate::term::BOOL)
+        );
+        assert!(r
+            .term
+            .get_term_type_with_context(&locals[1 - i], &k)
+            .is_err());
+    }
+}
