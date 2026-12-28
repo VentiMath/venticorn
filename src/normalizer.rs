@@ -12,7 +12,7 @@ use crate::kernel::kernel_context::KernelContext;
 use crate::literal::Literal;
 #[cfg(test)]
 use crate::module::ModuleId;
-use crate::monomorphizer::Monomorphizer;
+mod premises;
 use crate::names::GlobalName;
 #[cfg(test)]
 use crate::names::LocalName;
@@ -22,6 +22,7 @@ use crate::proposition::MonomorphicProposition;
 use crate::source::SourceType;
 use crate::symbol_table::check_normalized_type;
 use crate::term::{ClosedType, Term};
+pub use premises::PremiseIndex;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -203,7 +204,7 @@ pub(crate) struct NormalizedGoal {
 #[derive(Clone)]
 pub struct Normalizer {
     // Generic demands and facts share the exact immutable authority of this normalizer.
-    monomorphizer: Monomorphizer,
+    premises: PremiseIndex,
 
     witnesses: WitnessIndex,
     // Closed functions can recur in a later fact or in the goal itself.
@@ -227,7 +228,7 @@ impl Normalizer {
     pub(crate) fn with_scope(scope: ProofScope) -> Self {
         let map = KernelContext::with_scope(&scope);
         Normalizer {
-            monomorphizer: Monomorphizer::with_scope(scope),
+            premises: PremiseIndex::with_scope(scope),
             witnesses: WitnessIndex::default(),
             closed_lambdas: Vec::new(),
             lifted_lambdas: Vec::new(),
@@ -235,21 +236,21 @@ impl Normalizer {
         }
     }
 
-    /// The monomorphizer is the authority for the facts available in this scope.
+    /// The premise index owns the immutable lexical scope for these facts.
     pub(crate) fn proof_scope(&self) -> &ProofScope {
-        self.monomorphizer.proof_scope()
+        self.premises.proof_scope()
     }
 
     // Return newly usable monomorphic facts without exposing mutable scope authority.
     #[cfg(test)]
     pub(crate) fn monomorphize_fact(&mut self, fact: Fact) -> Vec<MonomorphicProposition> {
-        self.monomorphizer.add_fact(fact);
-        self.monomorphizer.take_monomorphic()
+        self.premises.add_fact(fact);
+        self.premises.take_monomorphic()
     }
 
     pub(crate) fn monomorphize_for_value(&mut self, value: &AcornValue) -> Vec<Fact> {
-        self.monomorphizer.add_monomorphs(value);
-        self.monomorphizer.take_facts()
+        self.premises.add_monomorphs(value);
+        self.premises.take_facts()
     }
 
     pub(crate) fn clause_source(
@@ -1010,8 +1011,8 @@ impl Normalizer {
         let range = fact.source().range;
         // Keep the checked equation and its source. Generic class members must
         // retain their own symbol when the same law is used at several types.
-        self.monomorphizer.insert_fact(fact, demand);
-        let propositions = self.monomorphizer.take_monomorphic();
+        self.premises.insert_fact(fact, demand);
+        let propositions = self.premises.take_monomorphic();
         self.append_propositions(propositions.into_iter().map(Ok), steps)
             .map_err(|message| BuildError::new(range, message))
     }
@@ -2150,6 +2151,6 @@ impl Normalizer {
         &self,
         value: &AcornValue,
     ) -> Vec<crate::acorn_value::ConstantInstance> {
-        self.monomorphizer.roots(value)
+        self.premises.roots(value)
     }
 }
