@@ -354,3 +354,30 @@ fn a_second_equation_cannot_change_a_bound_after_a_slot_is_assigned() {
     assert_eq!(m.unify(pair(r.view()), (Scope::RIGHT, b.view())), Ok(false));
     assert_eq!(m.unify(pair(x.view()), (Scope::RIGHT, b.view())), Ok(true));
 }
+
+#[test]
+fn neither_plain_nor_bounded_parameters_accept_a_kind() {
+    use super::type_expression::TypeExpression as T;
+    let mut k = TypeStore::new();
+    let c = k.add_typeclass(&crate::acorn_type::Typeclass {
+        module_id: crate::module::ModuleId(5),
+        name: "Ordered".into(),
+    });
+    let class = T::atom(TypeAtom::Class(c));
+    let universe = T::universe();
+    for x in [T::variable(0), T::atom(TypeAtom::Constrained(0, c))] {
+        for kind in [&class, &universe] {
+            let mut m = TypeMatch::new(&k);
+            assert!(m
+                .unify((Scope::LEFT, x.view()), (Scope::RIGHT, kind.view()))
+                .is_err());
+            let input = x.clone().pi(T::boolean()).unwrap();
+            let binder = kind.clone().pi(T::boolean()).unwrap();
+            assert_eq!(
+                m.unify((Scope::LEFT, input.view()), (Scope::RIGHT, binder.view())),
+                Ok(false)
+            );
+            assert!(!m.specializes(input.view(), binder.view()));
+        }
+    }
+}
