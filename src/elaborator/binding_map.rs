@@ -2873,12 +2873,13 @@ impl BindingMap {
             value_expr,
             receiver_type,
             function_name.map(|name| GlobalName::new(self.module_id, name.clone())),
+            false,
             project,
             tokens,
         )
     }
 
-    fn evaluate_scoped_value_in_scope(
+    pub(super) fn evaluate_scoped_value_in_scope(
         &mut self,
         receiver_params: &[TypeParam],
         type_params: &[TypeParamExpr],
@@ -2887,6 +2888,7 @@ impl BindingMap {
         value_expr: &Expression,
         receiver_type: Option<&AcornType>,
         function_name: Option<GlobalName>,
+        shadow: bool,
         project: &Project,
         mut tokens: Option<&mut TokenMap<TokenInfo>>,
     ) -> elaboration::Result<(
@@ -2904,7 +2906,7 @@ impl BindingMap {
         }
         let mut stack = Stack::new();
         let (arg_names, arg_types) = Evaluator::for_scope(project, self, tokens.as_deref_mut())
-            .bind_args(&mut stack, args, receiver_type)?;
+            .bind_args_in_scope(&mut stack, args, receiver_type, shadow)?;
 
         if let Some(name) = &function_name {
             if self.constant_name_in_use(&name.local_name) {
