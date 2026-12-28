@@ -474,3 +474,38 @@ fn equality_of_two_unspecialized_identity_functions() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn conditional_lambda_captures_a_counter_and_its_key() {
+    assert_eq!(
+        check(
+            r#"
+        type Nat: axiom
+        let zero: Nat = axiom
+        let suc: Nat -> Nat = axiom
+
+        structure Counter {
+            count: Bool -> Nat
+        }
+
+        define increment(counter: Counter, item: Bool) -> Counter {
+            Counter.new(function(x: Bool) {
+                if x = item {
+                    suc(counter.count(x))
+                } else {
+                    counter.count(x)
+                }
+            })
+        }
+
+        let c: Counter = axiom
+
+        // Verify the increment function can be used
+        theorem goal {
+            increment(c, true).count(true) = suc(c.count(true))
+        }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
