@@ -994,17 +994,13 @@ impl Proof<'_> {
     /// The checker supplies the initial ground assumptions and detects the conflict.
     pub fn make_refutation(&self, bindings: &BindingMap) -> Result<Vec<String>, CodeGenError> {
         let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(self.normalizer)));
-        #[cfg(feature = "bigcert")]
         let mut applications = HashMap::new();
-        #[cfg(feature = "bigcert")]
         let steps = self.reconstruct_recording(&mut choices, |id, clause, map| {
             applications
                 .entry(id)
                 .or_insert_with(HashMap::new)
                 .insert(clause.clone(), map.clone());
         })?;
-        #[cfg(not(feature = "bigcert"))]
-        let steps = self.reconstruct_with(&mut choices)?;
         let rendering = choices
             .0
             .as_deref()
@@ -1044,7 +1040,6 @@ impl Proof<'_> {
                 renderer.witnesses(&instance, &mut lines)?;
                 continue;
             }
-            #[cfg(feature = "bigcert")]
             if let Some(map) = applications
                 .get(&instance.id)
                 .and_then(|claims| claims.get(&instance.clause))

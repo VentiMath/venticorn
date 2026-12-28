@@ -7,7 +7,7 @@ use std::path::Path;
 
 // Covers the arrangement of saved proof obligations as well as the file inventory.
 // Explicit universal applications require a reader that can verify their premise.
-const VERSION: u32 = if cfg!(feature = "bigcert") { 3 } else { 2 };
+const VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -221,5 +221,5 @@ fn upgrade_only_known_inventory_formats() {
         VERSION
     );
     let explicit = Manifest::from_bytes(br#"{"version":3,"modules":{}}"#);
-    assert_eq!(explicit.is_ok(), cfg!(feature = "bigcert"));
+    assert!(explicit.is_ok());
 }
