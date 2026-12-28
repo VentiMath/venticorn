@@ -530,3 +530,15 @@ fn diagnostic_paths_are_relative_only_inside_the_library() {
         "/mock-other/item.ac"
     );
 }
+
+#[test]
+fn hover_keeps_explicit_arguments_on_the_function() {
+    let mut p = Project::new_mock();
+    p.mock("/mock/main.ac","define constant[T, U](u: U, t: T) -> U { u }\nlet picked = constant[Bool, Bool](true,true)");
+    let module = p.expect_ok("main");
+    let env = p.get_env_by_id(module).unwrap();
+    assert_eq!(
+        label(&p, env, 1, 14),
+        "constant[Bool, Bool]: (Bool, Bool) -> Bool"
+    );
+}

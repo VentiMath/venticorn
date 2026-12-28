@@ -85,6 +85,21 @@ pub struct TokenMap<T> {
     entries: BTreeMap<Position, (Position, T)>,
 }
 
+impl TokenMap<TokenInfo> {
+    /// Refine the callee after checking its explicit type arguments.
+    pub(crate) fn specialize(&mut self, token: &Token, value: &crate::acorn_value::AcornValue) {
+        use crate::named_entity::NamedEntity;
+        let Range { start, end } = token.range();
+        if let Some((stop, info)) = self.entries.get_mut(&start) {
+            if *stop == end
+                && matches!(&info.entity,NamedEntity::Unresolved(u) if Some(u.global_name())==value.unapply().constant_name())
+            {
+                info.entity = NamedEntity::Value(value.clone());
+            }
+        }
+    }
+}
+
 impl<T> Default for TokenMap<T> {
     fn default() -> Self {
         Self {
