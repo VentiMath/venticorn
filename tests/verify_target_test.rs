@@ -1881,3 +1881,42 @@ fn select_and_replay_all_laws_at_the_same_declaration() {
     fs::write(file, format!("{}\n", data.lines().next().unwrap())).unwrap();
     assert_eq!(verify().status.code(), Some(1));
 }
+
+#[test]
+fn supplied_certificate_cannot_fall_back_to_saved_evidence() {
+    let fx = Fixture::new("override");
+    let run = |cert: &str| {
+        Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&fx.0)
+            .args([
+                "reverify", "--lib", "library", "main", "--line", "2", "--cert", cert,
+            ])
+            .output()
+            .unwrap()
+    };
+    let cert = r#"{"goal":"identity","proof":[]}"#;
+    let valid = run(cert);
+    assert!(
+        valid.status.success() && text(&valid).contains("0 searches performed"),
+        "{valid:?}"
+    );
+    assert!(!fx
+        .0
+        .join("library/.venticorn-cache/certificates/main.jsonl")
+        .exists());
+    assert!(fx.run(&["--certs", "main"]).status.success());
+    for invalid in [
+        "{",
+        r#"{"goal":"identity","proof":null}"#,
+        r#"{"goal":"other","proof":[]}"#,
+        r#"{"goal":"identity","proof":["??? a claim"]}"#,
+    ] {
+        assert!(!run(invalid).status.success(), "{invalid}");
+    }
+    fs::write(
+        fx.0.join("library/main.ac"),
+        "import base\ntheorem identity { false }",
+    )
+    .unwrap();
+    assert!(!run(cert).status.success());
+}

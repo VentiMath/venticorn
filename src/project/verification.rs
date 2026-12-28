@@ -220,6 +220,9 @@ impl ProjectBuild<'_, '_, '_> {
         if count == 0 {
             return Err(format!("no proof obligation for line {}", line + 1));
         }
+        if self.builder.cert_override.is_some() && count != 1 {
+            return Err("--cert requires exactly one obligation on the selected line".into());
+        }
         self.builder.goals_total =
             i32::try_from(count).map_err(|_| "too many obligations on one line")?;
         self.builder.loading_phase_complete();
@@ -259,12 +262,28 @@ impl ProjectBuild<'_, '_, '_> {
             self.builder.module_proving_complete(target);
             return Ok(());
         }
-        let mut certificates = project.use_certs.then(|| ModuleCertificates {
-            candidates: project.certificate_worklist(target).unwrap_or_default(),
-            output: CertificateStore::default(),
-        });
+        let mut certificates = if let Some(cert) = &self.builder.cert_override {
+            if cert.goal != goal.name {
+                return Err("certificate name does not match the selected goal".into());
+            }
+            Some(ModuleCertificates {
+                candidates: CertificateStore {
+                    certs: vec![cert.clone()],
+                }
+                .into_worklist(),
+                output: CertificateStore::default(),
+            })
+        } else {
+            project.use_certs.then(|| ModuleCertificates {
+                candidates: project.certificate_worklist(target).unwrap_or_default(),
+                output: CertificateStore::default(),
+            })
+        };
         if self.reverify {
-            if let Some(proofs) = certificates.as_mut() {
+            if let Some(proofs) = certificates
+                .as_mut()
+                .filter(|_| self.builder.cert_override.is_none())
+            {
                 let pending = &mut proofs.candidates;
                 // Repeated display names are ordered by the same postorder traversal
                 // as a full build. Skip earlier entries without checking unrelated goals.
