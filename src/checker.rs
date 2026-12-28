@@ -59,8 +59,8 @@ impl<'a> Replay<'a> {
     }
 }
 
-impl<'a> From<&'a crate::proof::ConcreteProof> for Replay<'a> {
-    fn from(proof: &'a crate::proof::ConcreteProof) -> Self {
+impl<'a> From<&'a crate::concrete_proof::ConcreteProof> for Replay<'a> {
+    fn from(proof: &'a crate::concrete_proof::ConcreteProof) -> Self {
         Self {
             direct: Some(&proof.direct),
             indirect: &proof.indirect,
@@ -402,7 +402,7 @@ impl Checker {
     pub fn check_proof(
         project: &Project,
         node: &crate::block::NodeCursor<'_>,
-        proof: &crate::proof::ConcreteProof,
+        proof: &crate::concrete_proof::ConcreteProof,
     ) -> Result<(), CheckError> {
         Self::check_at_goal(project, node, proof.into()).map(|_| ())
     }
@@ -592,7 +592,7 @@ impl Checker {
     /// can justify the first statement. Failed attempts are never reused.
     pub fn check_direct(
         &self,
-        proof: &crate::proof::ConcreteProof,
+        proof: &crate::concrete_proof::ConcreteProof,
         project: &Project,
         bindings: &BindingMap,
         normalizer: &crate::normalizer::Normalizer,
@@ -1338,7 +1338,7 @@ mod tests {
             } else {
                 assert!(result.is_err());
             }
-            let direct = crate::proof::ConcreteProof {
+            let direct = crate::concrete_proof::ConcreteProof {
                 direct: vec![declaration],
                 indirect: vec![],
             };
@@ -1574,7 +1574,7 @@ mod tests {
         let p = Project::new_mock();
         let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
         let symbols = crate::normalizer::Normalizer::new();
-        let mut proof = crate::proof::ConcreteProof {
+        let mut proof = crate::concrete_proof::ConcreteProof {
             direct: vec![],
             indirect: vec![],
         };
@@ -1761,7 +1761,7 @@ mod tests {
             .get_env_by_id(module)
             .unwrap()
             .get_node_by_name("goal");
-        let proof = crate::proof::ConcreteProof {
+        let proof = crate::concrete_proof::ConcreteProof {
             direct: vec![],
             indirect: vec![],
         };
@@ -2075,7 +2075,7 @@ mod tests {
         p.mock("/mock/main.ac", "type T: axiom\nlet a: T = axiom\nlet b: T = axiom\nlet f: T -> Bool = axiom\naxiom all(x: T) { f(x) }\naxiom denied { f(a) implies a != b }\ntheorem goal { a != b }");
         let id = p.expect_ok("main");
         let node = p.get_env_by_id(id).unwrap().get_node_by_name("goal");
-        let mut proof = crate::proof::ConcreteProof {
+        let mut proof = crate::concrete_proof::ConcreteProof {
             direct: vec![],
             indirect: vec!["a = b".into()],
         };
@@ -2145,7 +2145,7 @@ mod tests {
             p.mock("/mock/main.ac", source);
             let id = p.expect_ok("main");
             let node = p.get_env_by_id(id).unwrap().get_node_by_name("goal");
-            let empty = crate::proof::ConcreteProof {direct:vec![],indirect:vec![]};
+            let empty = crate::concrete_proof::ConcreteProof {direct:vec![],indirect:vec![]};
             let cert = crate::certificate::Certificate::new("goal".into(),Some(vec![]));
             for result in [Checker::check_proof(&p, &node, &empty), Checker::check_cert(&p, &node, &cert)] {
                 if valid {
@@ -2162,7 +2162,7 @@ mod tests {
         p.mock("/mock/main.ac", "let a: Bool = axiom\nlet b: Bool = axiom\naxiom known { a }\ntheorem partial { a and b }");
         let id = p.expect_ok("main");
         let node = p.get_env_by_id(id).unwrap().get_node_by_name("partial");
-        let empty = crate::proof::ConcreteProof {
+        let empty = crate::concrete_proof::ConcreteProof {
             direct: vec![],
             indirect: vec![],
         };
@@ -2362,11 +2362,11 @@ mod tests {
         let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
         let n = crate::normalizer::Normalizer::new();
         let checker = Checker::new();
-        let mut proof = crate::proof::ConcreteProof {
+        let mut proof = crate::concrete_proof::ConcreteProof {
             direct: vec!["false".into()],
             indirect: vec![],
         };
-        let attempt = |proof: &crate::proof::ConcreteProof| {
+        let attempt = |proof: &crate::concrete_proof::ConcreteProof| {
             checker.check_direct(proof, &project, &bindings, &n, &AcornValue::Bool(false))
         };
         assert!(matches!(attempt(&proof), Err(CheckError::Unproved(_))));
@@ -2401,7 +2401,7 @@ fn proof_context_excludes_later_facts_and_the_goal_itself() {
         .get_env_by_id(module)
         .unwrap()
         .get_node_by_name("goal");
-    let mut proof = crate::proof::ConcreteProof {
+    let mut proof = crate::concrete_proof::ConcreteProof {
         direct: vec![],
         indirect: vec![],
     };
@@ -2420,7 +2420,7 @@ fn proof_context_excludes_later_facts_and_the_goal_itself() {
 
 #[test]
 fn check_each_direct_line_before_the_goal() {
-    use crate::proof::ConcreteProof;
+    use crate::concrete_proof::ConcreteProof;
     let mut project = Project::new_mock();
     project.mock(
         "/mock/main.ac",
@@ -2489,7 +2489,7 @@ fn an_induction_predicate_is_not_a_proof_of_its_own_application() {
         .unwrap()
         .get_node_by_name("goal");
     for claim in ["goal(x)", "p(x)"] {
-        let proof = crate::proof::ConcreteProof {
+        let proof = crate::concrete_proof::ConcreteProof {
             direct: vec![claim.into()],
             indirect: vec![],
         };
