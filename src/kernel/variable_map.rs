@@ -100,6 +100,12 @@ impl VariableMap {
         }
     }
 
+    pub(crate) fn compose_outputs<'a>(&mut self, lookup: impl Fn(AtomId) -> Option<&'a Term>) {
+        for term in self.map.iter_mut().flatten() {
+            term.substitute_outputs(&lookup);
+        }
+    }
+
     pub fn max_output_variable(&self) -> Option<AtomId> {
         self.iter().filter_map(|(_, t)| t.max_variable()).max()
     }
@@ -215,8 +221,8 @@ impl VariableMap {
                 return Err("invalid arbitrary value");
             }
         }
-        for id in slots.keys() {
-            self.substitute_in_place(*id, &choices[id]);
+        if !slots.is_empty() {
+            self.compose_outputs(|id| choices.get(&id));
         }
         Ok(())
     }
@@ -584,4 +590,19 @@ fn disjoint_result_types_cannot_extend_a_typed_substitution() {
     assert_eq!(map.match_in(&x, &src, &y, &dst, &k), Ok(false));
     assert!(map.is_empty());
     assert!(map.match_in(&x, &src, &y, &src, &k).is_err());
+}
+
+#[test]
+fn composing_outputs_does_not_substitute_inside_a_new_prefix() {
+    let mut map = VariableMap::new();
+    map.set(4, Term::parse("x0(x1, x0)"));
+    let first = Term::parse("c2(x1)");
+    let second = Term::parse("c3");
+    map.compose_outputs(|i| match i {
+        0 => Some(&first),
+        1 => Some(&second),
+        _ => None,
+    });
+    assert_eq!(map.get_mapping(4), Some(&Term::parse("c2(x1, c3, c2(x1))")));
+    assert!(map.get_mapping(0).is_none());
 }

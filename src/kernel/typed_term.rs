@@ -751,10 +751,19 @@ impl Term {
     /// Rewrite existing arguments before adding the replacement prefix.
     /// Variables inside that prefix belong to the replacement, not the input.
     pub(crate) fn substitute_in_place(&mut self, id: AtomId, value: &Term) {
+        self.substitute_outputs(&|slot| (id == slot).then_some(value));
+    }
+
+    /// Apply bindings simultaneously. Variables in the replacement are in
+    /// the destination scope and are never looked up again.
+    pub(crate) fn substitute_outputs<'a>(&mut self, lookup: &impl Fn(AtomId) -> Option<&'a Term>) {
         for arg in &mut self.args {
-            arg.substitute_in_place(id, value);
+            arg.substitute_outputs(lookup);
         }
-        if self.head == Atom::Variable(id) {
+        let Atom::Variable(id) = self.head else {
+            return;
+        };
+        if let Some(value) = lookup(id) {
             self.head = value.head;
             self.head_type = value.head_type;
             if !value.args.is_empty() {
