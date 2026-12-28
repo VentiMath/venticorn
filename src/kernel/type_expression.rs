@@ -745,3 +745,28 @@ fn named_binders_count_the_intervening_value_arguments() {
     assert!(k.test_pi("R: Ring", "X -> R").is_err());
     assert!(k.test_pi("T: Type,T: Type", "T").is_err());
 }
+
+impl TypeView<'_> {
+    /// Clause variables use free declarations. A function type in a
+    /// declaration may bind a type, but an exported clause may not carry
+    /// a reference to that binder, even beneath a constructor.
+    pub fn contains_bound_reference(self) -> bool {
+        self.components()
+            .iter()
+            .any(|c| matches!(c, super::expression::Component::Atom(TypeAtom::Bound(_))))
+    }
+}
+#[test]
+fn distinguish_a_valid_binder_from_a_closed_clause_type() {
+    let mut k = TypeStore::new();
+    let id = k.test_pi("T: Type", "T -> T").unwrap();
+    assert!(id.view().contains_bound_reference());
+    assert!(!id.view().has_external_binder());
+    let at_bool = k
+        .specialize_signature(id.view(), TypeExpression::boolean().view())
+        .unwrap();
+    assert!(!at_bool.view().contains_bound_reference());
+    assert!(!TypeExpression::variable(0)
+        .view()
+        .contains_bound_reference());
+}

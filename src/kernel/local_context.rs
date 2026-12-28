@@ -271,6 +271,17 @@ fn declaration_dependencies_must_point_backwards() {
 }
 
 impl SignatureContext {
+    /// Clause slots cannot refer to a signature's relative type binders.
+    pub fn validate_clause(
+        &self,
+        store: &super::type_store::TypeStore,
+    ) -> Result<(), &'static str> {
+        self.validate(store)?;
+        if self.0.iter().any(|ty| ty.view().contains_bound_reference()) {
+            return Err("bound reference in clause context");
+        }
+        Ok(())
+    }
     /// Check the kind of each dependency as well as its position. A free
     /// variable cannot gain or discard a class restriction by changing uses.
     pub fn validate(&self, store: &super::type_store::TypeStore) -> Result<(), &'static str> {
@@ -403,4 +414,13 @@ fn rejecting_unbound_type_fragments_does_not_allocate_a_slot() {
         ),
         Ok(0)
     );
+}
+
+#[test]
+fn a_clause_requires_an_opened_signature() {
+    let mut k = super::type_store::TypeStore::new();
+    let mut ctx = SignatureContext::default();
+    ctx.push(k.test_pi("T: Type", "T -> T").unwrap()).unwrap();
+    ctx.validate(&k).unwrap();
+    assert!(ctx.validate_clause(&k).is_err());
 }
