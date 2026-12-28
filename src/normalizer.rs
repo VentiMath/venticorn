@@ -2357,3 +2357,31 @@ fn explicit_application_preserves_boolean_signs_and_parameter_order() {
         .iter()
         .all(|lit| !lit.positive && lit.left == lit.right));
 }
+
+#[cfg(all(test, feature = "bigcert"))]
+#[test]
+fn a_wrongly_typed_certificate_argument_fails_before_denormalization() {
+    let x = Term::atom(crate::term::BOOL, Atom::Variable(4));
+    let premise = Clause {
+        literals: vec![Literal::positive(x)],
+    };
+    let ground = Clause {
+        literals: vec![Literal::positive(Term::new_true())],
+    };
+    let mut map = crate::variable_map::VariableMap::new();
+    map.set(
+        4,
+        Term::atom(
+            crate::term::EMPTY,
+            Atom::Symbol(crate::atom::Symbol::GlobalConstant(7)),
+        ),
+    );
+    assert!(Normalizer::new()
+        .explicit_instance(&premise, &ground, &map)
+        .is_none());
+    let application = crate::kernel::certificate_step::Application {
+        premise: &premise,
+        substitution: &map,
+    };
+    assert!(application.substitution_error().contains("x4 has type"));
+}

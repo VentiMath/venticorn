@@ -27,3 +27,31 @@ pub(crate) struct Application<'a> {
     pub premise: &'a Clause,
     pub substitution: &'a crate::variable_map::VariableMap,
 }
+
+#[cfg(feature = "bigcert")]
+impl Application<'_> {
+    /// Explain a failed specialization without interpreting ill-typed terms
+    /// as source values. Inspect only the slots used by this premise.
+    pub(crate) fn substitution_error(&self) -> String {
+        for (id, expected) in self
+            .premise
+            .literals
+            .iter()
+            .flat_map(|lit| lit.left.iter_vars().chain(lit.right.iter_vars()))
+        {
+            let Some(value) = self.substitution.get_mapping(id) else {
+                return format!("missing certificate argument x{id}");
+            };
+            let actual = value.get_term_type();
+            if expected != actual {
+                return format!(
+                    "certificate argument x{id} has type {actual:?}, expected {expected:?}"
+                );
+            }
+            if value.has_any_variable() {
+                return format!("certificate argument x{id} is not ground");
+            }
+        }
+        "certificate substitution does not reproduce the requested instance".into()
+    }
+}
