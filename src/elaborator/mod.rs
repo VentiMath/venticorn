@@ -6,6 +6,8 @@ pub mod binding_map;
 
 pub mod evaluator;
 
+pub(crate) mod inference;
+
 pub mod environment;
 
 pub mod block;
