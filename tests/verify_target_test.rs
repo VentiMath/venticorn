@@ -1918,5 +1918,13 @@ fn supplied_certificate_cannot_fall_back_to_saved_evidence() {
         "import base\ntheorem identity { false }",
     )
     .unwrap();
-    assert!(!run(cert).status.success());
+    let failed = run(cert);
+    assert!(!failed.status.success());
+    let report = text(&failed);
+    assert!(
+        report.contains("venticorn reverify 'main' --line 2 --cert") && report.contains(cert),
+        "{report}"
+    );
+    let quoted = run(r#"{"goal":"identity","proof":["a'b"]}"#);
+    assert!(text(&quoted).contains(r#"a'\''b"#), "{quoted:?}");
 }
