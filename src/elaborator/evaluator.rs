@@ -214,6 +214,19 @@ impl<'ctx> Evaluator<'ctx> {
     where
         I: IntoIterator<Item = &'a Declaration>,
     {
+        self.bind_args_in_scope(stack, declarations, receiver_type, false)
+    }
+
+    pub(crate) fn bind_args_in_scope<'a, I>(
+        &self,
+        stack: &mut Stack,
+        declarations: I,
+        receiver_type: Option<&AcornType>,
+        shadow: bool,
+    ) -> elaboration::Result<(Vec<String>, Vec<AcornType>)>
+    where
+        I: IntoIterator<Item = &'a Declaration>,
+    {
         let mut names = Vec::new();
         let mut types = Vec::new();
         for (i, declaration) in declarations.into_iter().enumerate() {
@@ -232,8 +245,10 @@ impl<'ctx> Evaluator<'ctx> {
                 }
             }
             let (name, acorn_type) = self.evaluate_declaration(declaration)?;
-            self.bindings
-                .check_unqualified_name_available(&name, declaration.token())?;
+            if !shadow || !self.bindings.has_identifier(&name) {
+                self.bindings
+                    .check_unqualified_name_available(&name, declaration.token())?;
+            }
             if stack.get(&name).is_some() {
                 return Err(declaration
                     .token()

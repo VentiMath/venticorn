@@ -1955,7 +1955,7 @@ impl Environment {
             return Err(statement.error("expected a single witness and one set of type parameters"));
         }
         let (local, mut labels, mut types, condition, _) =
-            self.bindings.evaluate_scoped_with_tokens(
+            self.bindings.clone().evaluate_scoped_value_in_scope(
                 receiver,
                 params,
                 args,
@@ -1963,6 +1963,7 @@ impl Environment {
                 expr,
                 None,
                 None,
+                function.is_none(),
                 project,
                 Some(&mut self.token_map),
             )?;

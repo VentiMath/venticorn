@@ -1252,3 +1252,11 @@ fn qualified_witness_conflicts_do_not_replace_existing_declarations() {
     env.bad("attributes Foo {\n let bar: Foo satisfy { true }\n}");
     env.add("let selected: Bool = Foo.bar\nlet outer: Bool = bar");
 }
+
+#[test]
+fn an_attribute_witness_shadows_only_inside_its_condition() {
+    let mut env = Environment::new_test();
+    env.add("type Foo: axiom\nlet bar: Bool = true\nlet check: Foo -> Bool = axiom\nattributes Foo {\n let bar: Foo satisfy { check(bar) }\n}");
+    env.add("let selected: Foo = Foo.bar\nlet outer: Bool = bar");
+    env.bad("attributes Foo {\n let (item: Foo, item: Foo) satisfy { true }\n}");
+}
