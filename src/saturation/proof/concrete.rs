@@ -989,7 +989,10 @@ impl Proof<'_> {
         let mut applications = HashMap::new();
         #[cfg(feature = "bigcert")]
         let steps = self.reconstruct_recording(&mut choices, |id, clause, map| {
-            applications.insert((id, clause.clone()), map.clone());
+            applications
+                .entry(id)
+                .or_insert_with(HashMap::new)
+                .insert(clause.clone(), map.clone());
         })?;
         #[cfg(not(feature = "bigcert"))]
         let steps = self.reconstruct_with(&mut choices)?;
@@ -1033,11 +1036,16 @@ impl Proof<'_> {
                 continue;
             }
             #[cfg(feature = "bigcert")]
-            if let Some(map) = applications.get(&(instance.id, instance.clause.clone())) {
+            if let Some(map) = applications
+                .get(&instance.id)
+                .and_then(|claims| claims.get(&instance.clause))
+            {
                 if renderer.append_instance(
-                    self.generic_clause(instance.id)?,
+                    crate::kernel::certificate_step::Application {
+                        premise: self.generic_clause(instance.id)?,
+                        substitution: map,
+                    },
                     &instance,
-                    map,
                     &mut lines,
                 )? {
                     continue;

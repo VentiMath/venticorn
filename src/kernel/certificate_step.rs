@@ -20,3 +20,10 @@ pub(crate) enum ParsedStep {
         instance: Clause,
     },
 }
+
+/// A universal clause and its argument bindings before printing a ground step.
+#[cfg(feature = "bigcert")]
+pub(crate) struct Application<'a> {
+    pub premise: &'a Clause,
+    pub substitution: &'a crate::variable_map::VariableMap,
+}
