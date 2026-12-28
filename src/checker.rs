@@ -618,54 +618,6 @@ impl Checker {
             .map(|_| ())
     }
 
-    fn witness_declaration(
-        declaration: &crate::statement::VariableSatisfyStatement,
-        project: &Project,
-        bindings: &BindingMap,
-        premises: &crate::normalizer::Normalizer,
-    ) -> Result<(Vec<(String, AcornType)>, Option<Vec<crate::atom::AtomId>>), CheckError> {
-        let evaluator = crate::evaluator::Evaluator::for_scope(project, bindings, None);
-        let mut stack = crate::stack::Stack::new();
-        // A proof step can introduce local names, never a new type scheme.
-        if !declaration.type_params.is_empty() {
-            return Err(CheckError::Unsupported(
-                "certificate witnesses require fixed types".into(),
-            ));
-        }
-        let (names, types) = evaluator.bind_args(&mut stack, &declaration.declarations, None)?;
-        if names.is_empty() || names.iter().any(|name| bindings.hidden_at_goal(name)) {
-            return Err(CheckError::Unsupported(
-                "expected fresh witness names".into(),
-            ));
-        }
-        let condition = evaluator.evaluate_value_with_stack(
-            &mut stack,
-            &declaration.condition,
-            Some(&AcornType::Bool),
-        )?;
-        // A fresh name with no condition needs only an inhabited type.
-        // Do not generalize this exception to an arbitrary predicate.
-        if condition == AcornValue::Bool(true)
-            && types.iter().all(|t| premises.proof_scope().inhabited(t))
-        {
-            if names.len() != 1 {
-                return Err(CheckError::Unsupported(
-                    "expected exactly one arbitrary witness".into(),
-                ));
-            }
-            return Ok((names.into_iter().zip(types).collect(), None));
-        }
-        let exists = AcornValue::exists(types.clone(), condition);
-        let group = premises
-            .find_exact_synthetic_info(&exists)
-            .map_err(CheckError::Normalization)?
-            .ok_or_else(|| CheckError::Unproved("no matching existential premise".into()))?;
-        Ok((
-            names.into_iter().zip(types).collect(),
-            Some(group.ids().to_vec()),
-        ))
-    }
-
     #[cfg(test)]
     pub(crate) fn check_code(
         &mut self,
@@ -686,7 +638,7 @@ impl Checker {
         premises: Option<&crate::normalizer::Normalizer>,
         symbols: &mut crate::normalizer::Normalizer,
     ) -> Result<(), CheckError> {
-        let step = Self::parse_statement(code, project, bindings, premises, symbols)?;
+        let step = Certificate::parse_statement(code, project, bindings, premises, symbols)?;
         self.check_step(step, code, bindings, symbols)
     }
 
@@ -739,117 +691,6 @@ impl Checker {
         })
     }
 
-    fn parse_statement(
-        code: &str,
-        project: &Project,
-        bindings: &mut Cow<'_, BindingMap>,
-        premises: Option<&crate::normalizer::Normalizer>,
-        symbols: &mut crate::normalizer::Normalizer,
-    ) -> Result<ParsedStep, CheckError> {
-        use crate::statement::{Statement, StatementInfo};
-        let statement = Statement::parse_str_with_options(code, true)?;
-        let claim = match statement.statement {
-            StatementInfo::Claim(line) => line.claim,
-            StatementInfo::VariableSatisfy(decl) => {
-                let (names, witness) = Self::witness_declaration(
-                    &decl,
-                    project,
-                    bindings,
-                    premises.unwrap_or(symbols),
-                )
-                .map_err(|error| match error {
-                    CheckError::Unproved(reason) => {
-                        CheckError::Unproved(format!("{reason} for declaration {code:?}"))
-                    }
-                    other => other,
-                })?;
-                let Some(ids) = witness else {
-                    for (name, ty) in names {
-                        let witness = AcornValue::constant_named(
-                            crate::names::GlobalName::unqualified(
-                                bindings.module_id(),
-                                name.clone(),
-                            ),
-                            vec![],
-                            ty.clone(),
-                        );
-                        symbols
-                            .term_from_value(&witness, crate::normalizer::NewConstantType::Local)
-                            .map_err(CheckError::Normalization)?;
-                        bindings.to_mut().add_unqualified_constant(
-                            &name,
-                            vec![],
-                            ty,
-                            None,
-                            code.to_owned(),
-                        );
-                    }
-                    return Ok(ParsedStep::Arbitrary);
-                };
-                // The query matches all typed slots, including unused binders.
-                // Reuse the existing symbols so later lines refer to the same
-                // objects as every other clause in the existential premise.
-                if ids.len() != names.len()
-                    || ids
-                        .iter()
-                        .zip(&names)
-                        .any(|(id, (_, ty))| symbols.get_synthetic_type(*id) != Some(ty))
-                {
-                    return Err(CheckError::Normalization(
-                        "inconsistent witness group".into(),
-                    ));
-                }
-                for ((name, ty), &id) in names.into_iter().zip(&ids) {
-                    let canonical = crate::names::GlobalName::synthetic(id);
-                    let value = AcornValue::constant_named(canonical.clone(), vec![], ty);
-                    bindings.to_mut().add_alias_named(
-                        &crate::names::LocalName::Unqualified(name),
-                        canonical,
-                        crate::potential_value::PotentialValue::Resolved(value),
-                    );
-                }
-
-                // Only premises in this phase may authorize a witness.
-                // Scratch symbols from earlier queries are never evidence.
-                let value = Self::evaluate_claim(&decl.condition, project, bindings)?;
-                let clauses = symbols
-                    .proof_condition(&value)
-                    .map_err(CheckError::Normalization)?;
-                return Ok(ParsedStep::Witness { clauses, ids });
-            }
-            _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
-        };
-        let value = Self::evaluate_claim(&claim, project, bindings)?;
-        #[cfg(feature = "bigcert")]
-        if let Some((premise, instance)) = symbols
-            .applied_premise(&value)
-            .map_err(CheckError::Normalization)?
-        {
-            return Ok(ParsedStep::Application { premise, instance });
-        }
-        // Standalone terms use structural parsing. The ordinary lambda
-        // lifter still handles closures nested in ground arguments, and a
-        // literal true is a no-op rather than a new piece of evidence.
-        #[cfg(feature = "bigcert")]
-        let clauses = if value.contains_lambda() || matches!(value, AcornValue::Bool(_)) {
-            symbols.proof_clauses(&value)
-        } else {
-            symbols
-                .value_to_exact_clauses(&value)
-                .map_err(|why| format!("invalid explicit claim {code:?}: {why}"))
-        }
-        .map_err(CheckError::Normalization)?;
-        #[cfg(not(feature = "bigcert"))]
-        let clauses = symbols
-            .proof_clauses(&value)
-            .map_err(CheckError::Normalization)?;
-        Ok(if clauses.len() == 1 {
-            ParsedStep::Claim(clauses.into_iter().next().unwrap())
-        } else {
-            ParsedStep::Conjunction(clauses)
-        })
-    }
-
     /// An explicit application must name a universal clause already in
     /// this branch. A true conclusion alone cannot justify its premise.
     #[cfg(feature = "bigcert")]
@@ -879,15 +720,6 @@ impl Checker {
         instance.normalize();
         self.insert_with_reason(&instance, Some(StepReason::PreviousClaim));
         Ok(())
-    }
-
-    fn evaluate_claim(
-        expr: &crate::expression::Expression,
-        project: &Project,
-        bindings: &BindingMap,
-    ) -> Result<AcornValue, CheckError> {
-        let evaluator = crate::evaluator::Evaluator::for_scope(project, bindings, None);
-        Ok(evaluator.evaluate_value(expr, Some(&AcornType::Bool))?)
     }
 
     fn replay<'a>(
@@ -1931,10 +1763,10 @@ mod tests {
         .unwrap();
         let expr = crate::expression::Expression::parse_value_string("picked").unwrap();
         assert!(matches!(
-            Checker::evaluate_claim(&expr, &p, &scope),
+            Certificate::evaluate_claim(&expr, &p, &scope),
             Ok(AcornValue::Constant(c)) if c.global_name().synthetic_id()==Some(0)
         ));
-        assert!(Checker::evaluate_claim(&expr, &p, &b).is_err());
+        assert!(Certificate::evaluate_claim(&expr, &p, &b).is_err());
         let input = n.clone();
         c.check_code("picked", &p, &mut scope, &input, &mut n)
             .unwrap();
@@ -1969,7 +1801,7 @@ mod tests {
             .unwrap();
         for (name, id) in [("first", 0), ("second", 1)] {
             let expr = crate::expression::Expression::parse_value_string(name).unwrap();
-            let value = Checker::evaluate_claim(&expr, &project, &scope).unwrap();
+            let value = Certificate::evaluate_claim(&expr, &project, &scope).unwrap();
             assert_eq!(
                 value.simple_constant_name().unwrap().synthetic_id(),
                 Some(id)
@@ -2054,7 +1886,7 @@ mod tests {
             else {
                 panic!()
             };
-            Checker::witness_declaration(&decl, &project, &bindings, &n).map(|(names, _)| names)
+            Certificate::witness_declaration(&decl, &project, &bindings, &n).map(|(names, _)| names)
         };
         assert_eq!(
             check("let chosen: Bool satisfy { chosen }").unwrap()[0].0,
