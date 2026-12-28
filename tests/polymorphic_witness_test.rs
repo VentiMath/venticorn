@@ -547,3 +547,44 @@ fn a_local_existence_proof_does_not_escape_its_type_scope() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn complementary_predicates_cannot_discharge_an_empty_domain() {
+    assert_eq!(
+        check(
+            r#"
+    let foo[T]: Bool = axiom
+    let bar[T]: T -> Bool = axiom
+
+    axiom ax1[T](x: T) {
+        bar(x) implies foo[T]
+    }
+
+    axiom ax2[T](x: T) {
+        not bar(x) implies foo[T]
+    }
+
+    theorem goal[T] {
+        foo[T]
+    }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn excluded_middle_inside_an_existential_still_needs_an_element() {
+    assert_eq!(
+        check(
+            r#"
+    theorem bar_or_not_bar[T](bar: T -> Bool) {
+        exists(x: T) {
+            bar(x) or not bar(x)
+        }
+    }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
