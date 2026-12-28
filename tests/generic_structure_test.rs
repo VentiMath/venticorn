@@ -35,7 +35,7 @@ fn generic_structure_declarations_reuse_names_without_leaking_scope() {
     env.add(PAIR);
     env.add(&PAIR.replace("Pair", "Other"));
     env.add(TAGGED);
-    env.bad("structure T<Pair, U> {\n first: Pair\n second: U\n}");
+    env.bad("structure PairHolder<Pair, U> {\n first: Pair\n second: U\n}");
     assert!(!env.bindings.has_type_name("T"));
     assert!(!env.bindings.has_type_name("U"));
     env.add("type Item: axiom\nlet item: Item = axiom");

@@ -537,8 +537,8 @@ async fn select_a_checked_goal_immediately_after_the_first_build() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn selection_checks_imported_premises_in_the_goal_environment() {
     let fx = Fixture::new("goal_scope");
-    let text = "from base import T, f, g, h\ntheorem chain(x: T) { f(x) implies h(x) }";
-    fs::write(fx.root.join("base.ac"), "type T: axiom\nlet f: T -> Bool = axiom\nlet g: T -> Bool = axiom\nlet h: T -> Bool = axiom\naxiom first(x: T) { f(x) implies g(x) }\naxiom second(x: T) { g(x) implies h(x) }").unwrap();
+    let text = "from base import Elem, f, g, h\ntheorem chain(x: Elem) { f(x) implies h(x) }";
+    fs::write(fx.root.join("base.ac"), "type Elem: axiom\nlet f: Elem -> Bool = axiom\nlet g: Elem -> Bool = axiom\nlet h: Elem -> Bool = axiom\naxiom first(x: Elem) { f(x) implies g(x) }\naxiom second(x: Elem) { g(x) implies h(x) }").unwrap();
     fs::write(fx.root.join("main.ac"), text).unwrap();
     fx.open("main.ac", text, 1).await;
     assert!(fx.finished().await.done > 0);
@@ -564,7 +564,8 @@ async fn selection_checks_imported_premises_in_the_goal_environment() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn select_a_checked_step_inside_an_unfinished_proof() {
     let fx = Fixture::new("partial_proof");
-    let text = "type T: axiom\ntheorem unfinished(a: T, b: T) {\n a = b\n} by {\n a = a\n}";
+    let text =
+        "type Elem: axiom\ntheorem unfinished(a: Elem, b: Elem) {\n a = b\n} by {\n a = a\n}";
     fs::write(fx.root.join("main.ac"), text).unwrap();
     fx.open("main.ac", text, 1).await;
     let report = fx.finished().await;

@@ -2234,19 +2234,19 @@ fn refutation_preserves_rewritten_disequality_for_argument_elimination() {
     p.mock(
         "/mock/main.ac",
         r#"
-        type T: axiom
-        let power: T -> T = axiom
-        let minus: (T, T) -> T = axiom
-        let plus: (T, T) -> T = axiom
-        let product: (T, T) -> T = axiom
-        let lt: (T, T) -> Bool = axiom
-        let le: (T, T) -> Bool = axiom
-        let gt: (T, T) -> Bool = axiom
-        axiom combine(x: T, y: T) { product(power(x), power(y)) = power(plus(x, y)) }
-        axiom cancel(x: T, y: T) { le(y, x) implies plus(minus(x, y), y) = x }
-        axiom reverse(x: T, y: T) { gt(x, y) = lt(y, x) }
-        axiom weaken(x: T, y: T) { lt(x, y) implies le(x, y) }
-        theorem goal(x: T, y: T) { gt(x, y) implies power(x) = product(power(minus(x, y)), power(y)) }
+        type Elem: axiom
+        let power: Elem -> Elem = axiom
+        let minus: (Elem, Elem) -> Elem = axiom
+        let plus: (Elem, Elem) -> Elem = axiom
+        let product: (Elem, Elem) -> Elem = axiom
+        let lt: (Elem, Elem) -> Bool = axiom
+        let le: (Elem, Elem) -> Bool = axiom
+        let gt: (Elem, Elem) -> Bool = axiom
+        axiom combine(x: Elem, y: Elem) { product(power(x), power(y)) = power(plus(x, y)) }
+        axiom cancel(x: Elem, y: Elem) { le(y, x) implies plus(minus(x, y), y) = x }
+        axiom reverse(x: Elem, y: Elem) { gt(x, y) = lt(y, x) }
+        axiom weaken(x: Elem, y: Elem) { lt(x, y) implies le(x, y) }
+        theorem goal(x: Elem, y: Elem) { gt(x, y) implies power(x) = product(power(minus(x, y)), power(y)) }
         "#,
     );
     let module = p.expect_ok("main");
@@ -2572,11 +2572,11 @@ fn implied_boolean_equality_supports_substitution() {
 fn a_shared_argument_eliminated_from_a_disequality_has_a_concrete_instance() {
     verify_succeeds(
         r#"
-        type T: axiom
-        let a: T = axiom
-        let b: T = axiom
-        let f: (T, T) -> T = axiom
-        axiom separated(x: T) { f(x, a) != f(x, b) }
+        type Elem: axiom
+        let a: Elem = axiom
+        let b: Elem = axiom
+        let f: (Elem, Elem) -> Elem = axiom
+        axiom separated(x: Elem) { f(x, a) != f(x, b) }
         theorem distinct { a != b }
     "#,
     );

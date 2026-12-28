@@ -1025,10 +1025,10 @@ fn strip_an_independent_suffix_from_two_applications_of_one_function() {
 fn recover_a_function_field_without_manufacturing_an_argument() {
     verify_succeeds(
         r#"
-    type T: axiom
+    type Elem: axiom
 
     structure Wrapper {
-        value: T -> T
+        value: Elem -> Elem
     }
 
     let a: Wrapper = axiom

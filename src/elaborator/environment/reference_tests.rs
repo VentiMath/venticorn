@@ -367,8 +367,10 @@ fn declaration_ranges_follow_scope_snapshots() {
 #[test]
 fn type_navigation_selects_the_name_inside_the_statement() {
     let mut env = Environment::test();
-    env.add("type A: axiom\nstructure Box {\n value: A\n}\ninductive Color {\n red\n blue\n}");
-    for (name, line, col) in [("A", 0, 5), ("Box", 1, 10), ("Color", 4, 10)] {
+    env.add(
+        "type Elem: axiom\nstructure Box {\n value: Elem\n}\ninductive Color {\n red\n blue\n}",
+    );
+    for (name, line, col) in [("Elem", 0, 5), ("Box", 1, 10), ("Color", 4, 10)] {
         let key = LocalName::unqualified(name);
         let range = env.bindings.get_definition_range(&key).unwrap();
         assert_eq!(range.start, Position::new(line, col));

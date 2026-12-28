@@ -283,10 +283,10 @@ fn conditional_equality_with_a_bound_predicate() {
     let mut env = Environment::test();
     env.add(
         r#"
-            type T: axiom
-            let foo: (T -> Bool, T, T) -> Bool = axiom
+            type Elem: axiom
+            let foo: (Elem -> Bool, Elem, Elem) -> Bool = axiom
 
-            theorem goal(f: T -> Bool, item: T, x: T) {
+            theorem goal(f: Elem -> Bool, item: Elem, x: Elem) {
                 foo(f, item, x) = if x = item {
                     true
                 } else {
@@ -641,18 +641,18 @@ fn test_normalizing_lambda_inside_lambda() {
     let mut env = Environment::test();
     env.add(
         r#"
-            type T: axiom
+            type Elem: axiom
             type Foo: axiom
             let nil: Foo = axiom
-            let cons: (T, Foo) -> Foo = axiom
-            let p: (Foo, T) -> Bool = axiom
-            let item: T = axiom
+            let cons: (Elem, Foo) -> Foo = axiom
+            let p: (Foo, Elem) -> Bool = axiom
+            let item: Elem = axiom
 
             theorem goal {
                 function (x0: Foo -> Bool) {
                     (
                         x0(nil) and
-                        forall (x1: T, x2: Foo) {
+                        forall (x1: Elem, x2: Foo) {
                             x0(x2) implies x0(cons(x1, x2))
                         }
                     ) implies
@@ -1237,20 +1237,20 @@ fn test_functional_skolemization() {
     let mut env = Environment::test();
     env.add(
         r#"
-            type T: axiom
+            type Elem: axiom
             type List: axiom
-            let contains: (List, T) -> Bool = axiom
-            define finite_constraint(p: T -> Bool) -> Bool {
+            let contains: (List, Elem) -> Bool = axiom
+            define finite_constraint(p: Elem -> Bool) -> Bool {
                 exists(lst: List) {
-                    forall(x: T) {
+                    forall(x: Elem) {
                         p(x) implies contains(lst, x)
                     }
                 }
             }
-            theorem test_finite(p: T -> Bool) {
+            theorem test_finite(p: Elem -> Bool) {
                 not finite_constraint(p) or
                 exists(lst: List) {
-                    forall(x: T) {
+                    forall(x: Elem) {
                         p(x) implies contains(lst, x)
                     }
                 }
@@ -2046,22 +2046,23 @@ fn witness_replay_distinguishes_closed_lifted_functions_from_captured_variables(
     let mut env = Environment::test();
     env.add(
         r#"
-        type T: axiom
-        let f: (T, T) -> T = axiom
-        let a: T = axiom
-        let r: (T -> T, T) -> Bool = axiom
+        type Elem: axiom
+        let f: (Elem, Elem) -> Elem = axiom
+        let a: Elem = axiom
+        let r: (Elem -> Elem, Elem) -> Bool = axiom
     "#,
     );
     let project = crate::project::Project::new_mock();
     let eval = |s| crate::checker::Checker::evaluate_source(s, &project, &env.bindings).unwrap();
     let mut n = Normalizer::new();
-    let lifted = eval("forall(z: T) { r(function(i: T) { f(z, i) }, z) }");
+    let lifted = eval("forall(z: Elem) { r(function(i: Elem) { f(z, i) }, z) }");
     n.normalize_value(&lifted, true).unwrap();
-    let premise = eval("exists(x: T) { r(function(i: T) { f(a, i) }, x) }");
+    let premise = eval("exists(x: Elem) { r(function(i: Elem) { f(a, i) }, x) }");
     n.normalize_value(&premise, true).unwrap();
-    let query = eval("exists(x: T) { r(function(z: T) { function(i: T) { f(z, i) } }(a), x) }");
+    let query =
+        eval("exists(x: Elem) { r(function(z: Elem) { function(i: Elem) { f(z, i) } }(a), x) }");
     assert!(n.find_exact_synthetic_info(&query).unwrap().is_some());
-    let changed = eval("exists(x: T) { r(function(i: T) { f(a, x) }, x) }");
+    let changed = eval("exists(x: Elem) { r(function(i: Elem) { f(a, x) }, x) }");
     assert!(n.find_exact_synthetic_info(&changed).unwrap().is_none());
 }
 

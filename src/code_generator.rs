@@ -1038,10 +1038,10 @@ fn witness_names_skip_user_declarations_and_preserve_their_types() {
 fn a_witness_condition_preserves_functions_declared_in_its_group() {
     let project = crate::project::Project::new_mock();
     let mut env = crate::environment::Environment::new_test();
-    env.add("type T: axiom\nlet f: T -> T = axiom\nlet a: T = axiom\nlet p: (T, T -> T) -> Bool = axiom");
+    env.add("type Elem: axiom\nlet f: Elem -> Elem = axiom\nlet a: Elem = axiom\nlet p: (Elem, Elem -> Elem) -> Bool = axiom");
     let mut n = crate::normalizer::Normalizer::new();
     let value = crate::checker::Checker::evaluate_source(
-        "exists(x: T) { p(x, f) } and p(a, function(i: T) { f(i) })",
+        "exists(x: Elem) { p(x, f) } and p(a, function(i: Elem) { f(i) })",
         &project,
         &env.bindings,
     )

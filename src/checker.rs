@@ -1733,12 +1733,12 @@ mod tests {
         project.mock(
             "/mock/main.ac",
             r#"
-            type T: axiom
-            let f: T -> Bool = axiom
-            let g: T -> Bool = axiom
-            axiom first { exists(x: T) { f(x) } }
-            axiom second { exists(x: T) { g(x) } }
-            theorem goal { exists(x: T) { f(x) and g(x) } }
+            type Elem: axiom
+            let f: Elem -> Bool = axiom
+            let g: Elem -> Bool = axiom
+            axiom first { exists(x: Elem) { f(x) } }
+            axiom second { exists(x: Elem) { g(x) } }
+            theorem goal { exists(x: Elem) { f(x) and g(x) } }
         "#,
         );
         let module = project.expect_ok("main");
@@ -2061,7 +2061,7 @@ mod tests {
     #[test]
     fn indirect_evidence_cannot_be_used_before_the_goal_is_negated() {
         let mut p = Project::new_mock();
-        p.mock("/mock/main.ac", "type T: axiom\nlet a: T = axiom\nlet b: T = axiom\nlet f: T -> Bool = axiom\naxiom all(x: T) { f(x) }\naxiom denied { f(a) implies a != b }\ntheorem goal { a != b }");
+        p.mock("/mock/main.ac", "type Elem: axiom\nlet a: Elem = axiom\nlet b: Elem = axiom\nlet f: Elem -> Bool = axiom\naxiom all(x: Elem) { f(x) }\naxiom denied { f(a) implies a != b }\ntheorem goal { a != b }");
         let id = p.expect_ok("main");
         let node = p.get_env_by_id(id).unwrap().get_node_by_name("goal");
         let mut proof = crate::concrete_proof::ConcreteProof {
@@ -2419,11 +2419,11 @@ fn check_each_direct_line_before_the_goal() {
     project.mock(
         "/mock/main.ac",
         r#"
-        type T: axiom
-        let a: T = axiom
-        let b: T = axiom
-        let c: T = axiom
-        let d: T = axiom
+        type Elem: axiom
+        let a: Elem = axiom
+        let b: Elem = axiom
+        let c: Elem = axiom
+        let d: Elem = axiom
         axiom ab { a = b }
         axiom bc { b = c }
         theorem goal { a = c }
@@ -2500,7 +2500,7 @@ fn an_induction_predicate_is_not_a_proof_of_its_own_application() {
 #[test]
 fn explanations_require_the_complete_proof_and_preserve_specialization_sources() {
     let mut project = Project::new_mock();
-    project.mock("/mock/main.ac", "type T: axiom\nlet a: T = axiom\nlet p: T -> Bool = axiom\naxiom all(x:T) { p(x) }\ntheorem target { p(a) }");
+    project.mock("/mock/main.ac", "type Elem: axiom\nlet a: Elem = axiom\nlet p: Elem -> Bool = axiom\naxiom all(x:Elem) { p(x) }\ntheorem target { p(a) }");
     let id = project.expect_ok("main");
     let node = project
         .get_env_by_id(id)
@@ -2524,7 +2524,7 @@ fn explanations_require_the_complete_proof_and_preserve_specialization_sources()
 #[test]
 fn a_witness_explanation_uses_its_existential_premise() {
     let mut project = Project::new_mock();
-    project.mock("/mock/main.ac","type T: axiom\nlet p: T -> Bool = axiom\naxiom some { exists(x: T) { p(x) } }\ntheorem target { exists(x: T) { p(x) } }");
+    project.mock("/mock/main.ac","type Elem: axiom\nlet p: Elem -> Bool = axiom\naxiom some { exists(x: Elem) { p(x) } }\ntheorem target { exists(x: Elem) { p(x) } }");
     let id = project.expect_ok("main");
     let node = project
         .get_env_by_id(id)
@@ -2532,7 +2532,10 @@ fn a_witness_explanation_uses_its_existential_premise() {
         .get_node_by_name("target");
     let cert = Certificate::new(
         "target".into(),
-        Some(vec!["let y: T satisfy { p(y) }".into(), "not p(y)".into()]),
+        Some(vec![
+            "let y: Elem satisfy { p(y) }".into(),
+            "not p(y)".into(),
+        ]),
     );
     let history = Checker::explain_certificate(&project, &node, &cert).unwrap();
     assert!(
