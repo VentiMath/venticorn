@@ -329,12 +329,12 @@ impl Normalizer {
                 "no known inhabitant of {signature} for a proof choice"
             ));
         }
-        let id = self.declare_synthetic_atom(signature)?;
+        let id = self.declare_synthetic_atom(signature.clone())?;
         self.witnesses.by_id.insert(
             id,
             Arc::new(SyntheticDefinition {
                 ids: vec![id],
-                signatures: Arc::from([self.denormalize_type(ty)?.clone()]),
+                signatures: Arc::from([signature]),
                 clauses: vec![],
             }),
         );
@@ -399,15 +399,14 @@ impl Normalizer {
             .validate()
             .map_err(|error| format!("validation error: {} while normalizing: {}", error, value))?;
         let (clauses, created) = scratch.lower_value(value, NewConstantType::Local)?;
-        let start = created.start;
-        if !scratch.map.synthetic_types()[start..]
+        if !scratch.map.synthetic_types()[created.clone()]
             .iter()
             .map(|ty| scratch.map.get_type(*ty))
             .eq(types.iter())
         {
             return Ok(None);
         }
-        let ids = (start..scratch.map.synthetic_types().len())
+        let ids = created
             .map(AtomId::try_from)
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|_| "witness index overflow")?;
