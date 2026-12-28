@@ -347,3 +347,26 @@ fn builds_do_not_announce_every_search() {
         assert_eq!(starts, 0);
     }
 }
+
+#[test]
+fn editing_and_reopening_an_independent_file_preserves_verified_neighbors() {
+    let mut p = Project::new_mock();
+    p.mock("/mock/library.ac", "theorem original { true }");
+    assert_eq!(p.sync_build_report().num_success, 1);
+    let path = PathBuf::from("/mock/scratch.ac");
+    let source = "theorem scratch { true }";
+    for version in 1..=2 {
+        p.update_file(path.clone(), source, version).unwrap();
+        let built = p.sync_build_report();
+        assert_eq!(built.status, BuildStatus::Good);
+        assert_eq!(built.goals_done, 2);
+        assert!(p.cached_build().get(&named("library")).is_some());
+        assert_eq!(p.sync_build_report().num_cached, 2);
+        p.close_file(path.clone()).unwrap();
+        assert_eq!(p.sync_build_report().num_cached, 1);
+    }
+    p.update_file(path, "theorem scratch { false }", 3).unwrap();
+    let edited = p.sync_build_report();
+    assert_ne!(edited.status, BuildStatus::Good);
+    assert_eq!(edited.num_cached, 1);
+}
