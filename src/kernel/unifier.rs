@@ -1074,3 +1074,26 @@ fn match_an_open_argument_against_an_input_declaration() {
         Ok(true)
     );
 }
+
+#[test]
+fn remapping_an_output_rejects_a_different_function_domain() {
+    use crate::acorn_type::AcornType as A;
+    let mut k = KernelContext::new();
+    let [a, b] = k.test_datatypes(["A", "B"]);
+    let f = A::functional(vec![a], A::Bool);
+    let g = A::functional(vec![b], A::Bool);
+    k.test_symbol("other", g);
+    k.test_symbol("same", f.clone());
+    let x = k.test_term("x0", std::slice::from_ref(&f)).unwrap();
+    let ctx = k.test_local(&[f]);
+    let other = k.test_term("c0", &[]).unwrap();
+    let valid = k.test_term("c1", &[]).unwrap();
+    let mut u = ScopedUnifier::new(&k);
+    let left = u.add_input(ctx);
+    let right = u.add_input(LocalContext::empty());
+    let first = u.apply(left, &x).unwrap();
+    assert_eq!(u.unify(left, &x, right, &other), Ok(false));
+    assert_eq!(u.apply(left, &x).unwrap(), first);
+    assert_eq!(u.unify(left, &x, right, &valid), Ok(true));
+    assert_eq!(u.apply(left, &x).unwrap(), valid);
+}
