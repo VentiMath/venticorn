@@ -3129,3 +3129,29 @@ fn a_later_axiom_cannot_discharge_an_earlier_constraint() {
     "#;
     verify_fails(text);
 }
+
+#[test]
+fn test_unwrapping_new_option() {
+    let text = r#"
+    type Nat: axiom
+    let zero: Nat = axiom
+    let foo: Nat -> Bool = axiom
+
+    inductive Option[T] {
+        some(T)
+        none
+    }
+
+    axiom foo_zero { foo(zero) }
+
+    structure FooNat {
+        n: Nat
+    } constraint {
+        foo(n)
+    }
+
+    let Option.some(bar) = FooNat.new_option(zero)
+    theorem projected { bar.n = zero }
+    "#;
+    verify_succeeds(text);
+}
