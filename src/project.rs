@@ -896,7 +896,10 @@ impl Project {
     }
 
     fn persist_certificates(&self, builder: &mut Builder) {
-        if self.verify || self.cache_policy != CachePolicy::ReadWrite {
+        if self.verify
+            || self.cache_policy != CachePolicy::ReadWrite
+            || (builder.fresh_certificates && !builder.status.is_good())
+        {
             return;
         }
         let Some(cache) = builder

@@ -142,6 +142,18 @@ impl Verifier {
         self
     }
 
+    /// Publish newly discovered certificates without using the prior store as evidence.
+    pub fn with_reprove_output(mut self, save: bool) -> Self {
+        if self.options.reprove {
+            self.config.cache_policy = if save {
+                CachePolicy::ReadWrite
+            } else {
+                CachePolicy::Disabled
+            };
+        }
+        self
+    }
+
     /// Check only the goal at a one-based source line in the selected target.
     pub fn with_line(mut self, line: u32) -> Self {
         self.options.line = Some(line);
@@ -232,6 +244,12 @@ impl Verifier {
                 || self.options.training_dir.is_some())
         {
             return Err("generation requires fresh certificate search".into());
+        }
+        if self.options.reprove
+            && self.config.cache_policy == CachePolicy::ReadWrite
+            && (self.options.line.is_some() || self.target.as_deref() == Some("-"))
+        {
+            return Err("--write-cache requires complete modules".into());
         }
         if let Some(cert) = &self.options.certificate {
             if !self.config.verify || self.options.line.is_none() || cert.proof.is_none() {
@@ -364,6 +382,7 @@ impl PreparedVerification<'_> {
         builder.verbose = self.options.verbose;
         builder.exit_on_warning = self.options.fail_fast;
         builder.timeout = self.options.timeout;
+        builder.fresh_certificates = self.options.reprove;
         builder.operation = if self.options.reprove {
             "reproved"
         } else if self.options.training_dir.is_some() {

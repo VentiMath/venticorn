@@ -74,6 +74,7 @@ pub struct Builder<'a> {
     pub(crate) generator: Option<crate::generative::generative_prover::GenerativeProver>,
     /// Stop a speculative build when a proof fails. Never publish partial results.
     pub(crate) exit_on_warning: bool,
+    pub(crate) fresh_certificates: bool,
     pub(crate) operation: &'static str,
     pub(crate) timeout: Option<f32>,
 
@@ -251,6 +252,7 @@ impl<'a> Builder<'a> {
             #[cfg(feature = "onnx")]
             generator: None,
             exit_on_warning: false,
+            fresh_certificates: false,
             operation: "verified",
             timeout: None,
             check_hashes: true,
