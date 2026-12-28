@@ -70,8 +70,11 @@ enum Command {
         #[arg(long)]
         line: Option<u32>,
     },
-    /// Search again and check fresh certificates without reading or writing caches.
+    /// Search for fresh proofs. Saving the results requires --write-cache.
     Reprove {
+        /// Save checked certificates for whole modules after successful search.
+        #[arg(long)]
+        write_cache: bool,
         target: Option<String>,
         position: Option<u32>,
         /// Stop after the first unsuccessful goal.
@@ -195,6 +198,7 @@ fn main() -> ExitCode {
             };
         }
         Some(Command::Reprove {
+            write_cache,
             mut target,
             position,
             fail_fast,
@@ -207,6 +211,7 @@ fn main() -> ExitCode {
             let verifier = args
                 .verification
                 .reprove(target)
+                .with_reprove_output(write_cache)
                 .with_fail_fast(fail_fast)
                 .with_timeout(timeout);
             #[cfg(feature = "onnx")]

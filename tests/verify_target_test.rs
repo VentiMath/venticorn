@@ -2119,3 +2119,22 @@ fn line_forms_select_the_same_goal_and_reject_duplicates() {
     assert!(f.run(&["main:2"]).status.success());
     assert!(f.cli(&["main", "2"]).status.success());
 }
+
+#[test]
+fn reprove_saves_checked_modules_only_on_request() {
+    let f = Fixture::new("save_fresh");
+    let saved = f.0.join("library/.venticorn-cache/certificates/main.jsonl");
+    assert!(!f
+        .cli(&["reprove", "main:2", "--write-cache"])
+        .status
+        .success());
+    assert!(!saved.exists());
+    let out = f.cli(&["reprove", "main", "--write-cache"]);
+    assert!(
+        out.status.success() && text(&out).contains("1 searches performed"),
+        "{}",
+        text(&out)
+    );
+    assert!(saved.exists());
+    assert!(f.cli(&["reverify", "main"]).status.success());
+}

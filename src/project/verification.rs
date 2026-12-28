@@ -858,7 +858,11 @@ impl ProjectBuild<'_, '_, '_> {
             self.builder.finish_certificates(target, output);
             return Ok(());
         }
-        let saved = project.saved_certificates(target);
+        let saved = if self.builder.fresh_certificates {
+            None
+        } else {
+            project.saved_certificates(target)
+        };
         let mut certificates = project.use_certs.then(ModuleCertificates::default);
         let reuse_requested = !project.use_certs
             && self.check_hashes
