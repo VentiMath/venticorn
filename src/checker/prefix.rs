@@ -14,6 +14,7 @@ pub(crate) struct ReplayCache<'p> {
     prefix: Option<Prefix>,
     local: Option<Local>,
     ancestor: Option<Local>,
+    specialized: Vec<Specialized>,
 }
 
 // The project borrow keeps every node alive at a stable address. Compare
@@ -26,6 +27,8 @@ struct Local {
     symbols: Normalizer,
     checker: Checker,
 }
+
+type Specialized = (Vec<crate::acorn_value::ConstantInstance>, Prefix);
 
 struct Prefix {
     module: ModuleId,
@@ -42,6 +45,7 @@ impl<'p> ReplayCache<'p> {
             prefix: None,
             local: None,
             ancestor: None,
+            specialized: Vec::new(),
         }
     }
 
@@ -66,6 +70,10 @@ impl<'p> ReplayCache<'p> {
         let prior = self.prefix.take().filter(|p| {
             p.module == env.module_id && p.end <= end && p.symbols.proof_scope() == scope
         });
+        let mut specialized = std::mem::take(&mut self.specialized);
+        if prior.is_none() {
+            specialized.clear();
+        }
         let prior_local = self
             .local
             .take()
@@ -108,6 +116,30 @@ impl<'p> ReplayCache<'p> {
                 }
                 _ => {}
             }
+            // Only extend derived branches through ordinary closed facts.
+            // A new definition, generic or membership can change the demand graph.
+            if !specialized.is_empty() {
+                let ordinary = matches!(&fact, crate::fact::Fact::Proposition(p) if !p.has_generic())
+                    && !matches!(
+                        source.source_type,
+                        SourceType::TypeDefinition(..) | SourceType::ConstantDefinition(..)
+                    );
+                if ordinary {
+                    specialized.retain_mut(|(_, p)| {
+                        let mut extra = Vec::new();
+                        if p.symbols
+                            .append_search_fact(fact.clone(), &mut extra)
+                            .is_err()
+                        {
+                            return false;
+                        }
+                        p.checker.seed_more(&extra);
+                        true
+                    });
+                } else {
+                    specialized.clear();
+                }
+            }
             prefix
                 .symbols
                 .append_search_fact(fact, &mut steps)
@@ -117,20 +149,34 @@ impl<'p> ReplayCache<'p> {
         prefix.end = end;
         let nodes = node.local_nodes(true);
         let tail = &nodes[end..];
+        let continuing = prior_local.as_ref().is_some_and(|l| {
+            l.nodes.len() <= tail.len()
+                && l.nodes.iter().zip(tail).all(|(&(id, role), (node, r))| {
+                    id == std::ptr::from_ref(*node).addr() && role == *r
+                })
+        });
+        let start = if continuing {
+            &prefix
+        } else {
+            prefix
+                .specialize(&mut specialized, tail, goal)
+                .unwrap_or(&prefix)
+        };
         let local = if tail.is_empty() {
             None
         } else {
-            prefix.extend_local(prior_local, &mut ancestor, tail, origin)?
+            start.extend_local(prior_local, &mut ancestor, tail, origin)?
         };
         // A definition at the goal's own location requires the ordinary
         // induction checks. Retain the module prefix and replay all locals.
         let prepared = match &local {
             Some(l) => (l.symbols.clone(), l.checker.clone(), nodes.len()),
-            None => (prefix.symbols.clone(), prefix.checker.fork_for_goal(), end),
+            None => (start.symbols.clone(), start.checker.fork_for_goal(), end),
         };
         if local.is_some() {
             self.ancestor = ancestor;
         }
+        self.specialized = specialized;
         self.local = local;
         self.prefix = Some(prefix);
         Ok(Some(prepared))
@@ -138,6 +184,66 @@ impl<'p> ReplayCache<'p> {
 }
 
 impl Prefix {
+    // The first hypothetical fact can demand many instances of earlier laws.
+    // Only the requests enter this cache. The requesting fact, its witnesses
+    // and all subsequent local assumptions are added to a private fork.
+    fn specialize<'s>(
+        &self,
+        cache: &'s mut Vec<Specialized>,
+        tail: &[(&Node, Truthiness)],
+        goal: &Source,
+    ) -> Option<&'s Prefix> {
+        let fact = tail
+            .iter()
+            .find_map(|(n, r)| n.get_fact_with_truthiness(*r))?;
+        let p = fact.as_proposition()?;
+        if p.has_generic()
+            || p.validate_params().is_err()
+            || p.truthiness() != Truthiness::Hypothetical
+            || !Checker::usable_premise(&fact, goal)
+        {
+            return None;
+        }
+        let key = self.symbols.replay_roots(&p.value);
+        if key.is_empty() {
+            return None;
+        }
+        if let Some(i) = cache.iter().position(|(k, _)| *k == key) {
+            return Some(&cache[i].1);
+        }
+        let mut symbols = self.symbols.clone();
+        let requests = symbols.monomorphize_for_value(&p.value);
+        // A small demand costs less to repeat than cloning the checker.
+        if requests.len() < 32
+            || requests.iter().any(|f| {
+                f.truthiness() != Some(Truthiness::Factual) || !Checker::usable_premise(f, goal)
+            })
+        {
+            return None;
+        }
+        let mut steps = vec![];
+        for f in requests {
+            symbols.append_monomorphic_fact(f, &mut steps).ok()?;
+        }
+        let mut checker = self.checker.clone();
+        checker.seed_more(&steps);
+        // Bound the number of independent demand sets per module.
+        if cache.len() >= 6 {
+            cache.remove(0);
+        }
+        cache.push((
+            key,
+            Prefix {
+                module: self.module,
+                end: self.end,
+                definitions: vec![],
+                symbols,
+                checker,
+            },
+        ));
+        Some(&cache.last()?.1)
+    }
+
     fn extend_local(
         &self,
         prior: Option<Local>,
@@ -221,6 +327,30 @@ mod tests {
         let warm = replay.check_cached(&cert, cache);
         assert_eq!(cold, warm);
         warm.is_ok()
+    }
+
+    #[test]
+    fn share_only_generic_laws_across_opposite_assumptions() {
+        let mut project = Project::new_mock();
+        let mut src = String::from("define id[T](x: T) -> T { x }\nlet flag: Bool = axiom\n");
+        for i in 0..40 {
+            src.push_str(&format!("axiom identity{}[T](x: T) {{ id(x) = x }}\n", i));
+        }
+        src.push_str("if id(flag) {\n id(flag)\n}\nif not id(flag) {\n id(flag)\n}\n");
+        project.mock("/mock/main.ac", &src);
+        let id = project.expect_ok("main");
+        let env = project.get_env_by_id(id).unwrap();
+        let nodes: Vec<_> = env.iter_goals().collect();
+        let mut cache = ReplayCache::new(&project);
+        assert_eq!(nodes.len(), 2);
+        assert!(compare(&mut cache, &project, &nodes[0], &[]));
+        assert_eq!(cache.specialized.len(), 1);
+        let first_key = cache.specialized[0].0.clone();
+        assert!(!compare(&mut cache, &project, &nodes[1], &[]));
+        assert_eq!(cache.specialized.len(), 1);
+        assert_eq!(cache.specialized[0].0, first_key);
+        assert!(!compare(&mut cache, &project, &nodes[1], &["false"]));
+        assert!(compare(&mut cache, &project, &nodes[0], &[]));
     }
 
     #[test]

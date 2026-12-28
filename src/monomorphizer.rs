@@ -618,3 +618,32 @@ mod extension_tests {
         assert!(mono.take_output().is_empty());
     }
 }
+
+impl Monomorphizer {
+    /// Collect concrete root requests in traversal order. Follow definition
+    /// edges without asking the generic index to instantiate anything.
+    pub(crate) fn roots(&self, value: &AcornValue) -> Vec<ConstantInstance> {
+        fn visit(
+            m: &Monomorphizer,
+            c: &ConstantInstance,
+            seen: &mut std::collections::HashSet<GlobalName>,
+            out: &mut Vec<ConstantInstance>,
+        ) {
+            if !c.params.is_empty() {
+                if !c.is_generic() && !out.contains(c) {
+                    out.push(c.clone());
+                }
+            } else if let Some(deps) = m.dependencies.get(c.global_name()) {
+                if seen.insert(c.key()) {
+                    for dep in deps {
+                        visit(m, dep, seen, out);
+                    }
+                }
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut out = vec![];
+        value.for_each_constant(&mut |c| visit(self, c, &mut seen, &mut out));
+        out
+    }
+}
