@@ -637,3 +637,24 @@ fn dependent_keys_retain_value_identity_and_domain() {
         [&0, &1]
     );
 }
+
+#[test]
+fn dependent_fingerprints_match_only_compatible_binders() {
+    let k = TypeStore::new();
+    let mut idx = TypeFingerprintIndex::new(&k);
+    let id = k
+        .signature(
+            vec![TypeExpression::universe(), TypeExpression::bound(0)],
+            TypeExpression::bound(1),
+        )
+        .unwrap();
+    let ordinary = TypeExpression::boolean()
+        .pi(TypeExpression::boolean())
+        .unwrap();
+    idx.insert(id.clone(), 1).unwrap();
+    idx.insert(TypeExpression::variable(0), 2).unwrap();
+    idx.insert(ordinary.clone(), 3).unwrap();
+    assert_eq!(idx.find_generalizations(id.view()).unwrap(), [&1, &2]);
+    assert_eq!(idx.find_unifying(ordinary.view()).unwrap(), [&2, &3]);
+    assert!(idx.find_unifying(TypeExpression::bound(0).view()).is_err());
+}
