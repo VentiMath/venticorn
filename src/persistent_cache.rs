@@ -861,7 +861,8 @@ mod tests {
                 }),
             }],
             source,
-        );
+        )
+        .into();
         assert!(!phantom.value().is_generic());
         assert!(phantom.has_generic());
         assert!(goal_policy(std::slice::from_ref(&phantom), &resolve).is_none());

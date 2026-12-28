@@ -569,7 +569,7 @@ impl Checker {
                 .append_monomorphic_fact(fact, &mut steps)
                 .map_err(CheckError::Normalization)?;
         }
-        let (hypothesis, negated) = prop.value.negate_goal();
+        let (hypothesis, negated) = prop.value.clone().negate_goal();
         checker.seed_more(&steps, Some(symbols.kernel_context().type_store()));
         if let Some(value) = hypothesis {
             let clauses = symbols

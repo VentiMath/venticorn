@@ -243,7 +243,7 @@ mod tests {
         goal.inconsistency_okay = !goal.inconsistency_okay;
         assert!(!cache.matches_prefix(&module, hash, &goal, 0));
         goal.inconsistency_okay = !goal.inconsistency_okay;
-        goal.proposition.value = AcornValue::Bool(false);
+        std::sync::Arc::make_mut(&mut goal.proposition).value = AcornValue::Bool(false);
         assert!(!cache.matches_prefix(&module, hash, &goal, 0));
     }
 
@@ -390,7 +390,8 @@ mod tests {
                     }),
                 }],
                 source,
-            );
+            )
+            .into();
             assert!(!phantom.value().is_generic());
             assert!(phantom.has_generic());
 
