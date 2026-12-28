@@ -2272,10 +2272,7 @@ impl BindingMap {
         if family != datatype.name {
             return None;
         }
-        let owner = self
-            .extension_owner(datatype, member)
-            .unwrap_or(datatype.module_id);
-        (module == owner).then_some(member)
+        (module == self.datatype_member_module(datatype, member)).then_some(member)
     }
 
     pub(crate) fn attribute_value<'a>(
@@ -2368,8 +2365,13 @@ impl BindingMap {
     }
 
     pub(crate) fn datatype_member_name(&self, data: &Datatype, member: &str) -> GlobalName {
-        let module = self.extension_owner(data, member).unwrap_or(data.module_id);
-        GlobalName::datatype_attribute(module, data, member)
+        GlobalName::datatype_attribute(self.datatype_member_module(data, member), data, member)
+    }
+
+    /// The receiver identifies the family. The defining module supplies
+    /// the constant index, even when a third module imports both.
+    fn datatype_member_module(&self, data: &Datatype, member: &str) -> ModuleId {
+        self.extension_owner(data, member).unwrap_or(data.module_id)
     }
 
     pub(crate) fn typeclass_extension_owner(
