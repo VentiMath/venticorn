@@ -124,41 +124,38 @@ impl Clause {
         ))
     }
 
-    /// The injectivity rule uses the contrapositive of congruence. It
-    /// assumes no function is injective. A disequality of applications
-    /// forces the only differing argument
-    /// to differ as well. Retain the location and orientation for traces.
+    /// The contrapositive of congruence: if there is only one distinct
+    /// argument pair in disagreement, that pair must be unequal. Repeated
+    /// positions and reversed occurrences express the same condition.
+    pub(crate) fn differing_argument(target: &Literal) -> Option<usize> {
+        let (l, r) = (&target.left, &target.right);
+        if target.positive
+            || l.head() != r.head()
+            || l.get_head_type() != r.get_head_type()
+            || l.get_term_type() != r.get_term_type()
+            || l.num_args() != r.num_args()
+        {
+            return None;
+        }
+        let first = l.args().iter().zip(r.args()).position(|(a, b)| a != b)?;
+        let (x, y) = (&l.args()[first], &r.args()[first]);
+        if x.get_term_type() != y.get_term_type() {
+            return None;
+        }
+        for (a, b) in l.args().iter().zip(r.args()).skip(first + 1) {
+            if a != b && !(a == x && b == y) && !(a == y && b == x) {
+                return None;
+            }
+        }
+        Some(first)
+    }
+
     pub(crate) fn visit_injectivities(
         &self,
         mut emit: impl FnMut(usize, usize, Vec<Literal>, bool),
     ) {
         for (i, target) in self.literals.iter().enumerate() {
-            // Check if we can eliminate the functions from the ith literal.
-            if target.positive {
-                continue;
-            }
-            if target.left.head() != target.right.head()
-                || target.left.get_head_type() != target.right.get_head_type()
-            {
-                continue;
-            }
-            if target.left.num_args() != target.right.num_args() {
-                continue;
-            }
-
-            // We can do injectivity inference when precisely one of the arguments is different.
-            let mut different_index = None;
-            for (j, arg) in target.left.args().iter().enumerate() {
-                if arg != &target.right.args()[j] {
-                    if different_index.is_some() {
-                        different_index = None;
-                        break;
-                    }
-                    different_index = Some(j);
-                }
-            }
-
-            if let Some(j) = different_index {
+            if let Some(j) = Self::differing_argument(target) {
                 let mut literals = self.literals.clone();
                 let (literal, flipped) = Literal::new_with_flip(
                     false,
@@ -296,5 +293,22 @@ impl Clause {
             }
         });
         output
+    }
+}
+
+#[test]
+fn congruence_needs_one_unordered_disagreement() {
+    for text in ["c0(c1, c1) != c0(c2, c2)", "c0(c1, c2) != c0(c2, c1)"] {
+        assert_eq!(
+            Clause::parse(text).injectivities(),
+            vec![Clause::parse("c1 != c2")]
+        );
+    }
+    for text in [
+        "c0(c1, c1) != c0(c2, c3)",
+        "c0(c1, c1) = c0(c2, c2)",
+        "c0(c1, c1) != c4(c2, c2)",
+    ] {
+        assert!(Clause::parse(text).injectivities().is_empty());
     }
 }
