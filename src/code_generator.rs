@@ -52,14 +52,18 @@ impl<'a> ProofRenderer<'a> {
         &mut self,
         source: &crate::clause::Clause,
         step: &crate::proof::GroundStep,
+        map: &crate::variable_map::VariableMap,
         lines: &mut Vec<String>,
     ) -> Result<bool, Error> {
         if step.clause.has_synthetic() {
             return Ok(false);
         }
-        let Some(value) = self.normalizer.explicit_instance(source, &step.clause) else {
-            return Ok(false);
-        };
+        let value = self
+            .normalizer
+            .explicit_instance(source, &step.clause, map)
+            .ok_or_else(|| {
+                Error::internal("invalid substitution for explicit certificate application")
+            })?;
         let code = self.generator.render_value(&value)?;
         self.emitted.append(lines, code);
         Ok(true)
