@@ -119,7 +119,7 @@ fn combine_clauses(
 /// Types matter even if simplification removed every use of a witness.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SyntheticKey {
-    types: Vec<AcornType>,
+    types: Arc<[AcornType]>,
     clauses: Vec<Clause>,
 }
 
@@ -156,7 +156,7 @@ impl SyntheticKey {
             .collect();
         clauses.sort_unstable_by(|a, b| a.literals.cmp(&b.literals));
         Ok(Self {
-            types: types.to_vec(),
+            types: Arc::from(types),
             clauses,
         })
     }
@@ -168,6 +168,9 @@ impl SyntheticKey {
 #[derive(Debug)]
 pub struct SyntheticDefinition {
     ids: Vec<AtomId>,
+    // Share the exact declaration order with the lookup key, including
+    // parameters absent from the normalized clauses.
+    signatures: Arc<[AcornType]>,
     clauses: Vec<Clause>,
 }
 
@@ -188,6 +191,10 @@ impl std::fmt::Display for SyntheticDefinition {
 }
 
 impl SyntheticDefinition {
+    pub(crate) fn declarations(&self) -> impl Iterator<Item = (AtomId, &AcornType)> {
+        self.ids.iter().copied().zip(self.signatures.iter())
+    }
+
     pub fn ids(&self) -> &[AtomId] {
         &self.ids
     }
@@ -327,6 +334,7 @@ impl Normalizer {
             id,
             Arc::new(SyntheticDefinition {
                 ids: vec![id],
+                signatures: Arc::from([self.denormalize_type(ty)?.clone()]),
                 clauses: vec![],
             }),
         );
@@ -865,6 +873,7 @@ impl Normalizer {
         let key = SyntheticKey::new(clauses, &ids, &signatures)?;
         let info = Arc::new(SyntheticDefinition {
             ids,
+            signatures: key.types.clone(),
             clauses: clauses.to_vec(),
         });
         for id in info.ids() {
