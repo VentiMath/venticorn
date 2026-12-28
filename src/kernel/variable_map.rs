@@ -606,3 +606,21 @@ fn composing_outputs_does_not_substitute_inside_a_new_prefix() {
     assert_eq!(map.get_mapping(4), Some(&Term::parse("c2(x1, c3, c2(x1))")));
     assert!(map.get_mapping(0).is_none());
 }
+
+#[test]
+fn a_sparse_destination_can_be_grounded_without_inventing_intermediate_slots() {
+    let mut map = VariableMap::new();
+    map.set(0, Term::parse("c0(x7, x3)"));
+    map.set(2, Term::parse("x7"));
+    let before = map.clone();
+    assert!(map.build_output_context().is_err());
+    assert!(map
+        .fill_unresolved(&[(3, Term::parse("c1"))].into())
+        .is_err());
+    assert_eq!(map, before);
+    map.fill_unresolved(&[(3, Term::parse("c1")), (7, Term::parse("c2"))].into())
+        .unwrap();
+    assert_eq!(map.get_mapping(0), Some(&Term::parse("c0(c2, c1)")));
+    assert_eq!(map.get_mapping(2), Some(&Term::parse("c2")));
+    assert!(map.get_mapping(1).is_none());
+}
