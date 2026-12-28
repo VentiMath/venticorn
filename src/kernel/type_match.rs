@@ -379,3 +379,23 @@ fn neither_plain_nor_bounded_parameters_accept_a_kind() {
         }
     }
 }
+
+#[test]
+fn a_boolean_value_parameter_cannot_match_a_class_binder() {
+    use super::type_expression::TypeExpression as T;
+    let mut k = TypeStore::new();
+    let class = k.add_typeclass(&crate::acorn_type::Typeclass {
+        module_id: crate::module::ModuleId(3),
+        name: "Predicate".into(),
+    });
+    let bound = T::atom(TypeAtom::Class(class)).pi(T::boolean()).unwrap();
+    let value = T::boolean().pi(T::boolean()).unwrap();
+    for (a, b) in [(&bound, &value), (&value, &bound)] {
+        let mut m = TypeMatch::new(&k);
+        assert_eq!(
+            m.unify((Scope::LEFT, a.view()), (Scope::RIGHT, b.view())),
+            Ok(false)
+        );
+        assert!(!m.specializes(a.view(), b.view()));
+    }
+}
