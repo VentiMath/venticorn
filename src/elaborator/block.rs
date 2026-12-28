@@ -152,13 +152,8 @@ impl Block {
             }
         }
 
-        // A theorem's bound goal belongs to its proof scope. Existential and
-        // instance/constraint obligations are declared in the containing scope.
-        let goal_depth = if matches!(&params, BlockParams::Theorem(..)) {
-            subenv.depth
-        } else {
-            env.depth
-        };
+        // Block obligations are proved with the interior declarations in scope.
+        let goal_depth = subenv.depth;
         let mut requirements = Vec::new();
         let mut goal = match params {
             BlockParams::Conditional(condition, range) => {
