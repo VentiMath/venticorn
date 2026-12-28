@@ -614,3 +614,24 @@ impl Certificate {
         Ok(evaluator.evaluate_value(expr, Some(&AcornType::Bool))?)
     }
 }
+
+/// A source-level explanation, emitted only after checking evidence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CertificateStep {
+    pub statement: String,
+    pub reason: crate::checker::StepReason,
+}
+
+impl CertificateStep {
+    pub(crate) fn from_evidence(
+        clause: &crate::clause::Clause,
+        reason: crate::checker::StepReason,
+        symbols: &crate::normalizer::Normalizer,
+        bindings: &BindingMap,
+    ) -> Self {
+        let statement = symbols
+            .clause_source(bindings, clause)
+            .unwrap_or_else(|_| format!("{clause} (internal)"));
+        Self { statement, reason }
+    }
+}
