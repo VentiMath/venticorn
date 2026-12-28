@@ -44,8 +44,8 @@ impl RewriteTree {
         RewriteTree { tree: Pdt::new() }
     }
 
-    // Inserts one direction.
-    // NOTE: The input term's variable ids must be normalized.
+    // The tree binds in structural order. Renumber the replacement against
+    // that same order, then assign fresh slots to output-only variables.
     fn insert_terms(
         &mut self,
         pattern_id: usize,
@@ -56,23 +56,28 @@ impl RewriteTree {
         if input_term.is_true() {
             panic!("cannot rewrite true to something else");
         }
+        let mut ids = Vec::new();
+        for (id, _) in input_term.iter_vars() {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        let mut output = output_term.clone();
+        output.normalize_var_ids(&mut ids);
         let value = RewriteValue {
             pattern_id,
             forwards,
-            output: output_term.clone(),
+            output,
         };
         self.tree.insert_or_append(input_term, value);
     }
 
-    // Inserts both directions.
-    // NOTE: The input term's variable ids must be normalized.
+    // Insert each direction with its own structural variable order.
     pub fn insert_literal(&mut self, pattern_id: usize, literal: &Literal) {
-        // Already normalized
         self.insert_terms(pattern_id, &literal.left, &literal.right, true);
 
         if !literal.right.is_true() {
-            let (right, left) = literal.normalized_reversed();
-            self.insert_terms(pattern_id, &right, &left, false);
+            self.insert_terms(pattern_id, &literal.right, &literal.left, false);
         }
     }
 }
@@ -329,4 +334,19 @@ fn nested_rewrites_preserve_the_element_type_in_both_directions() {
     assert!(tree
         .get_rewrites(&k.test_term("c3", &[]).unwrap(), 0)
         .is_empty());
+}
+
+#[test]
+fn sparse_rewrite_slots_follow_the_input_structure_in_each_direction() {
+    let mut tree = RewriteTree::new();
+    let row = Literal {
+        positive: true,
+        left: Term::parse("c0(x9, x3, x9)"),
+        right: Term::parse("c1(x3, x9)"),
+    };
+    tree.insert_literal(10, &row);
+    let a = Term::parse("c0(c2, c3, c2)");
+    let b = Term::parse("c1(c3, c2)");
+    assert_eq!(tree.get_rewrites(&a, 5)[0].term, b);
+    assert_eq!(tree.get_rewrites(&b, 5)[0].term, a);
 }
