@@ -834,3 +834,20 @@ fn commutativity_matches_a_nested_operand_in_both_positions() {
         );
     }
 }
+
+#[test]
+fn a_binder_cannot_escape_its_signature_into_a_pattern() {
+    use super::{type_expression::TypeExpression as T, type_store::TypeStore};
+    let k = TypeStore::new();
+    let sig = k
+        .signature(vec![T::universe()], T::boolean().pi(T::bound(1)).unwrap())
+        .unwrap();
+    let mut tree = SignatureTree::default();
+    let body = sig.view().split_pi().unwrap().1;
+    assert!(body.has_external_binder());
+    let escaped = T::from_components(body.components().to_vec()).unwrap();
+    assert!(tree.insert(&k, escaped.clone(), 1).is_err());
+    assert_eq!(tree.get(&escaped), None);
+    assert_eq!(tree.insert(&k, sig.clone(), 2), Ok(None));
+    assert_eq!(tree.get(&sig), Some(&2));
+}
