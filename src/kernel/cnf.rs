@@ -58,8 +58,9 @@ impl Cnf {
     /// retain the binder that guards it against an empty domain.
     pub(crate) fn retain_binder(&mut self, id: crate::atom::AtomId) {
         self.0.retain(|row| {
-            row.iter()
-                .any(|lit| lit.left.has_variable(id) || lit.right.has_variable(id))
+            row.iter().any(|lit| {
+                !lit.is_impossible() && (lit.left.has_variable(id) || lit.right.has_variable(id))
+            })
         });
     }
 
