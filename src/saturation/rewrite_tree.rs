@@ -299,3 +299,34 @@ fn a_captured_function_prefix_precedes_the_output_arguments() {
     assert_eq!(rewrites.len(), 1);
     assert_eq!(rewrites[0].term, Term::parse("c1(c4(c5),c3)"));
 }
+
+#[test]
+fn nested_rewrites_preserve_the_element_type_in_both_directions() {
+    use crate::{acorn_type::AcornType as A, kernel::kernel_context::KernelContext};
+    let mut k = KernelContext::new();
+    let [t, u] = k.test_datatypes(["Item", "Other"]);
+    k.test_symbols(
+        &["wrap", "next"],
+        &A::functional(vec![t.clone()], t.clone()),
+    );
+    k.test_symbol("first", t.clone());
+    k.test_symbol("second", u);
+    let mut tree = RewriteTree::new();
+    let row = k
+        .test_clause("c0(c1(x0)) = x0", std::slice::from_ref(&t))
+        .unwrap();
+    tree.insert_literal(1, &row.literals[0]);
+    let nested = k.test_term("c0(c1(c1(c2)))", &[]).unwrap();
+    let target = k.test_term("c1(c2)", &[]).unwrap();
+    assert!(tree
+        .get_rewrites(&nested, 0)
+        .iter()
+        .any(|r| r.forwards && r.term == target));
+    assert!(tree
+        .get_rewrites(&target, 0)
+        .iter()
+        .any(|r| !r.forwards && r.term == nested));
+    assert!(tree
+        .get_rewrites(&k.test_term("c3", &[]).unwrap(), 0)
+        .is_empty());
+}
