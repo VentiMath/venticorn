@@ -19,7 +19,17 @@ impl Processor {
         filter: Option<&crate::project::ImportFilter>,
     ) -> Result<Self, BuildError> {
         let mut prover = Self::in_scope(project, scope);
-        for fact in project.imported_facts_in_scope(scope, filter) {
+        let dependencies = project.dependencies_in_scope(scope);
+        if let Some(missing) = dependencies
+            .iter()
+            .find(|&&id| project.get_env_by_id(id).is_none())
+        {
+            return Err(BuildError::new(
+                Default::default(),
+                format!("unavailable proof dependency {}", missing.get()),
+            ));
+        }
+        for fact in project.facts_from_dependencies(dependencies, filter) {
             prover.ingest_fact(fact)?;
         }
         Ok(prover)
@@ -138,4 +148,15 @@ fn split_premises_match_a_fresh_search_and_replay() {
     }
     assert_eq!(fresh.num_activated(), split.num_activated());
     assert_eq!(fresh.get_useful_fact_names(), split.get_useful_fact_names());
+}
+
+#[test]
+fn an_incomplete_import_graph_cannot_supply_a_processor() {
+    let project = Project::new_mock();
+    let mut scope = ProofScope::default();
+    scope.import(crate::module::ModuleId(u16::MAX));
+    let Err(error) = Processor::with_imports(&project, &scope, None) else {
+        panic!("accepted an unavailable module")
+    };
+    assert!(error.message.contains("unavailable proof dependency"));
 }
