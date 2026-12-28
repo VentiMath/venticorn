@@ -416,6 +416,32 @@ mod tests {
     }
 
     #[test]
+    fn a_reverse_index_hit_records_each_elimination_in_the_original_orientation() {
+        let unit = Literal::parse("c4(x0) = c3(x0)");
+        let mut step = ProofStep::mock("c4(c1) != c3(c1) or c4(c2) != c3(c2)");
+        step.clause.literals[0].flip();
+        assert!(make_simplified(&mut step, &unit, 9, 0, true)
+            .unwrap()
+            .is_impossible());
+        let crate::proof_step::Rule::Assumption(info) = step.rule else {
+            unreachable!()
+        };
+        assert_eq!(
+            info.original.unwrap().1.into_inner(),
+            [
+                LiteralTrace::Eliminated {
+                    step: 9,
+                    flipped: true
+                },
+                LiteralTrace::Eliminated {
+                    step: 9,
+                    flipped: false
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn one_simplifier_can_remove_oppositely_oriented_occurrences() {
         let unit = Literal::parse("c4(x0) = c3(x0)");
         let mut step = ProofStep::mock("c4(c1) != c3(c1) or c4(c2) != c3(c2)");
