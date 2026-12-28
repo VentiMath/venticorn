@@ -6,7 +6,8 @@ use std::io::{self, Write};
 use std::path::Path;
 
 // Covers the arrangement of saved proof obligations as well as the file inventory.
-const VERSION: u32 = 2;
+// Explicit universal applications require a reader that can verify their premise.
+const VERSION: u32 = if cfg!(feature = "bigcert") { 3 } else { 2 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -196,9 +197,12 @@ fn loading_an_absent_inventory_does_not_create_build_products() {
 #[cfg(test)]
 #[test]
 fn a_future_inventory_cannot_be_accepted_as_a_current_one() {
-    let err = Manifest::from_bytes(br#"{"version":3,"modules":{}}"#).unwrap_err();
+    let future = format!(r#"{{"version":{},"modules":{{}}}}"#, VERSION + 1);
+    let err = Manifest::from_bytes(future.as_bytes()).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::Unsupported);
-    assert!(err.to_string().contains("version 3"));
+    assert!(err
+        .to_string()
+        .contains(&format!("version {}", VERSION + 1)));
     let newer = br#"{"future":true,"version":999,"modules":[]}"#;
     assert_eq!(
         Manifest::from_bytes(newer).unwrap_err().kind(),
@@ -214,6 +218,8 @@ fn upgrade_only_known_inventory_formats() {
     assert_eq!(old, Manifest::new());
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&old.to_bytes().unwrap()).unwrap()["version"],
-        2
+        VERSION
     );
+    let explicit = Manifest::from_bytes(br#"{"version":3,"modules":{}}"#);
+    assert_eq!(explicit.is_ok(), cfg!(feature = "bigcert"));
 }
