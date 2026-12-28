@@ -576,7 +576,7 @@ impl Checker {
                 .normalize_value(&value, true)
                 .map_err(CheckError::Normalization)?;
             for clause in clauses {
-                checker.insert_clause(&clause);
+                checker.insert_typed(&clause, None, Some(symbols.kernel_context().type_store()));
             }
         }
         Ok(ReplayContext {
@@ -749,7 +749,11 @@ impl Checker {
                     .proof_condition(&value)
                     .map_err(CheckError::Normalization)?;
                 for clause in &clauses {
-                    self.insert_with_reason(clause, Some(StepReason::Witness));
+                    self.insert_typed(
+                        clause,
+                        Some(StepReason::Witness),
+                        Some(symbols.kernel_context().type_store()),
+                    );
                 }
                 self.last_reason = Some(
                     witness
@@ -911,7 +915,7 @@ impl Checker {
             .normalize_value(negated, true)
             .map_err(CheckError::Normalization)?;
         for clause in counterexample {
-            graph.insert_clause(&clause);
+            graph.insert_typed(&clause, None, Some(symbols.kernel_context().type_store()));
         }
         // Only the premise and counterexample lowering above can allocate
         // synthetic definitions. Checking a line uses read-only proof lowering.
@@ -1089,7 +1093,7 @@ impl Checker {
                 );
                 pending.extend(
                     current
-                        .injectivities()
+                        .injectivities_in(types)
                         .into_iter()
                         .map(|c| (c, Injectivity(parent))),
                 );
@@ -1116,7 +1120,7 @@ impl Checker {
                 }
                 pending.extend(
                     current
-                        .injectivities()
+                        .injectivities_in(types)
                         .into_iter()
                         .map(|c| (c, Injectivity(parent))),
                 );
@@ -2136,6 +2140,11 @@ mod tests {
         for (source, valid) in [
             ("theorem goal[T] { exists(x: T) { true } }", false),
             ("theorem goal[T] { exists(x: T) { x = x } }", false),
+            ("theorem goal[T] { exists(x: T, y: T) { x = y } }", false),
+            ("let pair[T]: (T, T) -> Bool = axiom\ntheorem goal[T] { exists(x: T, y: T) { pair(x, y) = pair(y, x) } }", false),
+            ("let f[T]: (T, Bool) -> Bool = axiom\ntheorem goal[T] { exists(x: T, y: Bool) { f(x, y) = f(x, true) } }", false),
+            ("let f[T]: (T, Bool) -> Bool = axiom\ntheorem goal[T] { exists(x: T, y: Bool, z: Bool) { f(x, y) = f(x, z) } }", false),
+            ("let f[T]: (T, Bool) -> Bool = axiom\ntheorem goal[T](t: T) { exists(x: T, y: Bool) { f(x, y) = f(x, true) } }", true),
             ("theorem goal[T] { forall(x: T) { false } }", false),
             ("define pred[T](x: T) -> Bool { axiom }\naxiom all[T](x: T) { pred(x) }\ntheorem goal[T] { exists(y: T) { pred(y) } }", false),
             ("theorem goal[T](z: T) { exists(x: T) { true } }", true),
@@ -2623,4 +2632,17 @@ fn typed_checker_cannot_derive_false_by_eliminating_an_empty_type() {
     let mut checker = Checker::new();
     checker.insert_typed(&clause, None, Some(&store));
     assert!(!checker.check_clause(&Clause::new(vec![])));
+}
+
+#[cfg(test)]
+#[test]
+fn refutation_can_eliminate_a_pair_when_the_domain_has_a_point() {
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        "theorem goal[T](z: T) { exists(x: T, y: T) { x = y } }",
+    );
+    let id = project.expect_ok("main");
+    let node = project.get_env_by_id(id).unwrap().get_node_by_name("goal");
+    Checker::check_refutation(&project, &node, &[]).unwrap();
 }

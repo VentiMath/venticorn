@@ -157,6 +157,7 @@ impl Clause {
     pub(crate) fn visit_injectivities(
         &self,
         repeated: bool,
+        needs_witness: impl Fn(crate::term::ClosedType) -> bool,
         mut emit: impl FnMut(usize, usize, Vec<Literal>, bool),
     ) {
         for (i, target) in self.literals.iter().enumerate() {
@@ -168,19 +169,48 @@ impl Clause {
                     target.right.args()[j].clone(),
                 );
                 literals[i] = literal;
+                // From f(x, a) != f(x, b) we may only drop the common
+                // argument x if it exists or survives in a side condition.
+                // Check the original variable IDs before normalization.
+                if target.has_any_variable()
+                    && target
+                        .left
+                        .iter_vars()
+                        .chain(target.right.iter_vars())
+                        .any(|(id, ty)| {
+                            needs_witness(ty)
+                                && !literals.iter().any(|lit| {
+                                    !lit.is_impossible()
+                                        && (lit.left.has_variable(id) || lit.right.has_variable(id))
+                                })
+                        })
+                {
+                    continue;
+                }
                 emit(i, j, literals, flipped);
             }
         }
     }
 
     pub fn injectivities(&self) -> Vec<Clause> {
+        self.injectivities_in(None)
+    }
+
+    pub(crate) fn injectivities_in(
+        &self,
+        store: Option<&crate::type_store::TypeStore>,
+    ) -> Vec<Clause> {
         let mut results = vec![];
-        self.visit_injectivities(true, |_, _, literals, _| {
-            let clause = Clause::new(literals);
-            if !clause.is_tautology() {
-                results.push(clause);
-            }
-        });
+        self.visit_injectivities(
+            true,
+            |ty| store.is_some_and(|s| s.needs_witness(ty)),
+            |_, _, literals, _| {
+                let clause = Clause::new(literals);
+                if !clause.is_tautology() {
+                    results.push(clause);
+                }
+            },
+        );
         results
     }
 
@@ -349,5 +379,19 @@ fn congruence_needs_one_unordered_disagreement() {
         "c0(c1, c1) != c4(c2, c2)",
     ] {
         assert!(Clause::parse(text).injectivities().is_empty());
+    }
+}
+
+#[test]
+fn congruence_keeps_binders_of_possibly_empty_types() {
+    for (input, count) in [
+        ("c0(x0, c1) != c0(x0, c2)", 0),
+        ("c0(c1, x0) != c0(c2, x0) or c3(x0)", 1),
+        ("c0(x0, c1) != c0(x0, c2) or c3(x1)", 0),
+        ("c0(x0, x0) != c0(x0, c1)", 1),
+    ] {
+        let mut emitted = 0;
+        Clause::parse(input).visit_injectivities(true, |_| true, |_, _, _, _| emitted += 1);
+        assert_eq!(emitted, count, "{input}");
     }
 }

@@ -639,37 +639,42 @@ impl ActiveSet {
     /// Derive argument disequalities while retaining the other alternatives.
     pub fn injectivity(clause: &Clause) -> Vec<Clause> {
         let mut output = Vec::new();
-        Self::injectivity_inferences(clause, 0, |clause, _, _| output.push(clause));
+        Self::injectivity_inferences(clause, 0, &[], |clause, _, _| output.push(clause));
         output
     }
     fn injectivity_inferences(
         clause: &Clause,
         id: usize,
+        uncertain: &[crate::term::ClosedType],
         mut emit: impl FnMut(Clause, Rule, Vec<LiteralTrace>),
     ) {
         // Resolving repeated positions is cheap on its own, but retaining
         // side literals fans out into extra conditional rewrites. Keep the
         // full rule available to replay and only narrow search generation.
-        clause.visit_injectivities(clause.literals.len() == 1, |i, j, literals, flipped| {
-            let positions = (0..literals.len())
-                .map(|index| LiteralTrace::Output {
-                    index,
-                    flipped: index == i && flipped,
-                })
-                .collect();
-            let (clause, trace) = Clause::new_with_trace(literals, positions);
-            emit(
-                clause,
-                Rule::Injectivity(DirectInfo {
-                    id,
-                    detail: Some(DirectDetail::Function {
-                        literal: i,
-                        argument: j,
+        clause.visit_injectivities(
+            clause.literals.len() == 1,
+            |ty| uncertain.contains(&ty),
+            |i, j, literals, flipped| {
+                let positions = (0..literals.len())
+                    .map(|index| LiteralTrace::Output {
+                        index,
+                        flipped: index == i && flipped,
+                    })
+                    .collect();
+                let (clause, trace) = Clause::new_with_trace(literals, positions);
+                emit(
+                    clause,
+                    Rule::Injectivity(DirectInfo {
+                        id,
+                        detail: Some(DirectDetail::Function {
+                            literal: i,
+                            argument: j,
+                        }),
                     }),
-                }),
-                trace,
-            );
-        });
+                    trace,
+                );
+            },
+        );
     }
 
     /// Tries to do inference using the equality factoring (EF) rule.
@@ -1100,7 +1105,12 @@ impl ActiveSet {
         };
         self.equality_resolution_inferences(&activated_step.clause, activated_id, &mut emit);
         Self::equality_factoring_inferences(&activated_step.clause, activated_id, &mut emit);
-        Self::injectivity_inferences(&activated_step.clause, activated_id, &mut emit);
+        Self::injectivity_inferences(
+            &activated_step.clause,
+            activated_id,
+            &self.uncertain,
+            &mut emit,
+        );
         // A positive unit from the library is already a rewrite rule. Splitting
         // every definition here floods unrelated searches with alternatives.
         // Keep both directions for guards, disequalities and local evidence.
