@@ -1356,7 +1356,8 @@ mod fact_step_tests {
             source.module = crate::module::ModuleId(2);
             source.range.start.line = 7;
             source.range.end.line = 9;
-            source.source_type = SourceType::ConstantDefinition(value.clone(), "flag".into());
+            source.source_type =
+                SourceType::ConstantDefinition(value.clone().into(), "flag".into());
             let mut normalizer = Normalizer::new();
             let steps = normalizer
                 .normalize_monomorphic_fact(Fact::new(
@@ -1468,7 +1469,8 @@ mod empty_clause_tests {
                 "flag".into(),
                 vec![],
                 AcornType::Bool,
-            ),
+            )
+            .into(),
             "flag".into(),
         );
         let steps = Normalizer::new()

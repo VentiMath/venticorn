@@ -26,7 +26,8 @@ pub enum SourceType {
     Instance(String, String),
 
     // The value specializes during monomorphization; its declared source name does not.
-    ConstantDefinition(AcornValue, String),
+    // Facts and derived steps share the same immutable definition.
+    ConstantDefinition(std::sync::Arc<AcornValue>, String),
 
     // A premise for a block that contains the current environment
     Premise,
@@ -127,7 +128,7 @@ impl Source {
         Self::new(
             module,
             range,
-            SourceType::ConstantDefinition(constant, name.into()),
+            SourceType::ConstantDefinition(constant.into(), name.into()),
             depth == 0,
             depth,
         )

@@ -56,10 +56,13 @@ fn definition_source_names_survive_generic_instantiation() {
             specialized.as_proposition().unwrap().source.range,
             fact.as_proposition().unwrap().source.range
         );
-        let SourceType::ConstantDefinition(AcornValue::Constant(constant), name) =
+        let SourceType::ConstantDefinition(payload, name) =
             &specialized.as_proposition().unwrap().source.source_type
         else {
             panic!("missing constant provenance")
+        };
+        let AcornValue::Constant(constant) = payload.as_ref() else {
+            panic!("expected a constant")
         };
         assert_eq!(name, "identity");
         assert_eq!(constant.params, vec![actual]);

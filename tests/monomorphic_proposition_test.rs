@@ -16,7 +16,7 @@ fn checked_fixed_constructor_rejects_generic_value_and_definition_metadata() {
         "monomorphic proposition contains unresolved generic metadata"
     );
     let definition_source = Source {
-        source_type: SourceType::ConstantDefinition(value.clone(), "flag".into()),
+        source_type: SourceType::ConstantDefinition(value.clone().into(), "flag".into()),
         ..source.clone()
     };
     assert_eq!(

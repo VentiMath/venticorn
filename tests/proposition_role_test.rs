@@ -53,7 +53,7 @@ fn partial_definition_substitution_preserves_role_and_unresolved_actuals() {
         AcornType::Bool,
     );
     let source = Source {
-        source_type: SourceType::ConstantDefinition(value.clone(), "flag".into()),
+        source_type: SourceType::ConstantDefinition(value.clone().into(), "flag".into()),
         ..Source::mock()
     };
     let original = Proposition::new(value, source).with_truthiness(Truthiness::Hypothetical);
@@ -68,7 +68,7 @@ fn partial_definition_substitution_preserves_role_and_unresolved_actuals() {
         panic!("definition")
     };
     assert_eq!(name, "flag");
-    assert_eq!(defined, &partial.value);
+    assert_eq!(defined.as_ref(), &partial.value);
     assert_eq!(partial.source.range, original.source.range);
     assert_eq!(partial.source.module, original.source.module);
     let complete = partial.instantiate(&[("U".into(), AcornType::Bool)]);
