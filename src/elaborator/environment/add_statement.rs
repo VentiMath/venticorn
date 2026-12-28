@@ -237,7 +237,9 @@ impl Environment {
             StatementInfo::Import(is) => self.add_import_statement(project, statement, is),
 
             StatementInfo::Attributes(attributes) => {
-                self.add_attributes_statement(project, statement, attributes)
+                self.add_attributes_statement(project, statement, attributes)?;
+                self.add_other_lines(statement);
+                Ok(())
             }
 
             StatementInfo::Numerals(ds) => self.add_numerals_statement(project, statement, ds),
@@ -1802,7 +1804,6 @@ impl Environment {
         statement: &Statement,
         attributes: &AttributesStatement,
     ) -> elaboration::Result<()> {
-        self.add_other_lines(statement);
         if let Some(class) = self
             .bindings
             .get_typeclass_for_name(attributes.name_token.text())
@@ -1932,6 +1933,125 @@ impl Environment {
         )
     }
 
+    // Prove existence in the receiver scope, then close the exported
+    // contract over the qualified names. No chosen value is in its proof.
+    fn add_attribute_witness(
+        &mut self,
+        project: &mut Project,
+        statement: &Statement,
+        receiver: &[TypeParam],
+        names: &[(LocalName, &Token)],
+    ) -> elaboration::Result<()> {
+        let (params, args, expr, function) = match &statement.statement {
+            StatementInfo::FunctionSatisfy(s) => {
+                (&s.type_params, &s.declarations, &s.condition, Some(s))
+            }
+            StatementInfo::VariableSatisfy(s) => {
+                (&s.type_params, &s.declarations, &s.condition, None)
+            }
+            _ => unreachable!(),
+        };
+        if !params.is_empty() && (!receiver.is_empty() || names.len() != 1) {
+            return Err(statement.error("expected a single witness and one set of type parameters"));
+        }
+        let (local, mut labels, mut types, condition, _) =
+            self.bindings.evaluate_scoped_with_tokens(
+                receiver,
+                params,
+                args,
+                None,
+                expr,
+                None,
+                None,
+                project,
+                Some(&mut self.token_map),
+            )?;
+        let condition = condition.ok_or_else(|| expr.error("missing condition"))?;
+        condition.check_type(Some(&AcornType::Bool), expr)?;
+        let mut formals = receiver.to_vec();
+        formals.extend(local.iter().cloned());
+        let (inputs, obligation, body, outputs) = if let Some(s) = function {
+            let result = types
+                .pop()
+                .ok_or_else(|| expr.error("expected result type"))?;
+            labels.pop();
+            let signature = AcornType::functional(types.clone(), result.clone());
+            (
+                labels.into_iter().zip(types.iter().cloned()).collect(),
+                BlockParams::FunctionSatisfy(condition.clone(), result, expr.range()),
+                s.body.as_ref(),
+                vec![signature],
+            )
+        } else {
+            let obligation = match types.as_slice() {
+                [ty] => BlockParams::FunctionSatisfy(condition.clone(), ty.clone(), expr.range()),
+                _ => BlockParams::Constraint(
+                    AcornValue::exists(types.clone(), condition.clone()),
+                    expr.range(),
+                ),
+            };
+            (vec![], obligation, None, types.clone())
+        };
+        if names.len() != outputs.len() {
+            return Err(statement.error("wrong number of witnesses"));
+        }
+        let block = Block::new(
+            project,
+            self,
+            local,
+            inputs,
+            obligation,
+            &statement.first_token,
+            &statement.last_token,
+            body,
+        )?;
+        let mut witnesses = Vec::new();
+        for ((key, token), ty) in names.iter().zip(outputs) {
+            let ty = ty.genericize(receiver);
+            if !formals.is_empty() && ty.has_arbitrary() {
+                return Err(token.error("generic witness captures a local type"));
+            }
+            self.bindings
+                .definition_targets
+                .insert(key.clone(), token.range());
+            self.bindings
+                .definition_ranges
+                .insert(key.clone(), statement.range());
+            self.bindings
+                .record_declaration(key.clone(), statement.to_string());
+            witnesses.push(
+                self.bindings
+                    .add_constant_value(key.clone(), formals.clone(), ty, None, None)
+                    .to_generic_value(),
+            );
+        }
+        let condition = condition.genericize(receiver);
+        if !formals.is_empty() && condition.has_arbitrary() {
+            return Err(expr.error("generic condition captures a local type"));
+        }
+        let contract = if function.is_some() {
+            let count = AtomId::try_from(types.len()).map_err(|_| expr.error("too many inputs"))?;
+            let types: Vec<_> = types.iter().map(|ty| ty.genericize(receiver)).collect();
+            let args = types
+                .iter()
+                .enumerate()
+                .map(|(i, ty)| AcornValue::Variable(i as AtomId, ty.clone()))
+                .collect();
+            let result = AcornValue::apply(witnesses.remove(0), args);
+            AcornValue::forall(types, condition.bind_values(count, count, &[result]))
+        } else {
+            condition.bind_values(0, 0, &witnesses)
+        };
+        let mut source = Source::anonymous(self.module_id, statement.range(), self.depth);
+        source.importable = true;
+        let prop = Proposition::generic(contract, formals, source);
+        prop.validate_params()
+            .map_err(|why| statement.error(&why))?;
+        let index = self.push_node(Node::new_block(project, self, block, Some(prop)));
+        self.add_node_lines(index, &statement.range());
+        Ok(())
+    }
+
     fn add_attribute_body(
         &mut self,
         project: &mut Project,
@@ -1952,6 +2072,48 @@ impl Environment {
         };
         let mut member_docs = PendingDocs::default();
         for substatement in &attributes.body.statements {
+            let tokens: Vec<_> = match &substatement.statement {
+                StatementInfo::VariableSatisfy(s) => {
+                    s.declarations.iter().map(|decl| decl.token()).collect()
+                }
+                StatementInfo::FunctionSatisfy(s) => vec![&s.name_token],
+                _ => vec![],
+            };
+            if !tokens.is_empty() {
+                let mut names = vec![];
+                let mut unique = HashSet::new();
+                for token in tokens {
+                    token.check_not_reserved()?;
+                    if !unique.insert(token.text()) {
+                        return Err(token.error("duplicate witness name"));
+                    }
+                    let key = key_for(token.text());
+                    self.bindings.check_local_name_available(&key, token)?;
+                    if let Some(family) = family {
+                        self.bindings
+                            .check_receiver_member(project, family, &key, token)?;
+                    }
+                    if let Some(class) = receiver_type.as_typeclass_representative() {
+                        if self
+                            .bindings
+                            .resolve_typeclass_attribute(project, token, class, token.text())?
+                            .is_some()
+                        {
+                            return Err(
+                                token.error("typeclass attribute already defined or inherited")
+                            );
+                        }
+                    }
+                    names.push((key, token));
+                }
+                self.add_attribute_witness(project, substatement, &params, &names)?;
+                if let Some(text) = member_docs.take(substatement.first_line()) {
+                    for (key, _) in names {
+                        self.bindings.document(key, text.clone());
+                    }
+                }
+                continue;
+            }
             if let Some(class) = receiver_type.as_typeclass_representative() {
                 let token = match &substatement.statement {
                     StatementInfo::Let(ls) => Some(&ls.name_token),

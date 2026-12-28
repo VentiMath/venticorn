@@ -1076,3 +1076,171 @@ fn type_only_binders_check_arguments_without_a_value_call() {
     env.bad("let unbound: Bool = function[T: Marked] { true }[Nat]");
     env.bad("let leaked: T = axiom");
 }
+
+#[test]
+fn test_attribute_let_satisfy_exports_names() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+            type Nat: axiom
+            define foo(x: Nat) -> Bool { axiom }
+            attributes Nat {
+                let z: Nat satisfy { foo(z) }
+            }
+            theorem goal {
+                foo(Nat.z)
+            } by {
+                foo(Nat.z)
+            }
+        "#,
+    );
+}
+
+#[test]
+fn test_attribute_function_satisfy_statement() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+            type Nat: axiom
+            attributes Nat {
+                let flip(a: Bool) -> b: Bool satisfy {
+                    a != b
+                }
+            }
+            theorem goal(a: Bool) {
+                Nat.flip(a) != a
+            } by {
+                Nat.flip(a) != a
+            }
+        "#,
+    );
+}
+
+#[test]
+fn test_generic_attribute_with_let_satisfy() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+            structure Box[T] {
+                item: T
+            }
+            let can_pick[T]: T -> Bool = axiom
+            attributes Box[T] {
+                let witness: T satisfy {
+                    can_pick[T](witness)
+                }
+            }
+        "#,
+    );
+}
+
+#[test]
+fn test_specific_attribute_with_let_satisfy() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+            inductive Color {
+                red
+                blue
+            }
+            structure Box[T] {
+                item: T
+            }
+            let is_primary: Color -> Bool = axiom
+            attributes Box[Color] {
+                let witness: Color satisfy {
+                    is_primary(witness)
+                }
+            }
+        "#,
+    );
+}
+
+#[test]
+fn test_generic_attribute_let_satisfy_disallows_extra_type_params() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+            structure Box[T] {
+                item: T
+            }
+        "#,
+    );
+    env.bad(
+        r#"
+            attributes Box[T] {
+                let witness[U]: U satisfy {
+                    true
+                }
+            }
+        "#,
+    );
+}
+
+#[test]
+fn test_env_typeclass_attributes_with_let_satisfy() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+            typeclass F: Foo {
+                trivial(x: F) {
+                    x = x
+                }
+            }
+
+            define ok[T: Foo](x: T) -> Bool {
+                axiom
+            }
+
+            attributes F: Foo {
+                let witness: F satisfy {
+                    ok[F](witness)
+                }
+            }
+
+            inductive Bar {
+                bar
+            }
+
+            instance Bar: Foo
+
+            theorem goal {
+                ok[Bar](Foo.witness[Bar])
+            } by {
+                ok[Bar](Foo.witness[Bar])
+            }
+        "#,
+    );
+}
+
+#[test]
+fn test_env_typeclass_attributes_with_function_satisfy() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+            typeclass F: Foo {
+                trivial(x: F) {
+                    x = x
+                }
+            }
+
+            attributes F: Foo {
+                let choose(a: F) -> b: F satisfy {
+                    a = b
+                }
+            }
+
+            inductive Bar {
+                bar
+            }
+
+            instance Bar: Foo
+
+            theorem goal(b: Bar) {
+                Foo.choose[Bar](b) = b
+            } by {
+                Foo.choose[Bar](b) = b
+            }
+        "#,
+    );
+}
