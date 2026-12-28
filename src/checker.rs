@@ -748,6 +748,17 @@ impl Checker {
         Ok(())
     }
 
+    pub(crate) fn is_disjunction(value: &AcornValue) -> bool {
+        let body = match value {
+            AcornValue::Exists(_, body) => body.as_ref(),
+            other => other,
+        };
+        matches!(
+            body,
+            AcornValue::Binary(crate::acorn_value::BinaryOp::Or, _, _)
+        )
+    }
+
     fn replay<'a>(
         self,
         proof: Replay<'_>,
@@ -769,7 +780,12 @@ impl Checker {
         }
         // A direct proof may only reuse witnesses supported by the original
         // premises. Freeze that evidence before inserting any direct lines.
-        let original = if proof.direct.is_some() && proof.indirect.is_empty() {
+        // An empty certificate can also cite an already established
+        // disjunction. Check it before introducing the counterexample.
+        let direct = proof.indirect.is_empty()
+            && (proof.direct.is_some()
+                || matches!(negated, AcornValue::Not(inner) if Self::is_disjunction(inner)));
+        let original = if direct {
             let goal = negated.clone().pretty_negate();
             normalizer
                 .find_exact_synthetic_info(&goal)
@@ -864,7 +880,7 @@ impl Checker {
         if let Some(lines) = proof.direct {
             replay_lines(&mut graph, &mut symbols, None, lines, "direct")?;
         }
-        if proof.direct.is_some() && proof.indirect.is_empty() {
+        if direct {
             let goal = negated.clone().pretty_negate();
             if original {
                 return Ok(Progress::Closed(0));
