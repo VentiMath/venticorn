@@ -246,8 +246,6 @@ pub struct Checker {
     // A graph stores only one verdict for a pair. Preserve explicit
     // signed facts as well when a later assertion closes the branch.
     units: std::collections::HashSet<crate::literal::Literal>,
-    // Explicit diagnostic mode preserves input order and duplicates. Format only on failure.
-    insertions: Option<Vec<Clause>>,
     // Only interactive explanations need source copies or a line history.
     reasons: Option<Vec<StepReason>>,
     // The same dense index as reasons. Only requested for explanations.
@@ -266,7 +264,6 @@ impl Default for Checker {
             inherited: None,
             disjunctions: std::collections::HashSet::new(),
             units: Default::default(),
-            insertions: None,
             reasons: None,
             clauses: None,
             last_reason: None,
@@ -281,13 +278,6 @@ impl Checker {
         Self::default()
     }
 
-    /// Include the original input sequence in missing-evidence diagnostics.
-    pub fn new_verbose() -> Self {
-        Self {
-            insertions: Some(Vec::new()),
-            ..Self::default()
-        }
-    }
     /// Interpret a candidate as a Boolean proposition, never as a declaration.
     pub fn evaluate_source(
         code: &str,
@@ -350,11 +340,7 @@ impl Checker {
                 && !self.graph.contains_disjunction(clause)
                 && !self.reduced_disjunct(clause)
             {
-                let mut why = describe(clause);
-                if let Some(history) = &self.insertions {
-                    let lines: Vec<_> = history.iter().map(ToString::to_string).collect();
-                    why.push_str(&format!(" after {lines:?}"));
-                }
+                let why = describe(clause);
                 return Err(CheckError::Unproved(why));
             }
         }
@@ -1098,9 +1084,6 @@ impl Checker {
         use Origin::*;
         // Factoring and Boolean reduction can feed each other. Expand a
         // clause only after its first insertion in the relevant evidence index.
-        if let Some(history) = &mut self.insertions {
-            history.push(clause.clone());
-        }
         let mut pending = vec![(clause.clone(), Input)];
         while let Some((current, origin)) = pending.pop() {
             let parent = self.next;
@@ -1418,24 +1401,13 @@ mod tests {
         assert!(c.check_line(&[Clause::parse("c99")]).is_err());
     }
     #[test]
-    fn verbose_failures_keep_the_original_premises_in_order() {
-        let mut c = Checker::new_verbose();
-        for text in ["c1", "not c2", "c1"] {
-            c.insert_clause(&Clause::parse(text));
-        }
-        let q = Clause::parse("c3");
+    fn missing_evidence_does_not_copy_history() {
+        let mut c = evidence(&["c1", "not c2"]);
         let err = c
-            .check_line(std::slice::from_ref(&q))
+            .check_line(&[Clause::parse("c3")])
             .unwrap_err()
             .to_string();
-        assert!(err.contains(r#"["c1", "not c2", "c1"]"#), "{err}");
-        let mut normal = evidence(&["c1", "not c2"]);
-        assert!(!normal
-            .check_line(&[q])
-            .unwrap_err()
-            .to_string()
-            .contains("after ["));
-        assert!(normal.insertions.is_none());
+        assert!(err.contains("c3") && !err.contains("c1"), "{err}");
     }
     #[test]
     fn all_eight_rows_are_needed_to_refute_three_atoms() {
