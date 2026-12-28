@@ -708,3 +708,35 @@ fn type_application_retains_argument_order_on_readback() {
         map.register_monomorph(&swapped).unwrap()
     );
 }
+
+#[test]
+fn equal_spellings_in_distinct_modules_retain_their_own_global_identity() {
+    use crate::module::ModuleId;
+    let mut symbols = SymbolTable::new();
+    let mut types = TypeStore::new();
+    let mut seen = vec![];
+    for module in [ModuleId(7), ModuleId(23)] {
+        let name = GlobalName::unqualified(module, "point".into());
+        let atom = symbols.add_constant_named(name.clone(), false);
+        let Atom::Symbol(Symbol::GlobalConstant(id)) = atom else {
+            panic!("expected a global")
+        };
+        assert_eq!(symbols.name_for_global_id(id), &name);
+        let ty = AcornType::Data(
+            crate::acorn_type::Datatype::new(module, "Point".into()),
+            vec![],
+        );
+        let closed = types.add_type(&ty);
+        assert_eq!(types.get_type(closed), &ty);
+        let class = crate::acorn_type::Typeclass {
+            module_id: module,
+            name: "Order".into(),
+        };
+        let class_id = types.add_typeclass(&class);
+        assert_eq!(types.get_typeclass(class_id), Some(&class));
+        seen.push((atom, closed, class_id));
+    }
+    assert_ne!(seen[0].0, seen[1].0);
+    assert_ne!(seen[0].1, seen[1].1);
+    assert_ne!(seen[0].2, seen[1].2);
+}
