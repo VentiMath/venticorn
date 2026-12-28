@@ -97,9 +97,7 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
     fn permits(&self, src: TypeView<'_>, dst: TypeView<'_>) -> bool {
         // Kinds introduce binders. They are never valid substitutions for
         // a free variable, even when encountered inside a valid Pi.
-        if matches!(dst.atom(), Some(TypeAtom::Universe | TypeAtom::Class(_)))
-            || dst.has_external_binder()
-        {
+        if dst.is_parameter_kind() || dst.has_external_binder() {
             return false;
         }
         if let Some(TypeAtom::IndexVariable(_, ty)) = src.atom() {
