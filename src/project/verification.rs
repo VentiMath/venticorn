@@ -1049,3 +1049,24 @@ fn revisiting_an_import_prefix_drops_sibling_hypotheses() {
     assert!(build.imports[0].is_some());
     assert!(build.imports[1].is_none());
 }
+
+#[test]
+fn the_same_imports_do_not_grant_the_same_local_authority() {
+    let mut project = Project::new_mock();
+    project.mock("/mock/base.ac", "let flag: Bool = axiom");
+    project.mock("/mock/main.ac", "import base\ntheorem goal { base.flag }");
+    let id = project.expect_ok("main");
+    let node = project.get_env_by_id(id).unwrap().get_node_by_name("goal");
+    let outer = node.goal_scope();
+    let mut inner = outer.clone();
+    inner.record_nullary(crate::acorn_type::Datatype::new(id, "Local".into()));
+    assert_eq!(outer.imports(), inner.imports());
+    assert_ne!(outer, &inner);
+    let mut builder = project.builder(|_| {});
+    let mut build = builder.bind(&project);
+    for scope in [outer, &inner, outer] {
+        let saved = build.full_processor(&node, scope, false).unwrap();
+        assert_eq!(saved.proof_scope(), scope);
+    }
+    assert_eq!(build.imports[1].as_ref().unwrap().proof_scope(), &inner);
+}
