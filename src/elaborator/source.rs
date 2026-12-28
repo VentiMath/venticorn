@@ -202,7 +202,7 @@ impl Source {
             SourceType::Instance(name, class) => {
                 format!("the '{}: {}' relationship", name, class)
             }
-            SourceType::ConstantDefinition(value, _) => format!("the '{}' definition", value),
+            SourceType::ConstantDefinition(_, name) => format!("the '{}' definition", name),
             SourceType::Premise => "an assumed premise".to_string(),
             SourceType::NegatedGoal => "negating the goal".to_string(),
         }
@@ -245,4 +245,16 @@ impl Source {
     pub fn is_axiom(&self) -> bool {
         matches!(self.source_type, SourceType::Axiom(_))
     }
+}
+
+#[test]
+fn description_uses_the_declared_member_name() {
+    let source = Source::constant_definition(
+        ModuleId::FIRST_NORMAL,
+        Range::default(),
+        0,
+        AcornValue::Bool(true),
+        "List.length",
+    );
+    assert_eq!(source.description(), "the 'List.length' definition");
 }
