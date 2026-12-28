@@ -383,26 +383,34 @@ impl<'a> CodeGenerator<'a> {
         output: &mut Vec<String>,
     ) -> Result<(), Error> {
         for group in self.witness_order(ids, normalizer)? {
-            let first = group.ids()[0];
             let names = self.declare_group(group)?;
-            let condition = normalizer
-                .denormalize_synthetics(first)
-                .map_err(Error::Synthetic)?;
-            let condition = condition.replace_constants(0, &|c, depth| {
-                let id = c.global_name().synthetic_id()?;
-                // A function declared by this very group must keep its
-                // bound name in the defining clauses. Expanding it here
-                // would erase the evidence for that declaration.
-                if group.ids().contains(&id) {
-                    return None;
-                }
-                let lambda = normalizer.closed_lambda(id)?;
-                Some(lambda.clone().insert_stack(0, depth))
-            });
+            let condition = Self::witness_condition(group, normalizer)?;
             let code = self.render_value(&condition)?;
             output.push(format!("let {names} satisfy {{ {code} }}"));
         }
         Ok(())
+    }
+
+    fn witness_condition(
+        group: &crate::normalizer::SyntheticDefinition,
+        normalizer: &crate::normalizer::Normalizer,
+    ) -> Result<AcornValue, Error> {
+        let first = group.ids()[0];
+        let condition = normalizer
+            .denormalize_synthetics(first)
+            .map_err(Error::Synthetic)?;
+        let condition = condition.replace_constants(0, &|c, depth| {
+            let id = c.global_name().synthetic_id()?;
+            // A function declared by this very group must keep its
+            // bound name in the defining clauses. Expanding it here
+            // would erase the evidence for that declaration.
+            if group.ids().contains(&id) {
+                return None;
+            }
+            let lambda = normalizer.closed_lambda(id)?;
+            Some(lambda.clone().insert_stack(0, depth))
+        });
+        Ok(condition)
     }
 
     /// An existing assumption can introduce witnesses without needing to
@@ -413,6 +421,9 @@ impl<'a> CodeGenerator<'a> {
         normalizer: &crate::normalizer::Normalizer,
         lines: &mut Vec<String>,
     ) -> Result<(), Error> {
+        if !clause.has_synthetic() {
+            return Ok(());
+        }
         let mut ids = clause.find_synthetics();
         ids.retain(|id| normalizer.closed_lambda(*id).is_none());
         self.define_witnesses(&ids, normalizer, lines)
