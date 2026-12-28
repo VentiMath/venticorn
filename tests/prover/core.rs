@@ -3102,3 +3102,30 @@ fn test_exists_disjunction_same_as_axiom() {
     "#;
     check_disjunction(text, true);
 }
+
+#[test]
+fn a_later_axiom_cannot_discharge_an_earlier_constraint() {
+    let text = r#"
+    type Nat: axiom
+    let zero: Nat = axiom
+    let foo: Nat -> Bool = axiom
+
+    inductive Option[T] {
+        some(T)
+        none
+    }
+
+    structure FooNat {
+        n: Nat
+    } constraint {
+        foo(n)
+    }
+
+    axiom foo_zero {
+        foo(zero)
+    }
+
+    let Option.some(bar) = FooNat.new_option(zero)
+    "#;
+    verify_fails(text);
+}
