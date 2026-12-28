@@ -340,6 +340,7 @@ impl Checker {
                 && !self.graph.contains_disjunction(clause)
                 && !self.reduced_disjunct(clause)
             {
+                tracing::trace!(%clause, "missing evidence");
                 let why = describe(clause);
                 return Err(CheckError::Unproved(why));
             }
@@ -905,6 +906,7 @@ impl Checker {
                 if proof.generated && graph.has_contradiction() {
                     return Ok(i);
                 }
+                tracing::trace!(phase, step=i+1, %code, "checking certificate line");
                 let scope = lexical_scope.get_or_insert_with(|| {
                     let init = make_scope.take().expect("initialize lexical scope once");
                     init()
@@ -1084,6 +1086,7 @@ impl Checker {
         use Origin::*;
         // Factoring and Boolean reduction can feed each other. Expand a
         // clause only after its first insertion in the relevant evidence index.
+        tracing::trace!(%clause, "inserting premise");
         let mut pending = vec![(clause.clone(), Input)];
         while let Some((current, origin)) = pending.pop() {
             let parent = self.next;
