@@ -254,23 +254,23 @@ fn substituted_prefix_does_not_reserve_output_slots() {
 impl RewriteTree {
     /// Match on borrowed subterms and allocate only the instantiated result.
     pub fn get_rewrites(&self, input: &Term, next_var: AtomId) -> Vec<Rewrite> {
-        fn instantiate(t: &Term, bindings: &[Task<'_>], next: AtomId) -> Term {
+        fn instantiate(t: &Term, bindings: &[Task<'_>], next: AtomId) -> Option<Term> {
             let head = match t.head() {
                 crate::atom::Atom::Variable(v) => {
                     if let Some(&bound) = bindings.get(usize::from(v)) {
                         let prefix = bound.instantiate();
                         if t.is_atomic() {
-                            return prefix;
+                            return Some(prefix);
                         }
-                        return prefix.apply_args(
-                            t.args().iter().map(|a| instantiate(a, bindings, next)),
-                            t.get_term_type(),
-                        );
+                        let args = t
+                            .args()
+                            .iter()
+                            .map(|a| instantiate(a, bindings, next))
+                            .collect::<Option<Vec<_>>>()?;
+                        return Some(prefix.apply_args(args.into_iter(), t.get_term_type()));
                     }
                     let offset = v - bindings.len() as AtomId;
-                    crate::atom::Atom::Variable(
-                        next.checked_add(offset).expect("rewrite variable overflow"),
-                    )
+                    crate::atom::Atom::Variable(next.checked_add(offset)?)
                 }
                 atom => atom,
             };
@@ -278,17 +278,21 @@ impl RewriteTree {
                 .args()
                 .iter()
                 .map(|a| instantiate(a, bindings, next))
-                .collect();
-            Term::new(t.get_term_type(), t.get_head_type(), head, args)
+                .collect::<Option<Vec<_>>>()?;
+            Some(Term::new(t.get_term_type(), t.get_head_type(), head, args))
         }
         let mut result = vec![];
         self.tree.select_matches(input, |rules, bindings| {
             for rule in rules {
-                result.push(Rewrite {
-                    pattern_id: rule.pattern_id,
-                    forwards: rule.forwards,
-                    term: instantiate(&rule.output, bindings, next_var),
-                });
+                // Exhausting the fresh-variable namespace only rules out
+                // this proposal. Other matching rules can still be applied.
+                if let Some(term) = instantiate(&rule.output, bindings, next_var) {
+                    result.push(Rewrite {
+                        pattern_id: rule.pattern_id,
+                        forwards: rule.forwards,
+                        term,
+                    });
+                }
             }
             false
         });
@@ -349,4 +353,17 @@ fn sparse_rewrite_slots_follow_the_input_structure_in_each_direction() {
     let b = Term::parse("c1(c3, c2)");
     assert_eq!(tree.get_rewrites(&a, 5)[0].term, b);
     assert_eq!(tree.get_rewrites(&b, 5)[0].term, a);
+}
+
+#[test]
+fn exhausting_output_ids_does_not_hide_a_ground_alternative() {
+    let mut tree = RewriteTree::new();
+    let c = Term::parse("c1");
+    tree.insert_terms(1, &c, &Term::parse("c2(x4, x8)"), false);
+    tree.insert_terms(2, &c, &Term::parse("c3"), false);
+    let rs = tree.get_rewrites(&c, AtomId::MAX);
+    assert_eq!(rs.len(), 1);
+    assert_eq!(rs[0].pattern_id, 2);
+    let rs = tree.get_rewrites(&c, 4);
+    assert_eq!(rs[0].term, Term::parse("c2(x4, x5)"));
 }
