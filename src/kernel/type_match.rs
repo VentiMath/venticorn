@@ -221,3 +221,67 @@ fn dependent_results_are_rigid_and_cannot_escape_a_binder() {
     assert_eq!(m.unify((a, open.view()), (b, second.view())), Ok(false));
     assert_eq!(m.unify((a, open.view()), (b, closed.view())), Ok(true));
 }
+
+impl<'k, 'a> TypeMatch<'k, 'a> {
+    /// Translate an input type through the scoped substitution. The caller
+    /// allocates output slots for any still-free parameters in its own scope.
+    pub fn translate(
+        &self,
+        scope: Scope,
+        ty: TypeView<'a>,
+        mut output: impl FnMut(Scope, u16, bool) -> Option<u16>,
+    ) -> Result<super::type_expression::TypeExpression, &'static str> {
+        use super::type_expression::TypeExpression as T;
+        fn build<'a>(
+            m: &TypeMatch<'_, 'a>,
+            x: Scoped<'a>,
+            output: &mut impl FnMut(Scope, u16, bool) -> Option<u16>,
+            depth: usize,
+        ) -> Result<T, &'static str> {
+            if depth > 256 {
+                return Err("substitution depth limit");
+            }
+            let (s, t) = m.root(x);
+            if let Some((_, i, index)) = variable((s, t)) {
+                return t.remap_slots(|_| output(s, i, index));
+            }
+            if let Some(atom) = t.atom() {
+                return Ok(T::atom(atom));
+            }
+            let (l, r) = t
+                .split_application()
+                .or_else(|| t.split_pi())
+                .ok_or("invalid signature")?;
+            let l = build(m, (s, l), output, depth + 1)?;
+            let r = build(m, (s, r), output, depth + 1)?;
+            if t.split_pi().is_some() {
+                l.pi(r)
+            } else {
+                l.apply(r)
+            }
+        }
+        self.store.check_type_expression(ty)?;
+        let translated = build(self, (scope, ty), &mut output, 0)?;
+        self.store.check_type_expression(translated.view())?;
+        Ok(translated)
+    }
+}
+#[test]
+fn translation_resolves_input_slots_in_their_own_scope() {
+    use super::type_expression::TypeExpression as T;
+    let k = TypeStore::new();
+    let mut m = TypeMatch::new(&k);
+    let x = T::variable(0);
+    let f = T::variable(0).pi(T::variable(1)).unwrap();
+    let b = T::boolean();
+    assert_eq!(
+        m.unify((Scope::LEFT, x.view()), (Scope::RIGHT, b.view())),
+        Ok(true)
+    );
+    let map = |s, i, _| (s == Scope::LEFT && i == 1).then_some(0);
+    assert_eq!(
+        m.translate(Scope::LEFT, f.view(), map),
+        b.clone().pi(x.clone())
+    );
+    assert!(m.translate(Scope::RIGHT, f.view(), map).is_err());
+}
