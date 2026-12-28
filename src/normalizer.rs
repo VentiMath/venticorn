@@ -317,8 +317,10 @@ impl Normalizer {
     /// vacuous defining conjunction and must never enter the search state.
     pub(crate) fn arbitrary_for_proof(&mut self, ty: ClosedType) -> Result<Term, String> {
         let signature = self.denormalize_type(ty)?.clone();
-        if matches!(signature, AcornType::Empty) {
-            return Err("cannot introduce an arbitrary value of the empty type".into());
+        if !self.proof_scope().inhabited(&signature) {
+            return Err(format!(
+                "no known inhabitant of {signature} for a proof choice"
+            ));
         }
         let id = self.declare_synthetic_atom(signature)?;
         self.witnesses.by_id.insert(

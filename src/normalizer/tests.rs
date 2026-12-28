@@ -1911,6 +1911,10 @@ fn arbitrary_values_only_exist_on_a_rendering_copy() {
     let mut rendering = n.clone();
     assert!(rendering.arbitrary_for_proof(crate::term::EMPTY).is_err());
     assert!(rendering.arbitrary_for_proof(ClosedType::MAX).is_err());
+    let unknown = AcornType::Arbitrary(crate::acorn_type::TypeParam::unconstrained("T"));
+    let id = rendering.map.add_type(&unknown);
+    assert!(rendering.arbitrary_for_proof(id).is_err());
+    assert_eq!(rendering.witness_counts(), (0, 0));
     let value = rendering.arbitrary_for_proof(crate::term::BOOL).unwrap();
     assert_eq!(
         value.get_head(),

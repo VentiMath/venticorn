@@ -1498,6 +1498,12 @@ impl BindingMap {
         constructor: Option<(AcornType, usize, usize)>,
     ) -> &PotentialValue {
         assert_eq!(owner.module_id, self.module_id);
+        if !params.is_empty()
+            && constructor.is_some()
+            && matches!(&ty, AcornType::Data(family, _) if family == owner)
+        {
+            self.proof_scope.record_nullary(owner.clone());
+        }
         let key = LocalName::attribute(&owner.name, member);
         let signature = format!("{key}: {ty}");
         self.record_declaration(key, signature);
