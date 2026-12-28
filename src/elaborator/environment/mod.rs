@@ -403,22 +403,24 @@ impl Environment {
     // All principles with a selected source remain available, including several
     // facts generated from one datatype member. Anonymous facts use their line ID.
     pub fn importable_facts_filtered(&self, filter: Option<&HashSet<String>>) -> Vec<Fact> {
+        self.iter_importable_facts(filter).collect()
+    }
+
+    pub(crate) fn iter_importable_facts<'a>(
+        &'a self,
+        filter: Option<&'a HashSet<String>>,
+    ) -> impl Iterator<Item = Fact> + 'a {
         assert!(self.top_level);
-        let mut facts = vec![];
-        for node in &self.nodes {
-            if !node.importable() {
-                continue;
-            }
-            if filter
-                .is_some_and(|names| !node.source_name().is_some_and(|name| names.contains(&name)))
+        self.nodes.iter().filter_map(move |node| {
+            if !node.importable()
+                || filter.is_some_and(|names| {
+                    !node.source_name().is_some_and(|name| names.contains(&name))
+                })
             {
-                continue;
+                return None;
             }
-            if let Some(fact) = node.get_fact_with_truthiness(Truthiness::Factual) {
-                facts.push(fact);
-            }
-        }
-        facts
+            node.get_fact_with_truthiness(Truthiness::Factual)
+        })
     }
 
     /// Returns a NodeCursor for all nodes that correspond to a goal within this environment,
