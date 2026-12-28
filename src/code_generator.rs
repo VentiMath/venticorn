@@ -314,6 +314,22 @@ impl<'a> CodeGenerator<'a> {
         self.witnesses.reserve(self.bindings, id, ty)
     }
 
+    fn declare_group(
+        &mut self,
+        group: &crate::normalizer::SyntheticDefinition,
+    ) -> Result<String, Error> {
+        let mut declarations = Vec::with_capacity(group.ids().len());
+        for (id, ty) in group.declarations() {
+            let name = self.reserve_witness(id, ty)?;
+            declarations.push(format!("{name}: {}", self.type_to_expr(ty)?));
+        }
+        match declarations.len() {
+            0 => Err(Error::Synthetic("empty witness group".into())),
+            1 => Ok(declarations.pop().unwrap()),
+            _ => Ok(format!("({})", declarations.join(", "))),
+        }
+    }
+
     fn define_witnesses(
         &mut self,
         ids: &[crate::atom::AtomId],
@@ -347,11 +363,7 @@ impl<'a> CodeGenerator<'a> {
                     }
                 }
                 self.define_witnesses(&dependencies, normalizer, output)?;
-                let mut declarations = vec![];
-                for (id, ty) in group.declarations() {
-                    let name = self.reserve_witness(id, ty)?;
-                    declarations.push(format!("{name}: {}", self.type_to_expr(ty)?));
-                }
+                let names = self.declare_group(group)?;
                 let condition = normalizer
                     .denormalize_synthetics(first)
                     .map_err(Error::Synthetic)?;
@@ -367,10 +379,6 @@ impl<'a> CodeGenerator<'a> {
                     Some(lambda.clone().insert_stack(0, depth))
                 });
                 let code = self.render_value(&condition)?;
-                let names = match declarations.as_slice() {
-                    [only] => only.clone(),
-                    _ => format!("({})", declarations.join(", ")),
-                };
                 output.push(format!("let {names} satisfy {{ {code} }}"));
             }
         }
