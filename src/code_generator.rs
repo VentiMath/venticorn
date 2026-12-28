@@ -452,8 +452,15 @@ impl<'a> CodeGenerator<'a> {
                     .get_typeclass_for_name(owner)
                     .is_some_and(|c| c.module_id == module)
                 {
+                    let class = if module == self.bindings.module_id() {
+                        Expression::generate_identifier(owner)
+                    } else {
+                        self.module_to_expr(module)
+                            .ok_or_else(|| Error::UnimportedModule(module, spelling.clone()))?
+                            .add_dot_str(owner)
+                    };
                     return Ok(Expression::generate_dot(
-                        Expression::generate_identifier(owner),
+                        class,
                         Expression::Singleton(numeral),
                     ));
                 }
