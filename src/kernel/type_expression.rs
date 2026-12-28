@@ -588,3 +588,40 @@ fn specialization_counts_nested_value_and_type_binders() {
     let twice = store.specialize_signature(once.view(), b.view()).unwrap();
     assert_eq!(twice, b.pi(pred.clone().pi(pred).unwrap()).unwrap());
 }
+
+impl TypeStore {
+    /// Open a generic signature for matching. Free slots follow declaration
+    /// order even when a parameter is phantom or first occurs under an arrow.
+    pub fn open_type(
+        &mut self,
+        params: &[crate::acorn_type::TypeParam],
+        ty: &crate::acorn_type::AcornType,
+    ) -> Result<TypeExpression, &'static str> {
+        let mut result = self.polymorphic_signature(params, ty)?;
+        for (pos, param) in params.iter().enumerate() {
+            let slot = u16::try_from(pos).map_err(|_| "too many type parameters")?;
+            let arg = match &param.typeclass {
+                None => TypeExpression::variable(slot),
+                Some(c) => TypeExpression::atom(TypeAtom::Constrained(slot, self.add_typeclass(c))),
+            };
+            result = self.specialize_signature(result.view(), arg.view())?;
+        }
+        Ok(result)
+    }
+}
+#[test]
+fn opening_a_signature_keeps_declaration_slots_and_nested_occurrences() {
+    use crate::acorn_type::{AcornType as A, TypeParam};
+    let params = [
+        TypeParam::unconstrained("x1"),
+        TypeParam::unconstrained("T0"),
+    ];
+    let x = A::Variable(params[1].clone());
+    let ty = A::functional(vec![x.clone()], x);
+    let mut k = TypeStore::new();
+    let expected = TypeExpression::variable(1)
+        .pi(TypeExpression::variable(1))
+        .unwrap();
+    assert_eq!(k.open_type(&params, &ty), Ok(expected));
+    assert!(k.open_type(&params[..1], &ty).is_err());
+}
