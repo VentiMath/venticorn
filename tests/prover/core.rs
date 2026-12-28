@@ -2649,3 +2649,21 @@ fn explicit_certificate_rejects_a_forged_universal_premise() {
         "{error:?}"
     );
 }
+
+#[cfg(feature = "bigcert")]
+#[test]
+fn explicit_certificate_declares_a_witness_before_using_it() {
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac","type Thing: axiom\ndefine f(x: Thing) -> Bool { axiom }\nlet ok: Bool = axiom\naxiom some { exists(x: Thing) { f(x) } }\naxiom lift(x: Thing) { f(x) implies ok }\ntheorem goal { ok }");
+    let id = project.expect_ok("main");
+    let node = project.get_env_by_id(id).unwrap().get_node_by_name("goal");
+    let mut processor = project.try_prover_for_node(&node, false).unwrap();
+    processor.try_set_goal(&node.goal().unwrap()).unwrap();
+    assert_eq!(processor.verification_search(), Outcome::Success);
+    let cert = processor.make_cert(&project, &node).unwrap();
+    let lines = cert.proof.as_ref().unwrap();
+    let declaration = lines.iter().position(|s| s.starts_with("let ")).unwrap();
+    let application = lines.iter().position(|s| s.contains("function(")).unwrap();
+    assert!(declaration < application);
+    venticorn::checker::Checker::check_cert(&project, &node, &cert).unwrap();
+}

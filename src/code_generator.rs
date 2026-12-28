@@ -55,8 +55,18 @@ impl<'a> ProofRenderer<'a> {
         map: &crate::variable_map::VariableMap,
         lines: &mut Vec<String>,
     ) -> Result<bool, Error> {
+        // Witness declarations and applications must share a single namespace.
+        // A lifted lambda still needs the ordinary inlining path below.
         if step.clause.has_synthetic() {
-            return Ok(false);
+            if step
+                .clause
+                .find_synthetics()
+                .into_iter()
+                .any(|id| self.normalizer.closed_lambda(id).is_some())
+            {
+                return Ok(false);
+            }
+            self.witnesses(step, lines)?;
         }
         let value = self
             .normalizer
