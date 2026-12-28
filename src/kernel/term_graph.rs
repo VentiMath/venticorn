@@ -109,8 +109,9 @@ pub struct EqualityGraphContradiction {
 // Each term has a Decomposition that describes how it is created.
 #[derive(Debug, Eq, Hash, PartialEq, Clone)]
 enum Decomposition {
-    // The term is just equal to an atom
-    Atomic(Atom),
+    // A head includes its opaque signature. An arrow is a type,
+    // never an extra term application in the congruence graph.
+    Atomic(Atom, crate::term::ClosedType),
 
     // A partially applied function and one argument.
     Application(TermId, TermId),
@@ -354,7 +355,7 @@ impl EqualityGraph {
     fn get_term_id(&self, term: &Term) -> Option<TermId> {
         let mut current = *self
             .decompositions
-            .get(&Decomposition::Atomic(term.head()))?;
+            .get(&Decomposition::Atomic(term.head(), term.get_head_type()))?;
         for arg in term.args() {
             current = *self
                 .decompositions
@@ -443,7 +444,7 @@ impl EqualityGraph {
     // If it's already in the graph, return the existing term id.
     // Otherwise, make a new term id and give it a new group.
     fn insert_atom(&mut self, atom: Atom, signature: crate::term::ClosedType) -> TermId {
-        let key = Decomposition::Atomic(atom);
+        let key = Decomposition::Atomic(atom, signature);
         if let Some(&id) = self.decompositions.get(&key) {
             return id;
         }
@@ -572,7 +573,10 @@ impl EqualityGraph {
     fn representative(&self, group: GroupId) -> TermId {
         // Keep Boolean literals in predicate form when another member
         // of this class happened to be interned before true.
-        if let Some(&truth) = self.decompositions.get(&Decomposition::Atomic(Atom::True)) {
+        if let Some(&truth) = self
+            .decompositions
+            .get(&Decomposition::Atomic(Atom::True, crate::term::BOOL))
+        {
             if self.get_group_id(truth) == group {
                 return truth;
             }
@@ -738,7 +742,7 @@ impl EqualityGraph {
     fn congruent_term_id(&self, term: &Term) -> Option<TermId> {
         let mut current = *self
             .decompositions
-            .get(&Decomposition::Atomic(term.head()))?;
+            .get(&Decomposition::Atomic(term.head(), term.get_head_type()))?;
         for arg in term.args() {
             let id = self.congruent_term_id(arg)?;
             current = *self.application_map.get(&ApplicationKey {
@@ -1876,6 +1880,23 @@ mod tests {
         assert!(g.clauses.len() == 0);
     }
     use super::*;
+
+    #[test]
+    fn distinct_function_signatures_do_not_share_an_atom() {
+        use crate::acorn_type::AcornType;
+        let mut store = crate::type_store::TypeStore::new();
+        let function = |n| AcornType::functional(vec![AcornType::Bool; n], AcornType::Bool);
+        let a = Term::atom(store.add_type(&function(1)), Atom::new("c1"));
+        let b = Term::atom(store.add_type(&function(2)), Atom::new("c1"));
+        let mut g = EqualityGraph::new();
+        let first = g.insert_term(&a);
+        assert_eq!(g.congruent_term_id(&b), None);
+        let second = g.insert_term(&b);
+        assert_ne!(first, second);
+        assert_eq!(g.get_term_id(&a), Some(first));
+        assert_eq!(g.congruent_term_id(&b), Some(second));
+        g.validate();
+    }
 
     #[test]
     fn test_identifying_atomic_subterms() {
