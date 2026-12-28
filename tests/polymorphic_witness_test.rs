@@ -78,3 +78,50 @@ fn a_bound_argument_can_supply_an_element() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn reflexivity_does_not_supply_a_value() {
+    assert_eq!(
+        check(
+            r#"
+        let inhabitant[T]: T satisfy {
+            inhabitant = inhabitant
+        }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn a_constant_predicate_does_not_supply_a_value() {
+    assert_eq!(
+        check(
+            r#"
+        define const_true[T](x: T) -> Bool {
+            true
+        }
+
+        let inhabitant[T]: T satisfy {
+            const_true(inhabitant)
+        }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn opposing_universals_do_not_imply_existence() {
+    assert_eq!(
+        check(
+            r#"
+        define pred[T](x: T) -> Bool { axiom }
+        axiom positive[T](x: T) { pred(x) }
+        axiom negative[T](x: T) { not pred(x) }
+        let impossible[T]: T satisfy { pred(impossible) }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
