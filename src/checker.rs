@@ -687,6 +687,18 @@ impl Checker {
         symbols: &mut crate::normalizer::Normalizer,
     ) -> Result<(), CheckError> {
         let step = Self::parse_statement(code, project, bindings, premises, symbols)?;
+        self.check_step(step, code, bindings, symbols)
+    }
+
+    // The checker consumes resolved symbols. It can neither extend the
+    // lexical bindings nor acquire a new source premise during admission.
+    fn check_step(
+        &mut self,
+        step: ParsedStep,
+        code: &str,
+        bindings: &BindingMap,
+        symbols: &crate::normalizer::Normalizer,
+    ) -> Result<(), CheckError> {
         let clauses: &[Clause] = match step {
             ParsedStep::Claim(ref clause) => std::slice::from_ref(clause),
             ParsedStep::Conjunction(ref clauses) => clauses,
