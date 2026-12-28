@@ -20,7 +20,7 @@ use crate::code_gen_error::CodeGenError;
 use crate::fact::Fact;
 use crate::goal::Goal;
 use crate::interfaces::{ClauseInfo, InfoResult, Location, ProofStepInfo};
-use crate::kernel::term_graph::TermGraphContradiction;
+use crate::kernel::term_graph::EqualityGraphContradiction;
 use crate::literal::Literal;
 use crate::module::ModuleId;
 use crate::normalizer::{NormalizedGoal, Normalizer};
@@ -149,7 +149,7 @@ impl SearchState {
         self.passive_set.push_batch(steps);
     }
 
-    fn report_term_graph_contradiction(&mut self, contradiction: TermGraphContradiction) {
+    fn report_term_graph_contradiction(&mut self, contradiction: EqualityGraphContradiction) {
         let mut active_ids = vec![];
         let mut passive_ids = vec![];
         let mut new_clauses = HashSet::new();
