@@ -62,6 +62,7 @@ struct SearchState {
     nonfactual_activations: i32,
     expansion_threshold: Option<i32>,
     initial_queue: usize,
+    deep_interval: i32,
 
     // A failed setup invalidates any previous goal, even if a prefix already
     // produced a contradiction. Compatibility callers can still inspect the error.
@@ -135,6 +136,7 @@ impl SearchState {
             nonfactual_activations: 0,
             expansion_threshold: None,
             initial_queue: 0,
+            deep_interval: 128,
             setup: Ok(None),
         }
     }
@@ -259,6 +261,29 @@ impl SearchState {
         moderate || heavy
     }
 
+    // On small premise sets a deep clause can be cheaper than releasing a
+    // large backlog of rewrites. On midsize sets, mix deep choices with
+    // shallow ones while the live queue can still absorb the backlog.
+    fn deep_interval(facts: usize, live: usize, deferred: usize) -> i32 {
+        if (500..1000).contains(&facts) && deferred > live.saturating_add(live / 2) {
+            1
+        } else if (1000..2000).contains(&facts) && (deferred <= live || live < 8_000)
+            || deferred / 4 >= live && live > 0
+        {
+            8
+        } else {
+            128
+        }
+    }
+
+    // Once deep in a search, prefer the model's best clause if the two
+    // queues diverge. Leave a balanced search or a drained queue alone.
+    fn favor_score(live: usize, deferred: usize) -> bool {
+        live >= 30_000
+            && deferred > 0
+            && (deferred < live - live / 8 || deferred > live.saturating_add(live / 3))
+    }
+
     // Activates the next clause from the queue, unless we're already done.
     // Returns whether the prover finished.
     fn activate_next(&mut self, threshold: i32) -> bool {
@@ -283,11 +308,14 @@ impl SearchState {
                     .active_set
                     .len()
                     .saturating_sub(self.nonfactual_activations as usize);
-                Self::expansion_delay(
-                    facts,
-                    self.passive_set.len(),
-                    self.active_set.expansion_count(),
-                )
+                let deferred = self.active_set.expansion_count();
+                self.deep_interval = Self::deep_interval(facts, self.initial_queue, deferred);
+                let delay = Self::expansion_delay(facts, self.initial_queue, deferred);
+                if self.deep_interval == 8 {
+                    delay.min(750)
+                } else {
+                    delay
+                }
             });
             if release == 1500 && self.nonfactual_activations >= 1000 && self.initial_queue != 0 {
                 let initial = std::mem::take(&mut self.initial_queue);
@@ -315,12 +343,16 @@ impl SearchState {
                 return true;
             }
         }
-        // A long tail of shallow rewrites can starve a stronger deep
-        // consequence. Give it one chance every 128 local activations
-        // after the quick search budget. Leave short searches unchanged.
         let n = self.nonfactual_activations;
-        let sample_deep =
-            threshold > 0 && n >= ProverParams::QUICK.activation_limit && n % 128 == 0;
+        if n == 1250
+            && self.active_set.expansions_pending()
+            && Self::favor_score(self.passive_set.len(), self.active_set.expansion_count())
+        {
+            self.deep_interval = 1;
+        }
+        let sample_deep = threshold > 0
+            && n >= ProverParams::QUICK.activation_limit
+            && n % self.deep_interval == 0;
         let step = match self.passive_set.pop_next(sample_deep) {
             Some(step) => step,
             None => {
@@ -1794,4 +1826,17 @@ fn sample_queue_and_premise_pressure_before_expanding() {
         SearchState::expansion_delay(2000, usize::MAX, usize::MAX),
         1500
     );
+}
+
+#[test]
+fn score_sampling_preserves_balanced_and_drained_queues() {
+    assert_eq!(SearchState::deep_interval(800, 10_000, 16_000), 1);
+    assert_eq!(SearchState::deep_interval(1500, 10_000, 9_000), 8);
+    assert_eq!(SearchState::deep_interval(2200, 10_000, 12_000), 128);
+    assert!(!SearchState::favor_score(60_000, 0));
+    assert!(!SearchState::favor_score(60_000, 80_000));
+    assert!(SearchState::favor_score(60_000, 80_001));
+    assert!(!SearchState::favor_score(40_000, 39_000));
+    assert!(SearchState::favor_score(40_000, 30_000));
+    assert!(!SearchState::favor_score(usize::MAX, usize::MAX));
 }
