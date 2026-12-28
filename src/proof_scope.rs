@@ -21,6 +21,8 @@ pub struct ProofScope {
     pub(crate) ancestors: Arc<BTreeMap<Typeclass, BTreeSet<Typeclass>>>,
     /// Values bound in this lexical context. Never inherited from an import.
     pub(crate) inputs: Arc<BTreeSet<AcornType>>,
+    /// A nullary constructor works independently of the family arguments.
+    pub(crate) nullary: Arc<BTreeSet<Datatype>>,
     pub(crate) imports: Arc<Vec<ModuleId>>,
 }
 
@@ -39,8 +41,19 @@ impl ProofScope {
             AcornType::Empty | AcornType::Variable(_) => false,
             AcornType::Bool => true,
             AcornType::Arbitrary(_) => self.has_input(ty),
+            AcornType::Data(owner, args) => {
+                !ty.has_generic()
+                    && (self.nullary.contains(owner)
+                        || args.is_empty()
+                        || self.has_input(ty)
+                        || args.iter().all(|arg| self.inhabited(arg)))
+            }
             _ => !ty.has_generic() && (!ty.has_arbitrary() || self.has_input(ty)),
         }
+    }
+
+    pub(crate) fn record_nullary(&mut self, data: Datatype) {
+        Arc::make_mut(&mut self.nullary).insert(data);
     }
 
     pub(crate) fn has_input(&self, ty: &AcornType) -> bool {
@@ -116,6 +129,9 @@ impl ProofScope {
     }
 
     pub(crate) fn include_memberships(&mut self, imported: &ProofScope) {
+        if !imported.nullary.is_subset(&self.nullary) {
+            Arc::make_mut(&mut self.nullary).extend(imported.nullary.iter().cloned());
+        }
         if !imported.ancestors.is_empty() {
             let visible = Arc::make_mut(&mut self.ancestors);
             for (class, bases) in imported.ancestors.iter() {

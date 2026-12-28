@@ -529,6 +529,17 @@ impl<F: Fn(ModuleId) -> Option<ModuleRef>> PolicyHasher<'_, F> {
         for digest in inputs {
             self.hash.update(digest);
         }
+        self.tag(6);
+        let families = scope
+            .nullary
+            .iter()
+            .map(|data| Some((self.module_key(data.module_id)?, &data.name)))
+            .collect::<Option<BTreeSet<_>>>()?;
+        self.number(families.len() as u64);
+        for (owner, name) in families {
+            self.module_key_value(owner);
+            self.text(name);
+        }
         Some(())
     }
     fn types(&mut self, types: &[AcornType]) -> Option<()> {
