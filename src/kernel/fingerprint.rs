@@ -658,3 +658,22 @@ fn dependent_fingerprints_match_only_compatible_binders() {
     assert_eq!(idx.find_unifying(ordinary.view()).unwrap(), [&2, &3]);
     assert!(idx.find_unifying(TypeExpression::bound(0).view()).is_err());
 }
+
+#[test]
+fn specialize_a_curried_predicate_before_indexing_value_arguments() {
+    use crate::acorn_type::{AcornType as A, TypeParam};
+    let mut k = TypeStore::new();
+    let p = TypeParam::unconstrained("T");
+    let t = A::Variable(p.clone());
+    let binary = A::functional(vec![t.clone(), t.clone()], A::Bool);
+    let decl = A::functional(vec![binary, t.clone(), t], A::Bool);
+    let sig = k.polymorphic_signature(&[p], &decl).unwrap();
+    let b = TypeExpression::boolean();
+    let concrete = k.specialize_signature(sig.view(), b.view()).unwrap();
+    let (pred, rest) = concrete.view().split_pi().unwrap();
+    assert_eq!(pred, rest);
+    let mut index = TypeFingerprintIndex::new(&k);
+    index.insert(concrete.clone(), 1).unwrap();
+    index.insert(sig, 2).unwrap();
+    assert_eq!(index.find_generalizations(concrete.view()).unwrap(), [&1]);
+}
