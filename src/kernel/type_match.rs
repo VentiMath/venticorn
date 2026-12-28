@@ -399,3 +399,19 @@ fn a_boolean_value_parameter_cannot_match_a_class_binder() {
         assert!(!m.specializes(a.view(), b.view()));
     }
 }
+
+#[test]
+fn two_function_arguments_must_agree_on_the_intermediate_type() {
+    use super::type_expression::TypeExpression as T;
+    let k = TypeStore::new();
+    let x = T::variable(0);
+    let b = T::boolean();
+    let outer = x.clone().pi(b.clone()).unwrap();
+    let inner = b.clone().pi(x.clone()).unwrap();
+    let compatible = b.clone().pi(b.clone()).unwrap();
+    let wrong = b.clone().pi(compatible.clone()).unwrap();
+    let mut m = TypeMatch::new(&k);
+    assert!(m.specializes(outer.view(), compatible.view()));
+    assert!(!m.specializes(inner.view(), wrong.view()));
+    assert!(m.specializes(inner.view(), compatible.view()));
+}
