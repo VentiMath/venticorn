@@ -1129,7 +1129,7 @@ impl Checker {
                 }
                 pending.extend(
                     current
-                        .equality_resolutions()
+                        .equality_resolutions_in(types)
                         .into_iter()
                         .map(|c| (c, Resolution(parent))),
                 );
@@ -2654,4 +2654,25 @@ fn checked_generalizations_share_a_binding_across_the_whole_equation() {
     assert!(checker
         .check_clause_in(&c("c0(x0) = x0"), &ground, &k)
         .is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn typed_checker_cannot_derive_false_by_eliminating_an_empty_type() {
+    use crate::{
+        acorn_type::{AcornType, TypeParam},
+        atom::Atom,
+        literal::Literal,
+        term::Term,
+        type_store::TypeStore,
+    };
+    let mut store = TypeStore::new();
+    let ty = store.add_type(&AcornType::Arbitrary(TypeParam::unconstrained("T")));
+    let x = Term::atom(ty, Atom::Variable(0));
+    let y = Term::atom(ty, Atom::Variable(1));
+    let clause = Clause::new(vec![Literal::new(false, x, y)]);
+    assert_eq!(clause.equality_resolutions().len(), 1);
+    let mut checker = Checker::new();
+    checker.insert_typed(&clause, None, Some(&store));
+    assert!(!checker.check_clause(&Clause::new(vec![])));
 }
