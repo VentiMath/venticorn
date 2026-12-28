@@ -185,3 +185,37 @@ fn composition_infers_a_function_valued_intermediate() {
     env.expect_type("composed", "Item -> Bool");
     env.bad("let wrong: Bool -> Bool = compose(f,g)");
 }
+
+#[test]
+fn rendering_a_flattened_application_preserves_its_instantiated_arity() {
+    use venticorn::expression::Expression;
+    let mut p = Project::new_mock();
+    p.mock(
+        "/mock/main.ac",
+        r#"
+    type Nat: axiom
+    let one: Nat = axiom
+
+    let mul: Nat -> (Nat -> Nat) = axiom
+
+    let from_nat: Nat -> Nat = axiom
+
+    define compose[T, U, V](f: U -> V, g: T -> U) -> T -> V {
+        function(x: T) {
+            f(g(x))
+        }
+    }
+    "#,
+    );
+    let m = p.expect_ok("main");
+    let env = p.get_env_by_id(m).unwrap();
+    let eval = |src: &str| {
+        env.bindings
+            .evaluate_value(&Expression::expect_value(src), None, &p)
+            .unwrap()
+    };
+    let v = eval("compose[Nat, Nat, Nat -> Nat](mul, from_nat, one, one)");
+    let code = env.bindings.value_to_code(&v).unwrap();
+    assert!(code.contains("compose["), "{code}");
+    assert_eq!(eval(&code), v);
+}
