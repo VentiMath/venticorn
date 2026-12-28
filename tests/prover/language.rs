@@ -815,3 +815,35 @@ fn reconstruct_a_filter_induction_with_a_captured_predicate() {
     );
     check_proof_and_certificate(&mut p, "main", "p(MyList.cons(head, tail), item)");
 }
+
+#[test]
+fn conditional_function_field_keeps_its_enclosing_parameter() {
+    verify_succeeds(
+        r#"
+    inductive Nat {
+        zero
+        suc(Nat)
+    }
+
+    structure Wrapper[T] {
+        func: T -> Nat
+    }
+
+    attributes Wrapper[T] {
+        define modify(self, item: T) -> Wrapper[T] {
+            Wrapper.new(function(x: T) {
+                if x = item {
+                    self.func(x).suc
+                } else {
+                    self.func(x)
+                }
+            })
+        }
+    }
+
+    theorem goal[T](w: Wrapper[T], item: T) {
+        w.modify(item) = w.modify(item)
+    }
+    "#,
+    );
+}
