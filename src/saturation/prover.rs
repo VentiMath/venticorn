@@ -23,7 +23,7 @@ use crate::interfaces::{ClauseInfo, InfoResult, Location, ProofStepInfo};
 use crate::kernel::term_graph::EqualityGraphContradiction;
 use crate::literal::Literal;
 use crate::module::ModuleId;
-use crate::normalizer::{NormalizedGoal, Normalizer};
+use crate::normalizer::Normalizer;
 use crate::project::Project;
 use crate::proof_step::{ProofStep, ProofStepId, Rule, Truthiness};
 use crate::prover::ProverMode;
@@ -66,7 +66,7 @@ struct SearchState {
 
     // A failed setup invalidates any previous goal, even if a prefix already
     // produced a contradiction. Compatibility callers can still inspect the error.
-    setup: Result<Option<NormalizedGoal>, String>,
+    setup: Result<Option<Goal>, String>,
 }
 
 /// Bounds for one search attempt. Activation counts exclude factual steps.
@@ -748,13 +748,13 @@ impl Processor {
                 "proof scope changed after fact ingestion",
             ));
         }
-        let (normalized, steps) = self.normalizer.normalize_goal(goal)?;
-        self.install_normalized_goal(normalized, steps);
+        let steps = self.normalizer.normalize_goal(goal)?;
+        self.install_normalized_goal(goal.clone(), steps);
         Ok(())
     }
 
     // Keep the prepared goal and the steps that establish its counterfactual together.
-    fn install_normalized_goal(&mut self, goal: NormalizedGoal, steps: Vec<ProofStep>) {
+    fn install_normalized_goal(&mut self, goal: Goal, steps: Vec<ProofStep>) {
         self.search
             .passive_set
             .register_domains(self.normalizer.kernel_context().type_store());
@@ -906,7 +906,9 @@ impl Processor {
             };
 
         let mut proof = if presentation {
-            Proof::new(self.normalizer(), &goal.counterfactual, difficulty)
+            // Only presentation needs the original negated expression.
+            let (_, negated) = goal.value().clone().negate_goal();
+            Proof::new(self.normalizer(), &negated, difficulty)
         } else {
             Proof::derivation(self.normalizer(), difficulty)
         };

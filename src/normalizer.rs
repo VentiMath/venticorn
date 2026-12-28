@@ -121,15 +121,6 @@ use synthetic::WitnessIndex;
 pub use synthetic::{SyntheticDefinition, SyntheticKey};
 
 #[derive(Clone)]
-pub(crate) struct NormalizedGoal {
-    pub(crate) name: String,
-    /// The negated conclusion, after splitting off any hypothesis.
-    pub(crate) counterfactual: AcornValue,
-    /// Whether a contradiction in the assumptions is acceptable.
-    pub(crate) inconsistency_okay: bool,
-}
-
-#[derive(Clone)]
 pub struct Normalizer {
     // Generic demands and facts share the exact immutable authority of this normalizer.
     premises: PremiseIndex,
@@ -853,7 +844,7 @@ impl Normalizer {
     pub(crate) fn normalize_goal(
         &mut self,
         goal: &crate::goal::Goal,
-    ) -> Result<(NormalizedGoal, Vec<ProofStep>), BuildError> {
+    ) -> Result<Vec<ProofStep>, BuildError> {
         if goal.has_generic() {
             return Err(BuildError::new(
                 goal.range(),
@@ -869,17 +860,10 @@ impl Normalizer {
                 &mut steps,
             )?;
         }
-        let mut negated = prop.with_value(counterfactual.clone());
+        let mut negated = prop.with_value(counterfactual);
         negated.source = prop.source.as_negated_goal();
         self.append_fact(Fact::new(negated, Truthiness::Counterfactual), &mut steps)?;
-        Ok((
-            NormalizedGoal {
-                name: goal.name.clone(),
-                counterfactual,
-                inconsistency_okay: goal.inconsistency_okay,
-            },
-            steps,
-        ))
+        Ok(steps)
     }
 
     /// Return a complete batch for this fact, including specializations it triggers.
