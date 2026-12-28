@@ -442,7 +442,7 @@ impl TypeCategory {
             t = f;
         }
         match t.atom() {
-            Some(TypeAtom::Variable(_)) => Self::Variable,
+            Some(TypeAtom::Variable(_) | TypeAtom::Constrained(..)) => Self::Variable,
             Some(TypeAtom::Ground(id)) => Self::Constructor(id),
             None => Self::Function,
             Some(TypeAtom::Universe) => unreachable!("kind checked before indexing"),
@@ -558,4 +558,39 @@ fn open_signatures_survive_indexing_in_both_directions() {
         vec![&1]
     );
     assert!(index.insert(TypeExpression::universe(), 10).is_err());
+}
+
+#[test]
+fn class_parameters_match_only_authorized_instances() {
+    use crate::{
+        acorn_type::{AcornType, TypeParam, Typeclass},
+        module::ModuleId,
+    };
+    let mut store = TypeStore::new();
+    let class = Typeclass {
+        module_id: ModuleId(4),
+        name: "Ordered".into(),
+    };
+    let cid = store.add_typeclass(&class);
+    let concrete = store.add_type(&AcornType::Arbitrary(TypeParam {
+        name: "S".into(),
+        typeclass: Some(class),
+    }));
+    let concrete = store.type_expression(concrete).unwrap();
+    let param = TypeExpression::atom(TypeAtom::Constrained(0, cid));
+    let mut index = TypeFingerprintIndex::new(&store);
+    index.insert(param.clone(), 1).unwrap();
+    index.insert(concrete.clone(), 2).unwrap();
+    assert_eq!(index.find_unifying(param.view()).unwrap(), [&1, &2]);
+    assert_eq!(
+        index.find_generalizations(concrete.view()).unwrap(),
+        [&1, &2]
+    );
+    assert!(index
+        .find_unifying(TypeExpression::boolean().view())
+        .unwrap()
+        .is_empty());
+    assert!(index
+        .insert(param.pi(TypeExpression::variable(0)).unwrap(), 3)
+        .is_err());
 }

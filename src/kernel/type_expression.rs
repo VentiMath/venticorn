@@ -10,6 +10,8 @@ pub enum TypeAtom {
     Ground(GroundTypeId),
     Universe,
     Variable(u16),
+    /// A free type parameter with a required instance in the captured proof scope.
+    Constrained(u16, super::type_store::TypeclassId),
 }
 pub type TypeExpression = Expression<TypeAtom>;
 pub type TypeView<'a> = View<'a, TypeAtom>;
@@ -176,6 +178,7 @@ impl TypeStore {
     }
     /// Require a fully applied type in a term annotation.
     pub fn check_type_expression(&self, v: TypeView<'_>) -> Result<(), &'static str> {
+        let mut parameters = std::collections::HashMap::new();
         let mut work = vec![v];
         while let Some(t) = work.pop() {
             if let Some((a, b)) = t.split_pi() {
@@ -183,7 +186,14 @@ impl TypeStore {
                 work.push(b);
                 continue;
             }
-            if let Some(TypeAtom::Variable(_)) = t.atom() {
+            if let Some(i) = t.atom().and_then(TypeAtom::parameter) {
+                let bound = t.constraint();
+                if bound.is_some_and(|c| self.get_typeclass(c).is_none()) {
+                    return Err("unknown typeclass");
+                }
+                if parameters.insert(i, bound).is_some_and(|p| p != bound) {
+                    return Err("inconsistent parameter constraint");
+                }
                 continue;
             }
             let (head, args) = t.spine();
@@ -241,4 +251,21 @@ fn open_arguments_are_types_but_not_closed_handles() {
     assert!(k
         .check_type_expression(x.apply(TypeExpression::empty()).unwrap().view())
         .is_err());
+}
+
+impl TypeAtom {
+    pub fn parameter(self) -> Option<u16> {
+        match self {
+            Self::Variable(i) | Self::Constrained(i, _) => Some(i),
+            _ => None,
+        }
+    }
+}
+impl TypeView<'_> {
+    pub fn constraint(self) -> Option<super::type_store::TypeclassId> {
+        match self.atom()? {
+            TypeAtom::Constrained(_, c) => Some(c),
+            _ => None,
+        }
+    }
 }

@@ -15,10 +15,7 @@ pub struct TypeMatch<'k, 'a> {
     bindings: HashMap<Key, Scoped<'a>>,
 }
 fn variable((scope, v): Scoped<'_>) -> Option<Key> {
-    match v.atom()? {
-        TypeAtom::Variable(id) => Some((scope, id)),
-        _ => None,
-    }
+    Some((scope, v.atom()?.parameter()?))
 }
 impl<'k, 'a> TypeMatch<'k, 'a> {
     pub fn new(store: &'k TypeStore) -> Self {
@@ -67,6 +64,18 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
     pub(crate) fn specializes(&mut self, pattern: TypeView<'a>, target: TypeView<'a>) -> bool {
         self.solve((Scope::LEFT, pattern), (Scope::RIGHT, target), true)
     }
+    fn permits(&self, src: TypeView<'_>, dst: TypeView<'_>) -> bool {
+        let Some(bound) = src.constraint() else {
+            return true;
+        };
+        match dst.atom() {
+            Some(TypeAtom::Ground(id)) => self.store.is_instance_of(id, bound),
+            Some(TypeAtom::Constrained(_, other)) => {
+                other == bound || self.store.typeclass_extends(other, bound)
+            }
+            _ => false,
+        }
+    }
     fn solve(&mut self, x: Scoped<'a>, y: Scoped<'a>, directional: bool) -> bool {
         let mut pending = vec![(x, y)];
         let mut visited = HashSet::new();
@@ -79,8 +88,13 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
             let flexible =
                 |t| variable(t).filter(|(scope, _)| !directional || *scope == Scope::LEFT);
             if let Some((k, t)) = flexible(x)
+                .filter(|_| self.permits(x.1, y.1))
                 .map(|k| (k, y))
-                .or_else(|| flexible(y).map(|k| (k, x)))
+                .or_else(|| {
+                    flexible(y)
+                        .filter(|_| self.permits(y.1, x.1))
+                        .map(|k| (k, x))
+                })
             {
                 if self.occurs(k, t) {
                     return false;
@@ -91,7 +105,7 @@ impl<'k, 'a> TypeMatch<'k, 'a> {
             let (a, l) = x;
             let (b, r) = y;
             if let (Some(left), Some(right)) = (l.atom(), r.atom()) {
-                if left != right || matches!(left, TypeAtom::Variable(_)) {
+                if left != right || left.parameter().is_some() {
                     return false;
                 }
                 continue;
