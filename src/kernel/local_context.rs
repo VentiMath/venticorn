@@ -457,3 +457,23 @@ fn structural_variables_are_independent_from_declaration_numbers() {
     assert_eq!(map, [0, 2]);
     assert_eq!(out.get(2), Some(TypeExpression::variable(1).view()));
 }
+
+#[test]
+fn structural_type_arguments_and_hidden_dependencies_keep_distinct_positions() {
+    let mut k = super::type_store::TypeStore::new();
+    let c = k.add_typeclass(&crate::acorn_type::Typeclass {
+        module_id: crate::module::ModuleId(8),
+        name: "Group".into(),
+    });
+    let mut ctx = SignatureContext::default();
+    ctx.push(TypeExpression::universe()).unwrap();
+    ctx.push(TypeExpression::atom(TypeAtom::Class(c))).unwrap();
+    ctx.push(TypeExpression::variable(0)).unwrap();
+    ctx.push(TypeExpression::atom(TypeAtom::Constrained(1, c)))
+        .unwrap();
+    let (out, map) = ctx.pattern_slots(&k, &[1, 2, 3, 1, 3]).unwrap();
+    assert_eq!(map, [0, 2, 3]);
+    assert_eq!(out.get(2), Some(TypeExpression::variable(1).view()));
+    assert_eq!(out.get(3).unwrap().constraint(), Some(c));
+    out.validate_clause(&k).unwrap();
+}
