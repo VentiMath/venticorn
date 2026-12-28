@@ -251,3 +251,17 @@ fn target_variables_are_rigid_during_directional_lookup() {
         .is_empty());
     assert_eq!(index.find_unifying(independent.view()).unwrap(), [&1, &2]);
 }
+
+#[test]
+fn a_type_slot_can_consume_an_entire_dependent_function() {
+    let mut k = TypeStore::new();
+    let id = k.test_pi("A: Type", "A -> A").unwrap();
+    let mut index = SignatureIndex::new(&k);
+    let x = T::variable(0);
+    index.insert(x.clone().pi(x.clone()).unwrap(), 1).unwrap();
+    index.insert(x, 2).unwrap();
+    assert_eq!(index.find_generalizations(id.view()).unwrap(), [&2]);
+    let pair = id.clone().pi(id).unwrap();
+    assert_eq!(index.find_generalizations(pair.view()).unwrap(), [&1, &2]);
+    assert!(index.find_generalizations(T::bound(0).view()).is_err());
+}
