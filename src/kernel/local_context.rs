@@ -475,3 +475,29 @@ fn structural_type_arguments_and_hidden_dependencies_keep_distinct_positions() {
     assert_eq!(out.get(3).unwrap().constraint(), Some(c));
     out.validate_clause(&k).unwrap();
 }
+
+#[test]
+fn a_rewrite_keeps_the_type_seen_only_in_a_result() {
+    let store = super::type_store::TypeStore::new();
+    let mut ctx = SignatureContext::default();
+    ctx.push(TypeExpression::boolean()).unwrap();
+    ctx.push(TypeExpression::universe()).unwrap();
+    ctx.push(
+        TypeExpression::boolean()
+            .pi(TypeExpression::variable(1))
+            .unwrap(),
+    )
+    .unwrap();
+    for (order, expected, result) in [([2, 0], [1, 2], 0), ([0, 2], [0, 2], 1)] {
+        let (view, map) = ctx.pattern_slots(&store, &order).unwrap();
+        assert_eq!(map, expected);
+        let f = TypeExpression::boolean()
+            .pi(TypeExpression::variable(result))
+            .unwrap();
+        assert_eq!(
+            view.get(map[if order[0] == 2 { 0 } else { 1 }]),
+            Some(f.view())
+        );
+        view.validate_clause(&store).unwrap();
+    }
+}
