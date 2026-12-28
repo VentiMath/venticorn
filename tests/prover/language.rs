@@ -754,3 +754,64 @@ fn an_induction_capture_is_a_value_not_a_type_application() {
     "#,
     );
 }
+
+#[test]
+fn reconstruct_a_filter_induction_with_a_captured_predicate() {
+    let mut p = Project::new_mock();
+    p.mock(
+        "/mock/main.ac",
+        r#"
+    inductive MyList[T] {
+        nil
+        cons(T, MyList[T])
+    }
+
+    define contains[T](list: MyList[T], item: T) -> Bool {
+        match list {
+            MyList.nil[T] { false }
+            MyList.cons(head, tail) { head = item or contains(tail, item) }
+        }
+    }
+
+    define filter[T](list: MyList[T], f: T -> Bool) -> MyList[T] {
+        match list {
+            MyList.nil[T] { MyList.nil[T] }
+            MyList.cons(head, tail) {
+                if f(head) {
+                    MyList.cons(head, filter(tail, f))
+                } else {
+                    filter(tail, f)
+                }
+            }
+        }
+    }
+
+    theorem test[T](list: MyList[T], f: T -> Bool, item: T) {
+        contains(filter(list, f), item) implies (contains(list, item) and f(item))
+    } by {
+        define p(l: MyList[T], x: T) -> Bool {
+            contains(filter(l, f), x) implies (contains(l, x) and f(x))
+        }
+
+        forall(head: T, tail: MyList[T]) {
+            if p(tail, item) {
+                if contains(filter(MyList.cons(head, tail), f), item) {
+                    if contains(filter(tail, f), item) {
+                    } else {
+                        f(head)
+                        head = item
+                        f(item) and contains(MyList.cons(head, tail), item)
+                    }
+                }
+                p(MyList.cons(head, tail), item)
+            }
+        }
+
+        MyList.induction(function(l: MyList[T]) {
+            p(l, item)
+        })
+    }
+    "#,
+    );
+    check_proof_and_certificate(&mut p, "main", "p(MyList.cons(head, tail), item)");
+}
