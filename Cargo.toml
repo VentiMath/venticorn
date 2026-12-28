@@ -11,10 +11,6 @@ description = "An automated theorem prover and mathematical programming language
 [features]
 # Recheck derived annotations in optimized builds. Input checks are unconditional.
 validate = []
-# Keep the old opt-in spelling compatible. Generic premise patterns are now
-# retained by default. Proof steps still require checked instances.
-polymorphic = []
-monomorphic = []
 default = ["onnx"]
 # Accepted for existing build commands. All builds now store compact definitions.
 thin = []
