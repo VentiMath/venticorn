@@ -683,11 +683,6 @@ impl<'a> Conversion<'a> {
                 if supplied {
                     continue;
                 }
-                if negate {
-                    // A refutation cannot instantiate a negated existential
-                    // with an arbitrary element of a possibly empty type.
-                    return Ok(Cnf::true_value());
-                }
                 guards.push(
                     AtomId::try_from(first + index).map_err(|_| "too many quantified variables")?,
                 );

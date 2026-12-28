@@ -659,6 +659,9 @@ impl Processor {
             self.search.setup = Err(error.message.clone());
             error
         })?;
+        self.search
+            .passive_set
+            .register_domains(self.normalizer.kernel_context().type_store());
         self.search.add_steps(steps);
         Ok(())
     }
@@ -670,6 +673,9 @@ impl Processor {
         if let Err(error) = result {
             self.search.setup = Err(error);
         }
+        self.search
+            .passive_set
+            .register_domains(self.normalizer.kernel_context().type_store());
         self.search.add_steps(steps);
     }
 
@@ -709,7 +715,14 @@ impl Processor {
 
     // Keep the prepared goal and the steps that establish its counterfactual together.
     fn install_normalized_goal(&mut self, goal: NormalizedGoal, steps: Vec<ProofStep>) {
+        self.search
+            .passive_set
+            .register_domains(self.normalizer.kernel_context().type_store());
         self.search.add_steps(steps);
+        self.search
+            .active_set
+            .uncertain
+            .clone_from(&self.search.passive_set.uncertain);
         self.search.active_set.arrows = self
             .normalizer
             .kernel_context()

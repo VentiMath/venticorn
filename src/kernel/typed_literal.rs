@@ -423,3 +423,15 @@ fn literal_validation_checks_each_occurrence_in_context() {
     let lit = Literal::new(true, x, y);
     assert!(lit.validate_in(&local, &k).is_err());
 }
+
+impl Literal {
+    pub(crate) fn needs_element(&self, domains: &[crate::term::ClosedType]) -> bool {
+        !domains.is_empty()
+            && self.has_any_variable()
+            && self
+                .left
+                .iter_vars()
+                .chain(self.right.iter_vars())
+                .any(|(_, ty)| domains.contains(&ty))
+    }
+}

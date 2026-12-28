@@ -418,3 +418,45 @@ fn specialize_a_class_member_under_a_differently_named_bound() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn a_universal_can_still_be_used_at_a_specific_value() {
+    assert_eq!(
+        check(
+            r#"
+        define pred[T](x: T) -> Bool { axiom }
+        axiom all[T](x: T) { pred(x) }
+        theorem goal[T](a: T) { exists(y: T) { pred(y) } }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn a_universal_predicate_cannot_establish_its_own_domain() {
+    assert_eq!(
+        check(
+            r#"
+        define pred[T](x: T) -> Bool { axiom }
+        axiom all[T](x: T) { pred(x) }
+        theorem goal[T] { exists(y: T) { pred(y) } }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
+
+#[test]
+fn inconsistent_universals_cannot_witness_an_empty_type() {
+    assert_eq!(
+        check(
+            r#"
+        define pred[T](x: T) -> Bool { axiom }
+        axiom neg[T](x: T) { not pred(x) }
+        theorem goal[T] { exists(y: T) { not pred(y) } }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}

@@ -18,6 +18,8 @@ use std::sync::Arc;
 // anything more complicated it needs to be activated first.
 #[derive(Clone)]
 pub struct PassiveSet {
+    checked_types: usize,
+    pub(super) uncertain: Vec<crate::term::ClosedType>,
     // Stores clauses in the passive set, along with their score.
     // We never shrink this vector, we just replace its entries with None.
     // The index into clauses acts like an id, but that id doesn't mean anything outside of the
@@ -121,6 +123,8 @@ fn make_simplified(
 impl PassiveSet {
     pub fn new() -> PassiveSet {
         PassiveSet {
+            checked_types: 0,
+            uncertain: Vec::new(),
             clauses: vec![],
             queue: BTreeSet::new(),
             literals: FingerprintSpecializer::new(),
@@ -129,6 +133,10 @@ impl PassiveSet {
             all_shallow: true,
             scorer: default_scorer().into(),
         }
+    }
+
+    pub(super) fn register_domains(&mut self, store: &crate::type_store::TypeStore) {
+        store.extend_empty_candidates(&mut self.checked_types, &mut self.uncertain);
     }
 
     // Adding many new steps at once.
@@ -150,7 +158,9 @@ impl PassiveSet {
         for (i, literal) in step.clause.literals.iter().enumerate() {
             self.literals.insert(literal, (id, i));
         }
-        if step.clause.literals.len() == 1 {
+        if step.clause.literals.len() == 1
+            && !step.clause.literals[0].needs_element(&self.uncertain)
+        {
             let literal = &step.clause.literals[0];
             match self
                 .singles
@@ -266,6 +276,11 @@ impl PassiveSet {
                 continue;
             }
 
+            // Matching a universal unit against a variable is not evidence
+            // that there is a value to instantiate the variable with.
+            if positive != literal_positive && literal.needs_element(&self.uncertain) {
+                continue;
+            }
             // It matches. So we're definitely removing the existing clause.
             let (mut step, score) = self.clauses[clause_id].take().unwrap();
             self.queue.remove(&(score, clause_id));

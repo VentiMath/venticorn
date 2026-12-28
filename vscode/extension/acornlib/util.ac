@@ -30,10 +30,9 @@ theorem is_constant_imp_eq_constant<T, U>(f: T -> U) {
         constant<T, U>(u) = f
     }
 } by {
-    let t: T satisfy {
-        true
+    let u: U satisfy {
+        forall(x: T) { f(x) = u }
     }
-    let u = f(t)
     forall(x: T) {
         f(x) = u
         constant<T, U>(u)(x) = f(x)

@@ -19,6 +19,7 @@ use crate::unifier::{Scope, Unifier};
 pub struct ActiveSet {
     // A vector for indexed reference
     steps: Vec<ProofStep>,
+    pub(super) uncertain: Vec<crate::term::ClosedType>,
     pub(super) arrows: std::sync::Arc<[Option<(crate::term::ClosedType, crate::term::ClosedType)>]>,
 
     // The long clauses (ie more than one literal) that we have proven.
@@ -110,6 +111,7 @@ impl ActiveSet {
     pub fn new() -> ActiveSet {
         ActiveSet {
             steps: vec![],
+            uncertain: Vec::new(),
             arrows: Default::default(),
             long_clauses: fxhash::FxHashSet::default(),
             literal_set: LiteralSet::new(),
@@ -359,6 +361,23 @@ impl ActiveSet {
                 flipped: reversed,
             });
             literals.push(literal);
+        }
+        // After unification a pivot can be ground even if both original
+        // clauses were generic. Only unresolved variables that disappear
+        // from the conclusion need an independent inhabitant.
+        if !self.uncertain.is_empty() && long_clause.literals[long_index].has_any_variable() {
+            for term in [long_a, long_b] {
+                let pivot = unifier.apply(Scope::RIGHT, term);
+                if pivot.iter_vars().any(|(id, ty)| {
+                    self.uncertain.contains(&ty)
+                        && !literals.iter().any(|lit| {
+                            !lit.is_impossible()
+                                && (lit.left.has_variable(id) || lit.right.has_variable(id))
+                        })
+                }) {
+                    return None;
+                }
+            }
         }
         let (clause, trace) = Clause::new_with_trace(literals, trace);
         let mut step = ProofStep::resolution(long_id, long_step, short_id, short_step, clause);
@@ -701,6 +720,9 @@ impl ActiveSet {
             return Some((literal.positive, LiteralTrace::Impossible));
         }
         let (agrees, step, flipped) = self.literal_set.find_with_direction(literal)?;
+        if !agrees && literal.needs_element(&self.uncertain) {
+            return None;
+        }
         Some((agrees, LiteralTrace::Eliminated { step, flipped }))
     }
 
