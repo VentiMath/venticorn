@@ -455,7 +455,7 @@ impl<F: Fn(ModuleId) -> Option<ModuleRef>> PolicyHasher<'_, F> {
         Some(())
     }
     fn proof_scope(&mut self, scope: &ProofScope) -> Option<()> {
-        self.text("venticorn:proof-scope:v3");
+        self.text("venticorn:proof-scope:v4");
         self.tag(0);
         self.memberships(&scope.memberships)?;
         self.tag(1);
@@ -512,6 +512,22 @@ impl<F: Fn(ModuleId) -> Option<ModuleRef>> PolicyHasher<'_, F> {
             self.text(name);
             self.module_key_value(base);
             self.text(parent);
+        }
+        self.tag(5);
+        // Use the same canonical module identity as the enclosing proof.
+        // Sorting by an in-memory type ID would depend on module load order.
+        let mut inputs = BTreeSet::new();
+        for ty in scope.inputs.iter() {
+            let mut key = PolicyHasher {
+                hash: Sha256::new(),
+                resolve: self.resolve,
+            };
+            key.ty(ty)?;
+            inputs.insert(<[u8; 32]>::from(key.hash.finalize()));
+        }
+        self.number(inputs.len() as u64);
+        for digest in inputs {
+            self.hash.update(digest);
         }
         Some(())
     }
@@ -843,7 +859,6 @@ mod tests {
             .unwrap();
         let mut goal = env.iter_goals().next().unwrap().goal_context().unwrap();
         goal.proof_scope = ProofScope {
-            ancestors: Default::default(),
             implementations: Default::default(),
             memberships: Arc::new(BTreeSet::from([
                 MembershipKey {
@@ -869,6 +884,7 @@ mod tests {
                 },
             }])),
             imports: Arc::new(vec![first, second]),
+            ..ProofScope::default()
         };
         goal
     }

@@ -1463,6 +1463,7 @@ impl BindingMap {
 
     /// Block parameters have no standalone statement to use as a declaration.
     pub(crate) fn bind_parameter(&mut self, name: &str, ty: AcornType) -> &PotentialValue {
+        self.proof_scope.record_input(&ty);
         let signature = format!("{name}: {ty}");
         self.add_unqualified_constant(name, vec![], ty, None, signature)
     }

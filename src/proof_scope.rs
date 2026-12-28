@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use crate::acorn_type::{Datatype, Typeclass};
+use crate::acorn_type::{AcornType, Datatype, Typeclass};
 use crate::module::ModuleId;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -19,10 +19,23 @@ pub struct ProofScope {
     pub(crate) denied_memberships: Arc<BTreeSet<MembershipKey>>,
     /// Canonical transitive bases of each visible interface, including imports.
     pub(crate) ancestors: Arc<BTreeMap<Typeclass, BTreeSet<Typeclass>>>,
+    /// Values bound in this lexical context. Never inherited from an import.
+    pub(crate) inputs: Arc<BTreeSet<AcornType>>,
     pub(crate) imports: Arc<Vec<ModuleId>>,
 }
 
 impl ProofScope {
+    pub(crate) fn record_input(&mut self, ty: &AcornType) {
+        // A concrete binder adds no information about the rigid parameters.
+        if ty.has_arbitrary() && !ty.has_generic() {
+            Arc::make_mut(&mut self.inputs).insert(ty.clone());
+        }
+    }
+
+    pub(crate) fn has_input(&self, ty: &AcornType) -> bool {
+        self.inputs.contains(ty)
+    }
+
     // These records describe visible declarations, not proof certificates.
     pub fn has_membership(&self, module: ModuleId, name: &str, class: &Typeclass) -> bool {
         let key = MembershipKey {
@@ -109,5 +122,23 @@ impl ProofScope {
         if !imported.memberships.is_subset(&self.memberships) {
             Arc::make_mut(&mut self.memberships).extend(imported.memberships.iter().cloned());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acorn_type::TypeParam;
+
+    #[test]
+    fn inputs_are_lexical_and_do_not_export() {
+        let t = AcornType::Arbitrary(TypeParam::unconstrained("T"));
+        let mut outer = ProofScope::default();
+        let mut inner = outer.clone();
+        inner.record_input(&t);
+        assert!(inner.has_input(&t));
+        outer.include_memberships(&inner);
+        assert!(!outer.has_input(&t));
+        assert!(!inner.has_input(&AcornType::Arbitrary(TypeParam::unconstrained("U"))));
     }
 }
