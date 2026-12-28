@@ -1088,40 +1088,29 @@ impl Normalizer {
         &self,
         source: &Clause,
         instance: &Clause,
+        map: &crate::variable_map::VariableMap,
     ) -> Option<AcornValue> {
-        if !source.has_any_variable()
-            || instance.has_any_variable()
-            || source.len() != instance.len()
+        if instance.has_any_variable()
+            || map.specialize_for_replay(source).as_ref() != Some(instance)
         {
             return None;
         }
-        let mut source = source.clone();
-        source.normalize_var_ids_no_flip();
-        let mut map = crate::variable_map::VariableMap::new();
-        for (pattern, actual) in source.literals.iter().zip(&instance.literals) {
-            if pattern.positive != actual.positive {
-                return None;
-            }
-            let before = map.clone();
-            if !(map.match_ground_instance(&pattern.left, &actual.left)
-                && map.match_ground_instance(&pattern.right, &actual.right))
-            {
-                map = before;
-                if !(map.match_ground_instance(&pattern.left, &actual.right)
-                    && map.match_ground_instance(&pattern.right, &actual.left))
-                {
-                    return None;
-                }
-            }
+        // An equality may reverse when it becomes ground. Use the original
+        // substitution, in binder encounter order, without matching it again.
+        let mut ids = vec![];
+        let mut compact = source.clone();
+        for literal in &mut compact.literals {
+            literal.left.normalize_var_ids(&mut ids);
+            literal.right.normalize_var_ids(&mut ids);
         }
-        if map.specialize_for_replay(&source).as_ref() != Some(instance) {
-            return None;
-        }
-        let AcornValue::ForAll(types, body) = self.denormalize(&source) else {
+        let AcornValue::ForAll(types, body) = self.denormalize(&compact) else {
             return None;
         };
-        let args = (0..types.len())
-            .map(|i| Some(self.denormalize_term(map.get(i)?, &mut DisplayVariables::default())))
+        let args = ids
+            .into_iter()
+            .map(|id| {
+                Some(self.denormalize_term(map.get_mapping(id)?, &mut DisplayVariables::default()))
+            })
             .collect::<Option<Vec<_>>>()?;
         let applied = AcornValue::apply(AcornValue::Lambda(types, body), args);
         applied.validate().ok()?;

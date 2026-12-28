@@ -643,6 +643,14 @@ impl Proof<'_> {
         &self,
         choices: &mut ProofChoices,
     ) -> Result<Vec<GroundStep>, CodeGenError> {
+        self.reconstruct_recording(choices, |_, _, _| {})
+    }
+
+    fn reconstruct_recording(
+        &self,
+        choices: &mut ProofChoices,
+        mut record: impl FnMut(ConcreteStepId, &Clause, &VariableMap),
+    ) -> Result<Vec<GroundStep>, CodeGenError> {
         if !matches!(self.all_steps.last(), Some((ProofStepId::Final, s)) if s.finishes_proof()) {
             return Err(CodeGenError::NoProof);
         }
@@ -692,6 +700,11 @@ impl Proof<'_> {
                             base_map
                                 .specialize_for_replay(base)
                                 .ok_or_else(|| CodeGenError::internal("unbound assumption"))?,
+                        );
+                        record(
+                            ConcreteStepId::Assumption(id),
+                            assumption.as_ref().unwrap(),
+                            &base_map,
                         );
                     }
                     inputs
@@ -791,6 +804,10 @@ impl Proof<'_> {
                         .map(|p| (p, VariableMap::new()))
                         .collect()
                 };
+                if original.is_none() && step.rule.is_assumption() && step.clause.has_any_variable()
+                {
+                    record(ConcreteStepId::Output(id), &clause, &map);
+                }
                 needed.require_inputs(step, &inputs)?;
                 pending.push(PendingStep {
                     output: id,
@@ -957,6 +974,13 @@ impl Proof<'_> {
     /// The checker supplies the initial ground assumptions and detects the conflict.
     pub fn make_refutation(&self, bindings: &BindingMap) -> Result<Vec<String>, CodeGenError> {
         let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(self.normalizer)));
+        #[cfg(feature = "bigcert")]
+        let mut applications = HashMap::new();
+        #[cfg(feature = "bigcert")]
+        let steps = self.reconstruct_recording(&mut choices, |id, clause, map| {
+            applications.insert((id, clause.clone()), map.clone());
+        })?;
+        #[cfg(not(feature = "bigcert"))]
         let steps = self.reconstruct_with(&mut choices)?;
         let rendering = choices
             .0
@@ -998,14 +1022,15 @@ impl Proof<'_> {
                 continue;
             }
             #[cfg(feature = "bigcert")]
-            if ConcreteStepId::assumption(id, step) == Some(instance.id)
-                && renderer.append_instance(
+            if let Some(map) = applications.get(&(instance.id, instance.clause.clone())) {
+                if renderer.append_instance(
                     self.generic_clause(instance.id)?,
                     &instance,
+                    map,
                     &mut lines,
-                )?
-            {
-                continue;
+                )? {
+                    continue;
+                }
             }
             renderer.append_step(&instance, true, &mut lines)?;
         }
