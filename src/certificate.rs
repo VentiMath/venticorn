@@ -575,7 +575,6 @@ impl Certificate {
             _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
         };
         let value = Self::evaluate_claim(&claim, project, bindings)?;
-        #[cfg(feature = "bigcert")]
         if let Some((premise, instance)) = symbols
             .applied_premise(&value)
             .map_err(CheckError::Normalization)?
@@ -585,7 +584,6 @@ impl Certificate {
         // Standalone terms use structural parsing. The ordinary lambda
         // lifter still handles closures nested in ground arguments, and a
         // literal true is a no-op rather than a new piece of evidence.
-        #[cfg(feature = "bigcert")]
         let clauses = if value.contains_lambda() || matches!(value, AcornValue::Bool(_)) {
             symbols.proof_clauses(&value)
         } else {
@@ -594,10 +592,6 @@ impl Certificate {
                 .map_err(|why| format!("invalid explicit claim {code:?}: {why}"))
         }
         .map_err(CheckError::Normalization)?;
-        #[cfg(not(feature = "bigcert"))]
-        let clauses = symbols
-            .proof_clauses(&value)
-            .map_err(CheckError::Normalization)?;
         Ok(if clauses.len() == 1 {
             ParsedStep::Claim(clauses.into_iter().next().unwrap())
         } else {

@@ -47,7 +47,6 @@ impl<'a> ProofRenderer<'a> {
         self.generator
             .clause_witnesses(&step.clause, self.normalizer, lines)
     }
-    #[cfg(feature = "bigcert")]
     pub(crate) fn append_instance(
         &mut self,
         application: crate::kernel::certificate_step::Application<'_>,

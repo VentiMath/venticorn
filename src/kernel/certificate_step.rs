@@ -14,7 +14,6 @@ pub(crate) enum ParsedStep {
     // Older source proofs can submit a conjunction. Verify all siblings
     // against the same prior facts before admitting any of them.
     Conjunction(Vec<Clause>),
-    #[cfg(feature = "bigcert")]
     Application {
         premise: Clause,
         instance: Clause,
@@ -22,13 +21,11 @@ pub(crate) enum ParsedStep {
 }
 
 /// A universal clause and its argument bindings before printing a ground step.
-#[cfg(feature = "bigcert")]
 pub(crate) struct Application<'a> {
     pub premise: &'a Clause,
     pub substitution: &'a crate::variable_map::VariableMap,
 }
 
-#[cfg(feature = "bigcert")]
 impl Application<'_> {
     /// Explain a failed specialization without interpreting ill-typed terms
     /// as source values. Inspect only the slots used by this premise.

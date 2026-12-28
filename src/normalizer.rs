@@ -714,7 +714,6 @@ impl Normalizer {
 
     /// Decode a fully applied certificate function. Preserve the argument
     /// slots through substitution, before canonicalizing the lookup key.
-    #[cfg(feature = "bigcert")]
     pub(crate) fn applied_premise(
         &self,
         value: &AcornValue,
@@ -1198,7 +1197,6 @@ impl Normalizer {
 
     /// Reconstruct an explicit application only for a verified ground instance.
     /// Literal order is still the original proof order at this point.
-    #[cfg(feature = "bigcert")]
     pub(crate) fn explicit_instance(
         &self,
         source: &Clause,
@@ -2223,7 +2221,7 @@ impl Normalizer {
     }
 }
 
-#[cfg(all(test, feature = "bigcert"))]
+#[cfg(test)]
 #[test]
 fn explicit_certificate_uses_only_occurring_variable_slots() {
     let x = |i| Term::atom(crate::term::BOOL, Atom::Variable(i));
@@ -2333,7 +2331,7 @@ fn exact_conjunctions_round_trip_through_source_with_separate_binders() {
         .is_err());
 }
 
-#[cfg(all(test, feature = "bigcert"))]
+#[cfg(test)]
 #[test]
 fn explicit_application_preserves_boolean_signs_and_parameter_order() {
     let var = |i| AcornValue::Variable(i, AcornType::Bool);
@@ -2358,7 +2356,7 @@ fn explicit_application_preserves_boolean_signs_and_parameter_order() {
         .all(|lit| !lit.positive && lit.left == lit.right));
 }
 
-#[cfg(all(test, feature = "bigcert"))]
+#[cfg(test)]
 #[test]
 fn a_wrongly_typed_certificate_argument_fails_before_denormalization() {
     let x = Term::atom(crate::term::BOOL, Atom::Variable(4));

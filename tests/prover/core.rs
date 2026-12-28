@@ -1,14 +1,6 @@
 // Modified for Venticorn.
 use super::*;
 
-fn certificate_line<'a>(ground: &'a str, explicit: &'a str) -> &'a str {
-    if cfg!(feature = "bigcert") {
-        explicit
-    } else {
-        ground
-    }
-}
-
 #[test]
 fn test_specialization() {
     let text = r#"
@@ -1227,15 +1219,12 @@ fn test_concrete_proof_with_equality_factoring_mixed_forwards() {
     let expected = if cfg!(feature = "onnx") {
         vec![
             "g(y) != h(y) or f(y) = h(y)",
-            certificate_line("g(y) = h(y)", "function(x0: Foo) { g(x0) = h(x0) }(y)"),
-            certificate_line("f(y) != h(y)", "function(x0: Foo) { f(x0) != h(x0) }(y)"),
+            "function(x0: Foo) { g(x0) = h(x0) }(y)",
+            "function(x0: Foo) { f(x0) != h(x0) }(y)",
         ]
     } else {
         // Congruence already supplies the pointwise equality during replay.
-        vec![certificate_line(
-            "f(y) != h(y)",
-            "function(x0: Foo) { f(x0) != h(x0) }(y)",
-        )]
+        vec!["function(x0: Foo) { f(x0) != h(x0) }(y)"]
     };
     assert_eq!(lines, expected);
     let equality = if cfg!(feature = "onnx") {
@@ -1420,8 +1409,8 @@ fn test_concrete_proof_with_free_variable() {
         lines,
         [
             "let s0: Foo satisfy { true }",
-            certificate_line("f(s0)", "function(x0: Foo) { f(x0) }(s0)"),
-            certificate_line("not f(s0) or g", "function(x0: Foo) { not f(x0) or g }(s0)")
+            "function(x0: Foo) { f(x0) }(s0)",
+            "function(x0: Foo) { not f(x0) or g }(s0)"
         ]
     );
     assert!(proof.indirect.is_empty(), "{proof:?}");
@@ -1628,7 +1617,7 @@ fn test_concrete_proof_of_existence() {
         lines,
         [
             "let s0: Foo satisfy { f(s0) }",
-            certificate_line("not f(s0)", "function(x0: Foo) { not f(x0) }(s0)")
+            "function(x0: Foo) { not f(x0) }(s0)"
         ]
     );
     assert_eq!(c.direct, Vec::<String>::new());
@@ -1669,10 +1658,7 @@ fn test_concrete_proof_of_conjunction_existence() {
         lines,
         [
             "let s0: Foo satisfy { f(s0) and g(s0) }",
-            certificate_line(
-                "not g(s0) or not f(s0)",
-                "function(x0: Foo) { not g(x0) or not f(x0) }(s0)"
-            )
+            "function(x0: Foo) { not g(x0) or not f(x0) }(s0)"
         ]
     );
     assert_eq!(c.direct, Vec::<String>::new());
@@ -1959,10 +1945,7 @@ fn test_concrete_proof_with_duplicate_literals() {
     let lines = cert.proof.expect("successful replay requires proof lines");
     assert_eq!(
         lines,
-        [certificate_line(
-            "not f(Foo.foo, Foo.foo) or not f(Foo.foo, Foo.foo)",
-            "function(x0: Foo, x1: Foo) { not f(x0, x1) or not f(x1, x0) }(Foo.foo, Foo.foo)"
-        )]
+        ["function(x0: Foo, x1: Foo) { not f(x0, x1) or not f(x1, x0) }(Foo.foo, Foo.foo)"]
     );
 }
 
@@ -2073,14 +2056,8 @@ fn test_concrete_proof_using_unimported_function() {
 
     let (_, cert) = check_proof_and_certificate(&mut p, "main", "goal");
     let lines = cert.proof.expect("successful replay requires proof lines");
-    let first = certificate_line(
-        "not lib(foo).g(Foo.foo) or h(Foo.foo)",
-        "function(x0: Foo) { not lib(foo).g(x0) or h(x0) }(Foo.foo)",
-    );
-    let second = certificate_line(
-        "not f(Foo.foo) or lib(foo).g(Foo.foo)",
-        "function(x0: Foo) { not f(x0) or lib(foo).g(x0) }(Foo.foo)",
-    );
+    let first = "function(x0: Foo) { not lib(foo).g(x0) or h(x0) }(Foo.foo)";
+    let second = "function(x0: Foo) { not f(x0) or lib(foo).g(x0) }(Foo.foo)";
     let expected = if cfg!(feature = "onnx") {
         vec![first, "not lib(foo).g(Foo.foo)", second]
     } else {
@@ -2645,7 +2622,6 @@ fn a_later_explicit_false_applies_only_to_the_same_proof_block() {
     );
 }
 
-#[cfg(feature = "bigcert")]
 #[test]
 fn explicit_certificate_replays_a_universal_instance() {
     let mut project = Project::new_mock();
@@ -2667,7 +2643,6 @@ fn explicit_certificate_replays_a_universal_instance() {
     venticorn::checker::Checker::check_cert(&project, &node, &cert).unwrap();
 }
 
-#[cfg(feature = "bigcert")]
 #[test]
 fn explicit_certificate_rejects_a_forged_universal_premise() {
     use venticorn::checker::Checker;
@@ -2687,7 +2662,6 @@ fn explicit_certificate_rejects_a_forged_universal_premise() {
     );
 }
 
-#[cfg(feature = "bigcert")]
 #[test]
 fn explicit_certificate_declares_a_witness_before_using_it() {
     let mut project = Project::new_mock();
@@ -2705,7 +2679,6 @@ fn explicit_certificate_declares_a_witness_before_using_it() {
     venticorn::checker::Checker::check_cert(&project, &node, &cert).unwrap();
 }
 
-#[cfg(feature = "bigcert")]
 #[test]
 fn explicit_premise_distinguishes_repeated_and_independent_binders() {
     use venticorn::checker::Checker;

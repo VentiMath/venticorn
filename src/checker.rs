@@ -624,6 +624,7 @@ impl Checker {
         symbols: &mut crate::normalizer::Normalizer,
     ) -> Result<(), CheckError> {
         self.check_statement(code, project, bindings, Some(premises), symbols)
+            .map(|_| ())
     }
 
     fn check_statement(
@@ -633,9 +634,18 @@ impl Checker {
         bindings: &mut Cow<'_, BindingMap>,
         premises: Option<&crate::normalizer::Normalizer>,
         symbols: &mut crate::normalizer::Normalizer,
-    ) -> Result<(), CheckError> {
+    ) -> Result<Option<String>, CheckError> {
         let step = Certificate::parse_statement(code, project, bindings, premises, symbols)?;
-        self.check_step(step, code, bindings, symbols)
+        // The proof stores a typed application. The editor should show
+        // its ground claim alongside the reason for the universal premise.
+        let display = match &step {
+            ParsedStep::Application { instance, .. } if self.reasons.is_some() => {
+                symbols.clause_source(bindings, instance).ok()
+            }
+            _ => None,
+        };
+        self.check_step(step, code, bindings, symbols)?;
+        Ok(display)
     }
 
     // The checker consumes resolved symbols. It can neither extend the
@@ -650,7 +660,6 @@ impl Checker {
         let clauses: &[Clause] = match step {
             ParsedStep::Claim(ref clause) => std::slice::from_ref(clause),
             ParsedStep::Conjunction(ref clauses) => clauses,
-            #[cfg(feature = "bigcert")]
             ParsedStep::Application { premise, instance } => {
                 return self.check_application(premise, instance)
             }
@@ -689,7 +698,6 @@ impl Checker {
 
     /// An explicit application must name a universal clause already in
     /// this branch. A true conclusion alone cannot justify its premise.
-    #[cfg(feature = "bigcert")]
     fn check_application(
         &mut self,
         mut premise: Clause,
@@ -796,7 +804,7 @@ impl Checker {
                     let init = make_scope.take().expect("initialize lexical scope once");
                     init()
                 });
-                graph
+                let display = graph
                     .check_statement(code, project, scope, premises, symbols)
                     .map_err(|mut err| {
                         let message = match &mut err {
@@ -820,7 +828,13 @@ impl Checker {
                             .take()
                             .unwrap_or(StepReason::Simplification)
                     };
-                    graph.append_explanation(history, code, reason, symbols, scope);
+                    graph.append_explanation(
+                        history,
+                        display.as_deref().unwrap_or(code),
+                        reason,
+                        symbols,
+                        scope,
+                    );
                 }
             }
             Ok(lines.len())
@@ -1007,7 +1021,6 @@ impl Checker {
                 // A ground disjunct refuted by existing facts can be
                 // removed uniformly for every substitution. A failed lookup
                 // (including a literal with variables) proves nothing.
-                #[cfg(feature = "bigcert")]
                 if current.len() > 1 {
                     let mut reduced = current.clone();
                     reduced.literals.retain(|lit| {
@@ -2594,7 +2607,7 @@ fn refutation_can_eliminate_a_pair_when_the_domain_has_a_point() {
     Checker::check_refutation(&project, &node, &[]).unwrap();
 }
 
-#[cfg(all(test, feature = "bigcert"))]
+#[cfg(test)]
 #[test]
 fn explicit_replay_does_not_distribute_an_implication() {
     let project = Project::new_mock();
@@ -2646,7 +2659,7 @@ fn reused_certificate_type_names_cannot_escape_the_line() {
     assert!(matches!(scope, Cow::Borrowed(_)));
 }
 
-#[cfg(all(test, feature = "bigcert"))]
+#[cfg(test)]
 #[test]
 fn universal_reduction_requires_a_refuted_ground_alternative() {
     let premise = Clause::parse("not m1(x0, c0) or c1");
