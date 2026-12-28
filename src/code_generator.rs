@@ -50,9 +50,8 @@ impl<'a> ProofRenderer<'a> {
     #[cfg(feature = "bigcert")]
     pub(crate) fn append_instance(
         &mut self,
-        source: &crate::clause::Clause,
+        application: crate::kernel::certificate_step::Application<'_>,
         step: &crate::proof::GroundStep,
-        map: &crate::variable_map::VariableMap,
         lines: &mut Vec<String>,
     ) -> Result<bool, Error> {
         // Witness declarations and applications must share a single namespace.
@@ -70,7 +69,7 @@ impl<'a> ProofRenderer<'a> {
         }
         let value = self
             .normalizer
-            .explicit_instance(source, &step.clause, map)
+            .explicit_instance(application.premise, &step.clause, application.substitution)
             .ok_or_else(|| {
                 Error::internal("invalid substitution for explicit certificate application")
             })?;
