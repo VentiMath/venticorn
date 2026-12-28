@@ -27,6 +27,19 @@ pub(crate) struct Application<'a> {
 }
 
 impl Application<'_> {
+    /// No substitution may escape its inference scope, including bindings
+    /// for unused slots. The normalizer checks used slots against the premise.
+    pub(crate) fn check_scope(&self) -> Result<(), String> {
+        if let Some((id, _)) = self
+            .substitution
+            .iter()
+            .find(|(_, term)| term.has_any_variable())
+        {
+            return Err(format!("certificate argument x{id} is not ground"));
+        }
+        Ok(())
+    }
+
     /// Explain a failed specialization without interpreting ill-typed terms
     /// as source values. Inspect only the slots used by this premise.
     pub(crate) fn substitution_error(&self) -> String {
@@ -51,4 +64,20 @@ impl Application<'_> {
         }
         "certificate substitution does not reproduce the requested instance".into()
     }
+}
+
+#[test]
+fn an_unused_open_mapping_cannot_escape_the_proof_scope() {
+    let premise = Clause::parse("c0(x0)");
+    let mut values = crate::variable_map::VariableMap::new();
+    values.set(0, crate::term::Term::parse("c1"));
+    values.set(2, crate::term::Term::parse("c2(x1)"));
+    let app = Application {
+        premise: &premise,
+        substitution: &values,
+    };
+    assert_eq!(
+        app.check_scope().unwrap_err(),
+        "certificate argument x2 is not ground"
+    );
 }
