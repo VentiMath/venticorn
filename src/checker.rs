@@ -1708,8 +1708,13 @@ mod tests {
         assert!(checker.check_clause(&Clause::parse("c1 != c2 or c3")));
         checker.insert_clause(&Clause::parse("not c3"));
         assert!(checker.check_clause(&Clause::parse("c1 != c2")));
+        let mut reversed = Checker::new();
+        reversed.insert_clause(&Clause::parse("c4(c1, c2) != c4(c2, c1)"));
+        assert!(reversed.check_clause(&Clause::parse("c1 != c2")));
+
         let mut separate = Checker::new();
-        separate.insert_clause(&Clause::parse("c4(c1, c2) != c4(c2, c1)"));
+        separate.insert_clause(&Clause::parse("c4(c1, c2) != c4(c2, c5)"));
+        assert!(!separate.check_clause(&Clause::parse("c2 != c5")));
         assert!(!separate.check_clause(&Clause::parse("c1 != c2")));
     }
     #[test]

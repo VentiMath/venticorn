@@ -154,18 +154,7 @@ impl Proof<'_> {
                 .get(literal)
                 .ok_or_else(|| CodeGenError::internal("missing function literal"))?;
             let (left, right) = (&target.left, &target.right);
-            if target.positive
-                || left.head() != right.head()
-                || left.get_head_type() != right.get_head_type()
-                || left.args().len() != right.args().len()
-                || argument >= left.args().len()
-                || left
-                    .args()
-                    .iter()
-                    .zip(right.args())
-                    .enumerate()
-                    .any(|(index, (a, b))| (index == argument) != (a != b))
-            {
+            if crate::clause::Clause::differing_argument(target) != Some(argument) {
                 return Err(CodeGenError::internal("invalid injectivity inference"));
             }
             let mut intermediate = source.literals.clone();
@@ -1526,6 +1515,27 @@ mod tests {
             }
         }
         assert_eq!(seen, 2);
+    }
+
+    #[test]
+    fn replay_repeated_disagreement() {
+        let mut set = crate::active_set::ActiveSet::new();
+        let original = ProofStep::mock("c3(x0, x0) != c3(c2, c2) or c4(x0)");
+        let (id, steps) = set.activate(original.clone());
+        let n = Normalizer::new();
+        let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
+        proof.add_step(ProofStepId::Active(id), &original);
+        let step = steps
+            .iter()
+            .find(|s| matches!(s.rule, Rule::Injectivity(_)))
+            .unwrap();
+        let mut map = VariableMap::new();
+        map.set(0, crate::term::Term::parse("c5"));
+        let inputs = proof.reconstruct_step(step, map).unwrap();
+        assert_eq!(
+            inputs[0].1.specialize_clause(&original.clause),
+            Some(Clause::parse("c3(c5, c5) != c3(c2, c2) or c4(c5)"))
+        );
     }
 
     #[test]
