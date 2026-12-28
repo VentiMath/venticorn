@@ -423,118 +423,17 @@ fn both_sides_of_a_specialization_share_one_binding() {
     }
 }
 
+/// Open signatures use the same discrimination index for direct and
+/// fingerprint lookups. Closed term fingerprints retain their range scans.
+pub use super::signature_index::SignatureIndex as TypeFingerprintIndex;
+
+#[cfg(test)]
 use super::{
-    type_expression::{TypeAtom, TypeExpression, TypeView},
-    type_match::TypeMatch,
+    type_expression::{TypeAtom, TypeExpression},
     type_store::TypeStore,
     unifier::Scope,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum TypeCategory {
-    Variable,
-    Function,
-    Constructor(super::closed_type::GroundTypeId),
-}
-impl TypeCategory {
-    fn of(mut t: TypeView<'_>) -> Self {
-        while let Some((f, _)) = t.split_application() {
-            t = f;
-        }
-        match t.atom() {
-            Some(TypeAtom::Variable(_) | TypeAtom::Constrained(..)) => Self::Variable,
-            Some(TypeAtom::Ground(id)) => Self::Constructor(id),
-            None => Self::Function,
-            Some(
-                TypeAtom::Index(..)
-                | TypeAtom::IndexVariable(..)
-                | TypeAtom::Universe
-                | TypeAtom::Class(_)
-                | TypeAtom::Bound(_),
-            ) => {
-                unreachable!("kind checked before indexing")
-            }
-        }
-    }
-}
-/// A companion index for open signatures. Closed term fingerprints retain
-/// their direct compact-ID range scans. Preserve insertion order across buckets.
-pub struct TypeFingerprintIndex<'k, T> {
-    store: &'k TypeStore,
-    entries: Vec<(TypeExpression, T)>,
-    buckets: HashMap<TypeCategory, Vec<usize>>,
-}
-impl<'k, T> TypeFingerprintIndex<'k, T> {
-    pub fn new(store: &'k TypeStore) -> Self {
-        Self {
-            store,
-            entries: vec![],
-            buckets: HashMap::default(),
-        }
-    }
-    pub fn insert(&mut self, ty: TypeExpression, item: T) -> Result<(), &'static str> {
-        self.store.check_type_expression(ty.view())?;
-        self.buckets
-            .entry(TypeCategory::of(ty.view()))
-            .or_default()
-            .push(self.entries.len());
-        self.entries.push((ty, item));
-        Ok(())
-    }
-    pub fn find_unifying(&self, ty: TypeView<'_>) -> Result<Vec<&T>, &'static str> {
-        self.find(ty, false)
-    }
-    /// Return stored signatures of which the query is a specialization.
-    pub fn find_generalizations(&self, ty: TypeView<'_>) -> Result<Vec<&T>, &'static str> {
-        self.find(ty, true)
-    }
-    fn find(&self, ty: TypeView<'_>, directional: bool) -> Result<Vec<&T>, &'static str> {
-        self.store.check_type_expression(ty)?;
-        let category = TypeCategory::of(ty);
-        let mut matches = vec![];
-        let mut visit = |i: usize| -> Result<(), &'static str> {
-            let (p, value) = &self.entries[i];
-            let mut m = TypeMatch::new(self.store);
-            let found = if directional {
-                m.specializes(p.view(), ty)
-            } else {
-                m.unify((Scope::LEFT, p.view()), (Scope::RIGHT, ty))?
-            };
-            if found {
-                matches.push(value);
-            }
-            Ok(())
-        };
-        if category == TypeCategory::Variable {
-            for i in 0..self.entries.len() {
-                visit(i)?;
-            }
-        } else {
-            let mut exact = self
-                .buckets
-                .get(&category)
-                .into_iter()
-                .flatten()
-                .copied()
-                .peekable();
-            for &wild in self
-                .buckets
-                .get(&TypeCategory::Variable)
-                .into_iter()
-                .flatten()
-            {
-                while exact.peek().is_some_and(|&i| i < wild) {
-                    visit(exact.next().unwrap())?;
-                }
-                visit(wild)?;
-            }
-            for i in exact {
-                visit(i)?;
-            }
-        }
-        Ok(matches)
-    }
-}
 #[test]
 fn open_signatures_survive_indexing_in_both_directions() {
     let k = TypeStore::new();
