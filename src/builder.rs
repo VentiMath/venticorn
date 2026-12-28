@@ -75,6 +75,7 @@ pub struct Builder<'a> {
     /// Stop a speculative build when a proof fails. Never publish partial results.
     pub(crate) exit_on_warning: bool,
     pub(crate) operation: &'static str,
+    pub(crate) timeout: Option<f32>,
 
     /// Allow this run to reuse matching proof results when the project permits it.
     pub check_hashes: bool,
@@ -251,6 +252,7 @@ impl<'a> Builder<'a> {
             generator: None,
             exit_on_warning: false,
             operation: "verified",
+            timeout: None,
             check_hashes: true,
             single_goal: None,
             include_declarations: false,

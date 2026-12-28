@@ -74,6 +74,9 @@ enum Command {
         /// Stop after the first unsuccessful goal.
         #[arg(long)]
         fail_fast: bool,
+        /// Override the time allowed for each full proof search.
+        #[arg(long, value_name = "SECONDS")]
+        timeout: Option<f32>,
         /// Use a local generation model in place of saturation.
         #[cfg(feature = "onnx")]
         #[arg(long, value_name = "MODEL_DIR")]
@@ -180,11 +183,16 @@ fn main() -> ExitCode {
         Some(Command::Reprove {
             target,
             fail_fast,
+            timeout,
             line,
             #[cfg(feature = "onnx")]
             generative,
         }) => {
-            let verifier = args.verification.reprove(target).with_fail_fast(fail_fast);
+            let verifier = args
+                .verification
+                .reprove(target)
+                .with_fail_fast(fail_fast)
+                .with_timeout(timeout);
             #[cfg(feature = "onnx")]
             let verifier = if let Some(dir) = generative {
                 verifier.with_generation(dir)

@@ -59,6 +59,7 @@ struct RunOptions {
     dataset: bool,
     fail_fast: bool,
     reprove: bool,
+    timeout: Option<f32>,
 }
 
 /// Configuration for one verification run. Each invocation discovers its
@@ -114,6 +115,12 @@ impl Verifier {
     /// Stop verification at the first unsuccessful goal, including a search warning.
     pub fn with_fail_fast(mut self, enabled: bool) -> Self {
         self.options.fail_fast = enabled;
+        self
+    }
+
+    /// Override the full search time per goal, in seconds. Checked before project loading.
+    pub fn with_timeout(mut self, seconds: Option<f32>) -> Self {
+        self.options.timeout = seconds;
         self
     }
 
@@ -209,6 +216,13 @@ impl Verifier {
 
     /// Validate input policy before discovery or any reads from standard input.
     fn prepare(&self, start: &Path) -> Result<PreparedVerification<'static>, String> {
+        if let Some(t) = self.options.timeout {
+            if !t.is_finite() || t <= 0.0 || self.config.verify {
+                return Err(
+                    "--timeout requires positive finite seconds and an active proof search".into(),
+                );
+            }
+        }
         #[cfg(feature = "onnx")]
         if self.options.generation.is_some()
             && (self.config.cache_policy != CachePolicy::Disabled
@@ -349,6 +363,7 @@ impl PreparedVerification<'_> {
         builder.log_when_slow = self.filtered;
         builder.verbose = self.options.verbose;
         builder.exit_on_warning = self.options.fail_fast;
+        builder.timeout = self.options.timeout;
         builder.operation = if self.options.reprove {
             "reproved"
         } else if self.options.training_dir.is_some() {
@@ -435,6 +450,10 @@ pub struct VerificationArgs {
     /// Reprove every goal using saved premise hints. Warn if full search was needed.
     #[clap(long, visible_alias="nohash", conflicts_with_all = ["cache", "no_cache"])]
     filtered: bool,
+
+    /// Override the time allowed for each full proof search.
+    #[clap(long, value_name = "SECONDS")]
+    timeout: Option<f32>,
 
     /// Search afresh without loading or saving proofs.
     #[clap(long, visible_alias = "full")]
@@ -537,6 +556,7 @@ impl VerificationArgs {
         verifier.named_module = named_module;
         verifier.library = self.library;
         verifier.options.strict = self.strict;
+        verifier.options.timeout = self.timeout;
         verifier.options.training_dir = self.generate_training;
         verifier.append_to = self.append_to;
         verifier
