@@ -3099,6 +3099,11 @@ impl BindingMap {
         constant: &ConstantInstance,
         supplied: usize,
     ) -> bool {
+        // Open formal parameters are not evidence that a call can recover
+        // its arguments. Keep them explicit even for imported signatures.
+        if constant.params.iter().any(AcornType::has_generic) {
+            return false;
+        }
         if let Some(&prefix) = self.imported_inference_prefixes.get(constant.global_name()) {
             return constant.params.len() == 1 && supplied >= prefix;
         }
