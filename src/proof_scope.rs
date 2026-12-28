@@ -44,10 +44,13 @@ impl ProofScope {
             AcornType::Bool => true,
             AcornType::Arbitrary(param) => {
                 self.has_input(ty)
-                    || param
-                        .typeclass
-                        .as_ref()
-                        .is_some_and(|bound| self.providers.contains(bound))
+                    || param.typeclass.as_ref().is_some_and(|bound| {
+                        self.providers.contains(bound)
+                            || self
+                                .ancestors
+                                .get(bound)
+                                .is_some_and(|bases| !bases.is_disjoint(&self.providers))
+                    })
             }
             AcornType::Data(owner, args) => {
                 !ty.has_generic()
