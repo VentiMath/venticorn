@@ -169,3 +169,20 @@ fn structural_matches_recheck_repeated_slots_and_preserve_order() {
     );
     assert!(index.insert(T::bound(0), 4).is_err());
 }
+
+#[test]
+fn a_nested_family_argument_must_match_its_second_occurrence() {
+    use crate::{acorn_type::Datatype, module::ModuleId};
+    let mut k = TypeStore::new();
+    let g = k
+        .declare_constructor(Datatype::new(ModuleId(6), "List".into()), 1)
+        .unwrap();
+    let list = |t| T::atom(TypeAtom::Ground(g)).apply(t).unwrap();
+    let mut index = SignatureIndex::new(&k);
+    let x = T::variable(1);
+    index.insert(list(x.clone()).pi(x).unwrap(), 1).unwrap();
+    for (out, expected) in [(list(T::boolean()), vec![&1]), (T::boolean(), vec![])] {
+        let query = list(list(T::boolean())).pi(out).unwrap();
+        assert_eq!(index.find_generalizations(query.view()).unwrap(), expected);
+    }
+}
