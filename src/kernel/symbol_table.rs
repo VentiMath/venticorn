@@ -111,7 +111,7 @@ impl std::hash::Hash for Application {
 #[derive(Clone)]
 pub struct SymbolTable {
     constants: ConstantMap,
-    types: TypeStore,
+    types: Arc<TypeStore>,
     // Checked applications include aliases with a concrete implementation.
     monomorph_to_id: HashMap<Application, (Symbol, ClosedType)>,
 
@@ -127,7 +127,7 @@ impl SymbolTable {
     pub fn new() -> Self {
         Self {
             constants: ConstantMap::new(),
-            types: TypeStore::new(),
+            types: Arc::new(TypeStore::new()),
             id_to_monomorph: vec![],
             monomorph_to_id: HashMap::new(),
             global_types: vec![],
@@ -380,11 +380,17 @@ impl SymbolTable {
         data: crate::acorn_type::Datatype,
         arity: usize,
     ) -> Result<super::closed_type::GroundTypeId, &'static str> {
-        self.types.declare_constructor(data, arity)
+        Arc::make_mut(&mut self.types).declare_constructor(data, arity)
     }
 
     pub fn add_type(&mut self, acorn_type: &AcornType) -> ClosedType {
-        self.types.add_type(acorn_type)
+        // A hit must not detach the shared declarations of a replay branch.
+        if Arc::strong_count(&self.types) > 1 {
+            if let Some(id) = self.types.lookup(acorn_type) {
+                return id;
+            }
+        }
+        Arc::make_mut(&mut self.types).add_type(acorn_type)
     }
 
     /// Resolve a type without assigning a new identity.
@@ -669,7 +675,7 @@ impl SymbolTable {
 
 impl SymbolTable {
     pub(super) fn capture_scope(&mut self, scope: &crate::proof_scope::ProofScope) {
-        self.types.capture_scope(scope);
+        Arc::make_mut(&mut self.types).capture_scope(scope);
     }
 }
 
@@ -739,4 +745,16 @@ fn equal_spellings_in_distinct_modules_retain_their_own_global_identity() {
     assert_ne!(seen[0].0, seen[1].0);
     assert_ne!(seen[0].1, seen[1].1);
     assert_ne!(seen[0].2, seen[1].2);
+}
+
+#[test]
+fn cloned_symbol_tables_share_types_until_the_first_new_declaration() {
+    let base = SymbolTable::new();
+    let mut branch = base.clone();
+    assert_eq!(branch.add_type(&AcornType::Bool), crate::term::BOOL);
+    assert!(Arc::ptr_eq(&base.types, &branch.types));
+    let local = AcornType::Arbitrary(crate::acorn_type::TypeParam::unconstrained("T"));
+    branch.add_type(&local);
+    assert!(!Arc::ptr_eq(&base.types, &branch.types));
+    assert!(base.get_closed_type(&local).is_err());
 }
