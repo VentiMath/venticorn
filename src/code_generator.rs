@@ -108,14 +108,45 @@ impl<'a> ProofRenderer<'a> {
     }
 }
 
+/// Names belong to one proof, even when individual statements use different binders.
+#[derive(Default)]
+struct WitnessNames {
+    next: u32,
+    by_id: std::collections::HashMap<crate::atom::AtomId, (String, AcornType)>,
+}
+impl WitnessNames {
+    /// Choose a fresh name in this proof. Sibling declarations are reserved
+    /// together, before formatting the condition that refers to them.
+    fn reserve(
+        &mut self,
+        bindings: &BindingMap,
+        id: crate::atom::AtomId,
+        ty: &AcornType,
+    ) -> Result<String, Error> {
+        if let Some((name, previous)) = self.by_id.get(&id) {
+            return if previous == ty {
+                Ok(name.clone())
+            } else {
+                Err(Error::synthetic(name))
+            };
+        }
+        loop {
+            let name = format!("s{}", self.next);
+            self.next += 1;
+            if !bindings.name_in_use(&name) && !bindings.hidden_at_goal(&name) {
+                self.by_id.insert(id, (name.clone(), ty.clone()));
+                return Ok(name);
+            }
+        }
+    }
+}
 /// Render proof terms with the aliases and visibility of one source position.
 pub struct CodeGenerator<'a> {
     bindings: &'a BindingMap,
     var_names: Vec<String>,
     next_x: u32,
     next_k: u32,
-    next_s: u32,
-    witnesses: std::collections::HashMap<crate::atom::AtomId, (String, AcornType)>,
+    witnesses: WitnessNames,
 }
 
 impl<'a> CodeGenerator<'a> {
@@ -125,8 +156,7 @@ impl<'a> CodeGenerator<'a> {
             var_names: Vec::new(),
             next_x: 0,
             next_k: 0,
-            next_s: 0,
-            witnesses: std::collections::HashMap::new(),
+            witnesses: WitnessNames::default(),
         }
     }
 
@@ -276,28 +306,12 @@ impl<'a> CodeGenerator<'a> {
         }
     }
 
-    /// Choose a fresh name in this proof. Sibling declarations are reserved
-    /// together, before formatting the condition that refers to them.
     fn reserve_witness(
         &mut self,
         id: crate::atom::AtomId,
         ty: &AcornType,
     ) -> Result<String, Error> {
-        if let Some((name, previous)) = self.witnesses.get(&id) {
-            return if previous == ty {
-                Ok(name.clone())
-            } else {
-                Err(Error::synthetic(name))
-            };
-        }
-        loop {
-            let name = format!("s{}", self.next_s);
-            self.next_s += 1;
-            if !self.bindings.name_in_use(&name) && !self.bindings.hidden_at_goal(&name) {
-                self.witnesses.insert(id, (name.clone(), ty.clone()));
-                return Ok(name);
-            }
-        }
+        self.witnesses.reserve(self.bindings, id, ty)
     }
 
     fn define_witnesses(
@@ -312,7 +326,11 @@ impl<'a> CodeGenerator<'a> {
                 .map_err(Error::Synthetic)?;
             for group in groups {
                 let first = group.ids()[0];
-                if group.ids().iter().all(|id| self.witnesses.contains_key(id)) {
+                if group
+                    .ids()
+                    .iter()
+                    .all(|id| self.witnesses.by_id.contains_key(id))
+                {
                     continue;
                 }
                 // A definition can reference an earlier group whose
@@ -593,7 +611,7 @@ impl<'a> CodeGenerator<'a> {
     /// Keep the supplied argument count with the decision to omit actual types.
     fn constant_to_expr(&self, c: &ConstantInstance, supplied: usize) -> Result<Expression, Error> {
         if let Some(id) = c.global_name().synthetic_id() {
-            if let Some((name, ty)) = self.witnesses.get(&id) {
+            if let Some((name, ty)) = self.witnesses.by_id.get(&id) {
                 if c.params.is_empty() && ty == &c.instance_type {
                     return Ok(Expression::generate_identifier(name));
                 }
