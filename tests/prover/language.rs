@@ -885,3 +885,19 @@ fn infer_a_generic_value_from_either_side_of_comparison() {
     "#,
     );
 }
+
+#[test]
+fn replay_a_witness_under_the_original_class_bound() {
+    verify_succeeds(
+        r#"
+    typeclass T: Grp {
+        1: T
+    }
+    define has_finite_order[T: Grp](x: T) -> Bool { axiom }
+    let is_torsion_free[T: Grp] = forall(x: T) { not has_finite_order(x) or x = T.1 }
+    theorem goal[G: Grp] {
+        not is_torsion_free[G] implies exists(y: G) { has_finite_order(y) and y != G.1 }
+    }
+    "#,
+    );
+}
