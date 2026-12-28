@@ -183,7 +183,7 @@ pub struct ModuleId(pub u16);
 impl ModuleId {
     pub const MAX: Self = Self(u16::MAX);
     /// Reserved slot for identities with no declaring module.
-    pub const UNUSED: Self = Self(0);
+    pub const UNUSED: Self = Self::MAX;
     /// Compatibility spelling. The local name determines witness identity.
     pub const SKOLEM: Self = Self::UNUSED;
     pub const FIRST_NORMAL: Self = Self(1);
@@ -197,7 +197,10 @@ impl ModuleId {
     }
 
     pub(crate) fn from_index(index: usize) -> Option<Self> {
-        u16::try_from(index).ok().map(Self)
+        u16::try_from(index)
+            .ok()
+            .map(Self)
+            .filter(|id| *id != Self::UNUSED)
     }
 }
 
@@ -356,12 +359,13 @@ mod fingerprint_tests {
     }
     #[test]
     fn module_ids_do_not_wrap_into_generated_terms() {
-        assert_eq!(ModuleId::UNUSED.index(), 0);
+        assert_eq!(ModuleId::UNUSED, ModuleId::MAX);
         assert_eq!(ModuleId::SKOLEM, ModuleId::UNUSED);
-        assert!(ModuleId::UNUSED < ModuleId::FIRST_NORMAL);
+        assert_ne!(ModuleId::UNUSED, ModuleId::FIRST_NORMAL);
         assert_eq!(ModuleId::FIRST_NORMAL.index(), 1);
         let max = usize::from(u16::MAX);
-        assert_eq!(ModuleId::from_index(max), Some(ModuleId::MAX));
+        assert_eq!(ModuleId::from_index(max - 1), Some(ModuleId(u16::MAX - 1)));
+        assert_eq!(ModuleId::from_index(max), None);
         assert_eq!(ModuleId::from_index(max + 1), None);
         assert_eq!(ModuleId::MAX.to_string(), "65535");
     }

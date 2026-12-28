@@ -169,7 +169,7 @@ impl Source {
 
     pub fn mock() -> Source {
         Source {
-            module: crate::module::ModuleId(0),
+            module: crate::module::ModuleId::UNUSED,
             range: Range::default(),
             source_type: SourceType::Anonymous,
             importable: true,
