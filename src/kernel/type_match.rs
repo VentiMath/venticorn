@@ -520,3 +520,38 @@ fn a_nested_result_may_use_its_own_binder_but_cannot_capture_an_outer_one() {
         Ok(target.clone())
     );
 }
+
+#[test]
+fn matching_a_parameterized_input_requires_evidence_for_its_element() {
+    use super::type_expression::TypeExpression as T;
+    use crate::{
+        acorn_type::{Datatype, Typeclass},
+        module::ModuleId,
+        proof_scope::ProofScope,
+    };
+    let mut k = TypeStore::new();
+    let m = ModuleId(9);
+    let class = Typeclass {
+        module_id: m,
+        name: "Group".into(),
+    };
+    let c = k.add_typeclass(&class);
+    let mut scope = ProofScope::default();
+    scope.record_instance(m, "Member", &class);
+    k.capture_scope(&scope);
+    let wrap = k
+        .declare_constructor(Datatype::new(m, "Wrap".into()), 1)
+        .unwrap();
+    let make = |t| T::atom(TypeAtom::Ground(wrap)).apply(t).unwrap();
+    let pattern = make(T::atom(TypeAtom::Constrained(0, c)));
+    for (name, accepted) in [("Member", true), ("Unknown", false)] {
+        let id = k
+            .declare_constructor(Datatype::new(m, name.into()), 0)
+            .unwrap();
+        let target = make(T::atom(TypeAtom::Ground(id)));
+        assert_eq!(
+            TypeMatch::new(&k).specializes(pattern.view(), target.view()),
+            accepted
+        );
+    }
+}
