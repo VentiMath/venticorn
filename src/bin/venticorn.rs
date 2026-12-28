@@ -45,6 +45,8 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
+    /// List library modules in import order without verifying them.
+    List,
     /// Remove redundant proof steps in a module, or the whole library if omitted.
     Clean { module: Option<String> },
     /// Start the language server.
@@ -121,6 +123,30 @@ fn main() -> ExitCode {
     let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
     let mut supplied = None;
     match args.command {
+        Some(Command::List) => {
+            let result = std::env::current_dir()
+                .map_err(|e| e.to_string())
+                .and_then(|start| {
+                    let project = match args.verification.library() {
+                        Some(path) => Project::from_library_root(start.join(path)),
+                        None => Project::new_from_directory_search(&start),
+                    }
+                    .map_err(|e| e.to_string())?;
+                    project.source_modules().map_err(|e| e.to_string())
+                });
+            return match result {
+                Ok(names) => {
+                    for name in names {
+                        println!("{name}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(message) => {
+                    eprintln!("Could not list modules. {message}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Some(Command::Clean { module }) => {
             let result = std::env::current_dir()
                 .map_err(|e| e.to_string())

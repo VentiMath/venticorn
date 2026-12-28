@@ -74,13 +74,17 @@ fn invalid_module_filename_reports_error_instead_of_panicking() {
 }
 
 #[test]
-fn discovery_only_skips_named_problems_subdirectories() {
+fn discovery_includes_exercises_and_surfaces_their_errors() {
     let directory = TestDirectory::new();
     let root = directory.0.join("problems_project");
     fs::create_dir_all(root.join("problems")).unwrap();
     fs::write(root.join("main.ac"), "theorem trivial { true }").unwrap();
     fs::write(root.join("problems.ac"), "theorem trivial { true }").unwrap();
-    fs::write(root.join("problems/broken.ac"), "theorem unfinished {").unwrap();
+    fs::write(
+        root.join("problems/broken.ac"),
+        "theorem unfinished { false }",
+    )
+    .unwrap();
     let mut project = Project::new(root.to_str().unwrap());
 
     project.add_all_targets().unwrap();
@@ -93,8 +97,8 @@ fn discovery_only_skips_named_problems_subdirectories() {
         .is_some());
     assert!(project
         .get_env_by_ref(&ModuleRef::Name("problems.broken".to_string()))
-        .is_none());
-    assert_eq!(project.sync_build().0, BuildStatus::Good);
+        .is_some());
+    assert_eq!(project.sync_build().0, BuildStatus::Warning);
 }
 
 #[test]
