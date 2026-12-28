@@ -23,6 +23,7 @@ struct Declaration {
 /// Intern normalized surface declarations and their closed kernel structure.
 #[derive(Clone)]
 pub struct TypeStore {
+    index_domains: HashMap<GroundTypeId, ClosedType>,
     arities: HashMap<GroundTypeId, usize>,
     datatypes: HashMap<Datatype, GroundTypeId>,
     arbitrary: HashMap<TypeParam, GroundTypeId>,
@@ -43,6 +44,7 @@ impl TypeStore {
     pub fn new() -> TypeStore {
         let mut map = TypeStore {
             arbitrary: HashMap::new(),
+            index_domains: HashMap::new(),
             arities: HashMap::new(),
             datatypes: HashMap::new(),
             composite: HashMap::new(),
@@ -528,5 +530,29 @@ impl TypeStore {
     pub fn constructor_arity(&self, id: GroundTypeId) -> Option<usize> {
         (self.get_ground_type_id(id.to_closed_type()) == Some(id))
             .then(|| self.arities.get(&id).copied().unwrap_or(0))
+    }
+}
+
+impl TypeStore {
+    pub fn declare_indexed_family(
+        &mut self,
+        data: Datatype,
+        domain: ClosedType,
+    ) -> Result<GroundTypeId, &'static str> {
+        if self.closed_type(domain).is_none() || domain == EMPTY {
+            return Err("invalid index domain");
+        }
+        if let Some(id) = self.datatype_to_ground_id(&data) {
+            if self.index_domains.get(&id) == Some(&domain) {
+                return Ok(id);
+            }
+            return Err("conflicting family declaration");
+        }
+        let id = self.declare_constructor(data, 1)?;
+        self.index_domains.insert(id, domain);
+        Ok(id)
+    }
+    pub fn index_domain(&self, id: GroundTypeId) -> Option<ClosedType> {
+        self.index_domains.get(&id).copied()
     }
 }

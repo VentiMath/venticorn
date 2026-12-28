@@ -9,6 +9,10 @@ use super::{
 pub enum TypeAtom {
     Ground(GroundTypeId),
     Universe,
+    /// A value argument in a family such as Fin[n]. The domain is checked
+    /// against the family declaration before a match can bind the argument.
+    IndexVariable(u16, ClosedType),
+    Index(super::symbol::Symbol, ClosedType),
     Variable(u16),
     /// A free type parameter with a required instance in the captured proof scope.
     Constrained(u16, super::type_store::TypeclassId),
@@ -203,7 +207,18 @@ impl TypeStore {
             if self.constructor_arity(g) != Some(args.len()) {
                 return Err("unknown type or incorrect arity");
             }
-            work.extend(args);
+            if let Some(domain) = self.index_domain(g) {
+                match args[0].atom() {
+                    Some(TypeAtom::Index(_, ty) | TypeAtom::IndexVariable(_, ty))
+                        if ty == domain =>
+                    {
+                        ()
+                    }
+                    _ => return Err("expected a value of the declared index type"),
+                }
+            } else {
+                work.extend(args);
+            }
         }
         Ok(())
     }
@@ -256,7 +271,7 @@ fn open_arguments_are_types_but_not_closed_handles() {
 impl TypeAtom {
     pub fn parameter(self) -> Option<u16> {
         match self {
-            Self::Variable(i) | Self::Constrained(i, _) => Some(i),
+            Self::Variable(i) | Self::Constrained(i, _) | Self::IndexVariable(i, _) => Some(i),
             _ => None,
         }
     }
