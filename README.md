@@ -247,3 +247,22 @@ Run `cargo run --release --bin profile_generation -- MODEL_DIR MODULE --goal 0` 
 ### Reproving from scratch
 
 Use `venticorn reprove [TARGET]` to search and check fresh certificates without reading or updating the proof cache. Add `--line N` for a single source line. In builds with ONNX, `venticorn reprove MODULE --generative MODEL_DIR` selects the local generative prover. Every proposed line is checked in the goal's scope. A completed proof must replay before it counts as verified. A model error or a search that runs out of time cannot verify a goal.
+
+## Measuring certificate replay
+
+Run these commands in a library with a known source revision. Replace `main` with a module in that library.
+
+```sh
+cargo build --locked --release --bin venticorn --bin profile_reverify
+target/release/venticorn reprove main --write-cache
+target/release/profile_reverify main
+```
+
+The second command replaces the module’s saved proofs after successful search.
+Omit it when comparing builds on an existing proof set. Give both builds the
+same source and saved proofs, alternate their order, and compare median CPU
+time across successful runs. Check the goal and certificate counts before
+interpreting timings. The profiler fails if any proof is missing or invalid.
+
+To inspect one obligation, use `venticorn select main:2` or
+`venticorn reverify main 2`. The equivalent flag is `--line 2`.
