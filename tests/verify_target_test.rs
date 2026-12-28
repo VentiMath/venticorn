@@ -1930,3 +1930,27 @@ fn supplied_certificate_cannot_fall_back_to_saved_evidence() {
     let quoted = run(r#"{"goal":"identity","proof":["a'b"]}"#, "debug");
     assert!(text(&quoted).contains(r#"a'\''b"#), "{quoted:?}");
 }
+
+#[test]
+fn newer_certificate_stores_are_neither_replayed_nor_replaced() {
+    let fixture = Fixture::new("future_manifest");
+    let root = fixture.0.join("library/.venticorn-cache/certificates");
+    assert!(fixture.run(&["--certs", "main"]).status.success());
+    let path = root.join("manifest.json");
+    let proof = root.join("main.jsonl");
+    let future = br#"{"index":[],"version":999}"#;
+    fs::write(&path, future).unwrap();
+    fs::write(&proof, "unknown proof format").unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let result = fixture.run(&[mode, "main"]);
+        assert!(!result.status.success());
+        assert!(
+            text(&result).contains("update Venticorn"),
+            "{}",
+            text(&result)
+        );
+        assert_eq!(fs::read(&path).unwrap(), future);
+        assert_eq!(fs::read_to_string(&proof).unwrap(), "unknown proof format");
+        assert!(!root.join(".partial").exists());
+    }
+}

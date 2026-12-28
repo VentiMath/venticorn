@@ -62,6 +62,15 @@ impl Manifest {
         Self::from_bytes(&std::fs::read(path)?)
     }
 
+    /// An unreadable or malformed current inventory is advisory. A future
+    /// inventory protects every file in the store, including partial results.
+    pub(crate) fn compatible(directory: &Path) -> io::Result<Self> {
+        match Self::load(directory) {
+            Err(error) if error.kind() == io::ErrorKind::Unsupported => Err(error),
+            result => Ok(result.unwrap_or_default()),
+        }
+    }
+
     /// Publish the inventory beside this directory's certificates.
     pub fn save(&self, directory: &Path) -> io::Result<()> {
         let path = directory.join("manifest.json");
@@ -76,7 +85,24 @@ impl Manifest {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
-        let mut value: Self = serde_json::from_slice(bytes)?;
+        // A newer writer may add fields or change the module structure.
+        // Check its version independently of our strict schema on parse errors.
+        let parsed = serde_json::from_slice::<Self>(bytes);
+        let version = match &parsed {
+            Ok(v) => v.version,
+            Err(_) => {
+                #[derive(Deserialize)]
+                struct Header {
+                    version: u32,
+                }
+                serde_json::from_slice::<Header>(bytes).map_or(0, |h| h.version)
+            }
+        };
+        if version > VERSION {
+            return Err(io::Error::new(io::ErrorKind::Unsupported,
+                format!("certificate manifest version {version} requires a newer Venticorn (supported through {VERSION}). Please update Venticorn.")));
+        }
+        let mut value = parsed?;
         if !(1..=VERSION).contains(&value.version) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -171,8 +197,13 @@ fn loading_an_absent_inventory_does_not_create_build_products() {
 #[test]
 fn a_future_inventory_cannot_be_accepted_as_a_current_one() {
     let err = Manifest::from_bytes(br#"{"version":3,"modules":{}}"#).unwrap_err();
-    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(err.kind(), io::ErrorKind::Unsupported);
     assert!(err.to_string().contains("version 3"));
+    let newer = br#"{"future":true,"version":999,"modules":[]}"#;
+    assert_eq!(
+        Manifest::from_bytes(newer).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
 }
 
 #[cfg(test)]

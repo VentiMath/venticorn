@@ -837,9 +837,12 @@ impl Project {
         hashes
     }
 
-    fn certificate_manifest(&self) -> Option<crate::manifest::Manifest> {
-        let root = self.persistent_cache.as_ref()?.certificate_root(false)?;
-        crate::manifest::Manifest::load(&root).ok()
+    fn certificate_manifest(&self) -> std::io::Result<Option<crate::manifest::Manifest>> {
+        self.persistent_cache
+            .as_ref()
+            .and_then(|c| c.certificate_root(false))
+            .map(|root| crate::manifest::Manifest::compatible(&root))
+            .transpose()
     }
 
     fn sources_match(&self, id: ModuleId, manifest: &crate::manifest::Manifest) -> bool {

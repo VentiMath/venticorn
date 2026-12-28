@@ -101,6 +101,7 @@ impl CertificateCache {
         root: &Path,
         selected: impl Fn(&ModuleRef) -> bool,
     ) -> io::Result<()> {
+        crate::manifest::Manifest::compatible(root)?;
         let partial = root.join(".partial");
         for (module, entries) in &self.modules {
             if entries.certs.is_empty() || !selected(module) {
@@ -126,7 +127,7 @@ impl CertificateCache {
         complete: bool,
     ) -> io::Result<()> {
         ensure_directory(root)?;
-        let saved = crate::manifest::Manifest::load(root).unwrap_or_default();
+        let saved = crate::manifest::Manifest::compatible(root)?;
         let mut manifest = if complete {
             crate::manifest::Manifest::new()
         } else {
