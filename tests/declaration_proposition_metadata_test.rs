@@ -52,7 +52,7 @@ fn definition_propositions_keep_ordered_phantom_formals_from_the_declaration() {
         let SourceType::ConstantDefinition(value, name) = &prop.source.source_type else {
             continue;
         };
-        let AcornValue::Constant(constant) = value else {
+        let AcornValue::Constant(constant) = value.as_ref() else {
             panic!("definition identity")
         };
         assert_eq!(constant.instance_type, AcornType::Bool);

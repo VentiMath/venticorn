@@ -345,10 +345,11 @@ mod definition_tests {
         assert_eq!(partial.source.depth, 4);
         assert_eq!(partial.source.range, source.range);
         assert_eq!(partial.source.importable, source.importable);
-        let SourceType::ConstantDefinition(AcornValue::Constant(reference), _) =
-            &partial.source.source_type
-        else {
+        let SourceType::ConstantDefinition(payload, _) = &partial.source.source_type else {
             panic!("definition metadata retained")
+        };
+        let AcornValue::Constant(reference) = payload.as_ref() else {
+            panic!("expected a constant")
         };
         assert_eq!(reference.params[0], AcornType::Variable(formals[0].clone()));
         assert_eq!(reference.params[1], AcornType::Bool);

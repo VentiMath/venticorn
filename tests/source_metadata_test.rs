@@ -81,7 +81,7 @@ fn source_constructors_preserve_location_exportability_and_contextual_roles() {
         ),
         (
             Source::constant_definition(ModuleId(7), range, 3, definition.clone(), "value"),
-            SourceType::ConstantDefinition(definition.clone(), "value".into()),
+            SourceType::ConstantDefinition(definition.clone().into(), "value".into()),
             false,
         ),
         (

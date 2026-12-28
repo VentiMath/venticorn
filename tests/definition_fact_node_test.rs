@@ -26,7 +26,7 @@ fn parsed_definitions_keep_their_complete_declaration_view_and_proof_behavior() 
             panic!("definition source")
         };
         assert_eq!(proposition.params, env.bindings.get_params(name));
-        assert_eq!(definition.potential().clone().to_generic_value(), *value);
+        assert_eq!(definition.potential().clone().to_generic_value(), **value);
         assert_eq!(
             definition.definition(),
             env.bindings.get_definition(name).unwrap()

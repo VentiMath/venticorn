@@ -362,7 +362,7 @@ impl Proposition {
         let source = match &self.source.source_type {
             SourceType::ConstantDefinition(value, name) => Source {
                 source_type: SourceType::ConstantDefinition(
-                    value.instantiate(substitutions),
+                    value.instantiate(substitutions).into(),
                     name.clone(),
                 ),
                 ..self.source.clone()
@@ -430,7 +430,7 @@ mod explicit_parameters_tests {
             )
         };
         let source = Source {
-            source_type: SourceType::ConstantDefinition(flag(formal.clone()), "flag".into()),
+            source_type: SourceType::ConstantDefinition(flag(formal.clone()).into(), "flag".into()),
             ..Source::mock()
         };
         let mut prop = Proposition::generic(
@@ -470,7 +470,7 @@ mod explicit_parameters_tests {
             module: ModuleId(7),
             depth: 3,
             importable: true,
-            source_type: SourceType::ConstantDefinition(value.clone(), "flag".into()),
+            source_type: SourceType::ConstantDefinition(value.clone().into(), "flag".into()),
             ..Source::mock()
         };
         let original = Proposition::generic(value, vec![t.clone(), u.clone(), v.clone()], source)
@@ -485,7 +485,7 @@ mod explicit_parameters_tests {
         let SourceType::ConstantDefinition(defined, _) = &partial.source.source_type else {
             panic!("definition")
         };
-        assert_eq!(defined, &partial.value);
+        assert_eq!(defined.as_ref(), &partial.value);
         assert_eq!(partial.source.module, original.source.module);
         assert_eq!(partial.source.range, original.source.range);
         assert_eq!(partial.source.depth, original.source.depth);

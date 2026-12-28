@@ -24,7 +24,7 @@ fn fixed_output_conversion_rejects_every_unresolved_metadata_channel() {
         Proposition::new(
             AcornValue::Bool(false),
             Source {
-                source_type: SourceType::ConstantDefinition(generic_value, "flag".into()),
+                source_type: SourceType::ConstantDefinition(generic_value.into(), "flag".into()),
                 ..source
             },
         ),
