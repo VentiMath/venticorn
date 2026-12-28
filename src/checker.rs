@@ -677,6 +677,12 @@ impl Checker {
     ) -> Result<(Vec<(String, AcornType)>, Option<Vec<crate::atom::AtomId>>), CheckError> {
         let evaluator = crate::evaluator::Evaluator::for_scope(project, bindings, None);
         let mut stack = crate::stack::Stack::new();
+        // A proof step can introduce local names, never a new type scheme.
+        if !declaration.type_params.is_empty() {
+            return Err(CheckError::Unsupported(
+                "certificate witnesses require fixed types".into(),
+            ));
+        }
         let (names, types) = evaluator.bind_args(&mut stack, &declaration.declarations, None)?;
         if names.is_empty() || names.iter().any(|name| bindings.hidden_at_goal(name)) {
             return Err(CheckError::Unsupported(

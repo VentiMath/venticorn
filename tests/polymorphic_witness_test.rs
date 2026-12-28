@@ -1,0 +1,54 @@
+// Modified for Venticorn. Verify existence and subsequent concrete use together.
+use venticorn::builder::BuildStatus;
+use venticorn::project::Project;
+
+fn check(source: &str) -> BuildStatus {
+    let mut p = Project::new_mock();
+    p.mock("/mock/main.ac", source);
+    p.expect_ok("main");
+    p.sync_build_report().status
+}
+
+#[test]
+fn chooses_an_empty_list_at_each_type() {
+    assert_eq!(
+        check(
+            r#"
+        inductive List[T] {
+            nil
+            cons(T, List[T])
+        }
+        let witness[T]: List[T] satisfy { witness = List.nil[T] }
+        let bool_witness: List[Bool] = witness[Bool]
+        theorem test_witness { bool_witness = List.nil[Bool] }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn chooses_the_input_in_a_rigid_scope() {
+    assert_eq!(
+        check(
+            r#"
+        let identity[T](x: T) -> r: T satisfy { r = x }
+        let bool_id: Bool = identity[Bool](true)
+        theorem test_identity { bool_id = true }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn a_witness_cannot_prove_its_own_existence() {
+    assert_eq!(
+        check("let impossible[T](x: T) -> r: T satisfy { r != r }"),
+        BuildStatus::Warning
+    );
+    assert_eq!(
+        check("let impossible[T]: T satisfy { impossible != impossible }"),
+        BuildStatus::Warning
+    );
+}

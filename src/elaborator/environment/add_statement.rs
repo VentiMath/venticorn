@@ -832,10 +832,10 @@ impl Environment {
             definition_range,
         );
 
-        let (_, mut arg_names, mut arg_types, condition, _) =
+        let (type_params, mut arg_names, mut arg_types, condition, _) =
             self.bindings.evaluate_scoped_with_tokens(
                 &[],
-                &[],
+                &fss.type_params,
                 &fss.declarations,
                 None,
                 &fss.condition,
@@ -865,7 +865,7 @@ impl Environment {
         let block = Block::new(
             project,
             &self,
-            vec![],
+            type_params.clone(),
             block_args,
             BlockParams::FunctionSatisfy(
                 unbound_condition.clone(),
@@ -883,14 +883,13 @@ impl Environment {
             .bindings
             .add_unqualified_constant(
                 fss.name_token.text(),
-                vec![],
+                type_params.clone(),
                 function_type,
                 None,
                 statement.to_string(),
             )
             .clone()
-            .resolved()
-            .ok_or_else(|| fss.name_token.error("expected a monomorphic function"))?;
+            .to_generic_value();
         let function_term = AcornValue::apply(
             function_constant.clone(),
             arg_types
@@ -902,8 +901,9 @@ impl Environment {
         let return_bound = unbound_condition.bind_values(num_args, num_args, &[function_term]);
         let external_condition = AcornValue::ForAll(arg_types, Box::new(return_bound));
 
-        let prop = Proposition::monomorphic(
+        let prop = Proposition::generic(
             external_condition,
+            type_params,
             Source::constant_definition(
                 self.module_id,
                 definition_range,
@@ -911,8 +911,9 @@ impl Environment {
                 function_constant,
                 fss.name_token.text().to_owned(),
             ),
-        )
-        .map_err(|error| statement.error(&error))?;
+        );
+        prop.validate_params()
+            .map_err(|error| statement.error(&error))?;
 
         let index = self.push_node(Node::new_block(project, self, block, Some(prop)));
         self.add_node_lines(index, &statement.range());
@@ -2161,6 +2162,72 @@ impl Environment {
         statement: &Statement,
         vss: &VariableSatisfyStatement,
     ) -> elaboration::Result<()> {
+        if !vss.type_params.is_empty() {
+            let [decl] = vss.declarations.as_slice() else {
+                return Err(statement.error("expected one generic witness"));
+            };
+            let token = decl.token();
+            token.check_not_reserved()?;
+            self.bindings
+                .check_unqualified_name_available(token.text(), statement)?;
+            let (params, _, mut types, condition, _) = self.bindings.evaluate_scoped_with_tokens(
+                &[],
+                &vss.type_params,
+                &vss.declarations,
+                None,
+                &vss.condition,
+                None,
+                None,
+                project,
+                Some(&mut self.token_map),
+            )?;
+            let condition = condition.ok_or_else(|| statement.error("missing condition"))?;
+            if condition.get_type() != AcornType::Bool {
+                return Err(vss.condition.error("condition must be a boolean"));
+            }
+            let ty = types
+                .pop()
+                .ok_or_else(|| statement.error("missing witness type"))?;
+            // Prove existence with rigid types before making the chosen name visible.
+            let block = Block::new(
+                project,
+                self,
+                params.clone(),
+                vec![],
+                BlockParams::FunctionSatisfy(condition.clone(), ty.clone(), vss.condition.range()),
+                &statement.first_token,
+                &statement.last_token,
+                None,
+            )?;
+            let name = LocalName::unqualified(token.text());
+            self.bindings
+                .definition_targets
+                .insert(name.clone(), token.range());
+            self.bindings
+                .definition_ranges
+                .insert(name, statement.range());
+            let chosen = self
+                .bindings
+                .add_unqualified_constant(
+                    token.text(),
+                    params.clone(),
+                    ty,
+                    None,
+                    statement.to_string(),
+                )
+                .clone()
+                .to_generic_value();
+            let mut source = Source::anonymous(self.module_id, statement.range(), self.depth);
+            source.importable = true;
+            let contract =
+                Proposition::generic(condition.bind_values(0, 0, &[chosen]), params, source);
+            contract
+                .validate_params()
+                .map_err(|e| statement.error(&e))?;
+            let index = self.push_node(Node::new_block(project, self, block, Some(contract)));
+            self.add_node_lines(index, &statement.range());
+            return Ok(());
+        }
         // We need to prove the general existence claim
         let mut stack = Stack::new();
         let (quant_names, quant_types) =
