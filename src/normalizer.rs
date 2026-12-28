@@ -653,6 +653,49 @@ impl Normalizer {
         Ok(())
     }
 
+    /// Read a closed term using only identities already in this normalizer.
+    /// Logical connectives and witness synthesis are outside this format.
+    pub fn value_to_exact_term(&self, value: &AcornValue) -> Result<Term, String> {
+        value.validate()?;
+        self.bound_term(value, Some(&[]))
+    }
+
+    /// Parse a disjunction structurally. In particular, do not distribute,
+    /// expand function equality or simplify repeated and reflexive literals.
+    pub fn value_to_exact_clause(&self, value: &AcornValue) -> Result<Clause, String> {
+        Self::validate_statement(value)?;
+        let mut body = value;
+        while let AcornValue::ForAll(_, inner) = body {
+            body = inner;
+        }
+        let mut stack = vec![body];
+        let mut literals = vec![];
+        while let Some(value) = stack.pop() {
+            if let AcornValue::Binary(BinaryOp::Or, left, right) = value {
+                stack.push(right);
+                stack.push(left);
+            } else {
+                let literal = self
+                    .try_bound_literal(value, None)?
+                    .ok_or("expected a literal in an exact clause")?;
+                literals.push(literal);
+            }
+        }
+        Ok(Clause { literals })
+    }
+
+    /// Read a quantified clause, leaving other statements to their caller.
+    pub fn value_to_exact_forall_clause(
+        &self,
+        value: &AcornValue,
+    ) -> Result<Option<Clause>, String> {
+        if matches!(value, AcornValue::ForAll(..)) {
+            self.value_to_exact_clause(value).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Decode a fully applied certificate function. Preserve the argument
     /// slots through substitution, before canonicalizing the lookup key.
     #[cfg(feature = "bigcert")]
@@ -675,14 +718,14 @@ impl Normalizer {
             if ty != &arg.get_type() {
                 return Err("mistyped premise argument".into());
             }
-            let term = self.bound_term(arg, Some(&[]))?;
+            let term = self.value_to_exact_term(arg)?;
             substitution.set(
                 AtomId::try_from(i).map_err(|_| "too many premise arguments")?,
                 term,
             );
         }
         let premise =
-            self.clause_from_value(&AcornValue::forall(params.clone(), body.as_ref().clone()))?;
+            self.value_to_exact_clause(&AcornValue::forall(params.clone(), body.as_ref().clone()))?;
         let instance = substitution
             .specialize_for_replay(&premise)
             .ok_or("unbound variable in premise")?;
@@ -2168,4 +2211,29 @@ fn explicit_certificate_uses_only_occurring_variable_slots() {
     assert!(n
         .explicit_instance(&premise, &ground, &Default::default())
         .is_none());
+}
+
+#[test]
+fn exact_parsing_preserves_function_literals_and_source_multiplicity() {
+    let mut n = Normalizer::new();
+    let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
+    let f = AcornValue::constant(ModuleId(2), "f".into(), vec![], ty.clone());
+    let g = AcornValue::constant(ModuleId(2), "g".into(), vec![], ty);
+    assert!(n.value_to_exact_term(&f).is_err());
+    n.term_from_value(&f, false).unwrap();
+    n.term_from_value(&g, false).unwrap();
+    let eq = AcornValue::equals(f, g);
+    let both = AcornValue::or(eq.clone(), eq.clone());
+    let clause = n.value_to_exact_clause(&both).unwrap();
+    assert_eq!(clause.len(), 2);
+    assert_eq!(clause.literals[0], clause.literals[1]);
+    assert!(!clause.has_any_variable());
+    assert_eq!(
+        n.value_to_exact_clause(&n.denormalize(&clause)).unwrap(),
+        clause
+    );
+    assert!(n
+        .value_to_exact_clause(&AcornValue::and(eq.clone(), eq))
+        .is_err());
+    assert!(n.value_to_exact_forall_clause(&both).unwrap().is_none());
 }
