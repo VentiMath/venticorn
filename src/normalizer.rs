@@ -120,6 +120,13 @@ mod synthetic;
 use synthetic::WitnessIndex;
 pub use synthetic::{SyntheticDefinition, SyntheticKey};
 
+/// The identity and clauses of a single obligation. The goal is borrowed
+/// until installation, so a failed lowering cannot publish a partial goal.
+pub(crate) struct NormalizedGoal<'a> {
+    pub(crate) goal: &'a crate::goal::Goal,
+    pub(crate) steps: Vec<ProofStep>,
+}
+
 #[derive(Clone)]
 pub struct Normalizer {
     // Generic demands and facts share the exact immutable authority of this normalizer.
@@ -841,10 +848,10 @@ impl Normalizer {
 
     /// Lower hypotheses before the negated conclusion so both participate
     /// in the same stream of generic specialization requests.
-    pub(crate) fn normalize_goal(
+    pub(crate) fn normalize_goal<'a>(
         &mut self,
-        goal: &crate::goal::Goal,
-    ) -> Result<Vec<ProofStep>, BuildError> {
+        goal: &'a crate::goal::Goal,
+    ) -> Result<NormalizedGoal<'a>, BuildError> {
         if goal.has_generic() {
             return Err(BuildError::new(
                 goal.range(),
@@ -863,7 +870,7 @@ impl Normalizer {
         let mut negated = prop.with_value(counterfactual);
         negated.source = prop.source.as_negated_goal();
         self.append_fact(Fact::new(negated, Truthiness::Counterfactual), &mut steps)?;
-        Ok(steps)
+        Ok(NormalizedGoal { goal, steps })
     }
 
     /// Return a complete batch for this fact, including specializations it triggers.
