@@ -990,3 +990,19 @@ fn a_hidden_parameter_cannot_assume_a_missing_instance() {
     "#,
     );
 }
+
+#[test]
+fn share_an_arbitrary_witness_across_successive_implications() {
+    verify_succeeds(
+        r#"
+    type Thing: axiom
+    let f: Thing -> Bool = axiom
+    let g: Thing -> Bool = axiom
+    let done: Bool = axiom
+    axiom start(x: Thing) { f(x) }
+    axiom next(x: Thing) { f(x) implies g(x) }
+    axiom finish(x: Thing) { g(x) implies done }
+    theorem goal { done }
+    "#,
+    );
+}
