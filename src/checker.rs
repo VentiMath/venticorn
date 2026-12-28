@@ -704,16 +704,38 @@ impl Checker {
         mut instance: Clause,
     ) -> Result<(), CheckError> {
         self.last_reason = None;
-        premise.normalize_var_ids_no_flip();
-        if instance.has_any_variable()
-            || !premise.has_any_variable()
-            || !(self.indexed.contains(&premise)
-                || self
-                    .inherited
-                    .as_ref()
-                    .is_some_and(|(_, index)| index.contains(&premise)))
-        {
+        if instance.has_any_variable() || !premise.has_any_variable() {
             return Err(CheckError::Unproved("unknown universal premise".into()));
+        }
+        let inherited = self.inherited.as_ref().map(|(_, index)| index);
+        let known = |key: &Clause| {
+            self.indexed.contains(key) || inherited.is_some_and(|index| index.contains(key))
+        };
+        if !known(&premise) {
+            // Symbol allocation order can differ between search and
+            // replay. Reorder without deleting or deduplicating literals.
+            premise.literals.sort();
+            premise.normalize_var_ids();
+            if !known(&premise) {
+                premise.normalize_var_ids_no_flip();
+            }
+            if !known(&premise) {
+                // Reorienting an equality may change first occurrence order.
+                // Compare both keys under the same bijective renaming. Keep
+                // literal order, types, signs and shared variables intact.
+                let original = self
+                    .indexed
+                    .iter()
+                    .chain(inherited.into_iter().flat_map(|index| index.iter()))
+                    .filter(|candidate| candidate.len() == premise.len())
+                    .find(|&candidate| {
+                        let mut key = candidate.clone();
+                        key.normalize_var_ids_no_flip();
+                        key == premise
+                    })
+                    .ok_or_else(|| CheckError::Unproved("unknown universal premise".into()))?;
+                premise = original.clone();
+            }
         }
         // Explanations already retain every input and reason in matching
         // order. Only trace requests pay for recovering the source location.
@@ -2727,4 +2749,28 @@ fn explanations_share_a_frozen_prefix_until_the_branch_changes() {
     assert_eq!(base.clauses.unwrap().len(), 1);
     assert_eq!(base.reasons.unwrap().len(), 1);
     assert_eq!(branch.reasons.unwrap().len(), 2);
+}
+
+#[test]
+fn application_keys_preserve_shared_slots_after_reorientation() {
+    let mut checker = Checker::new();
+    let mut key =
+        Clause::parse("not m1(x0, x1) or m2(x0, x2) != m2(x1, x3) or m3(x1, x0) = m3(x2, x3)");
+    key.normalize_var_ids_no_flip();
+    let mut stored = key.clone();
+    let mut swap = vec![0, 1, 3, 2];
+    for lit in &mut stored.literals {
+        lit.left.normalize_var_ids(&mut swap);
+        lit.right.normalize_var_ids(&mut swap);
+    }
+    assert_ne!(key, stored);
+    Arc::make_mut(&mut checker.indexed).insert(stored);
+    let instance =
+        Clause::parse("not m1(c0, c1) or m2(c0, c2) != m2(c1, c3) or m3(c1, c0) = m3(c2, c3)");
+    let mut different = key.clone();
+    different.literals[0].positive = !different.literals[0].positive;
+    assert!(checker
+        .check_application(different, instance.clone())
+        .is_err());
+    checker.check_application(key, instance).unwrap();
 }
