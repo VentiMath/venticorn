@@ -533,3 +533,17 @@ fn a_witness_can_use_a_value_from_its_own_parameter() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn a_local_existence_proof_does_not_escape_its_type_scope() {
+    assert_eq!(
+        check(
+            r#"
+    let inhabited[T]: Bool = exists(x: T) { true }
+    theorem local[T](a: T) { inhabited[T] }
+    theorem independent[T] { inhabited[T] }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
