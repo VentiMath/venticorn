@@ -500,3 +500,22 @@ fn aliases_retain_their_source_without_taking_ownership_of_the_target() {
     );
     assert!(env.bindings.documentation(&target).is_none());
 }
+
+#[test]
+fn closed_constructors_require_evidence_for_each_field() {
+    let mut env = Environment::test();
+    env.add("type Missing: axiom\nstructure EmptyBox {\n item: Missing\n}\nstructure FullBox {\n item: Bool\n}\ninductive Wrapped {\n wrap(FullBox)\n}");
+    for (name, expected) in [
+        ("Missing", false),
+        ("EmptyBox", false),
+        ("FullBox", true),
+        ("Wrapped", true),
+    ] {
+        let crate::acorn_type::PotentialType::Resolved(ty) =
+            env.bindings.get_type_for_typename(name).unwrap()
+        else {
+            panic!("unresolved type {name}")
+        };
+        assert_eq!(env.bindings.proof_scope().inhabited(ty), expected, "{name}");
+    }
+}

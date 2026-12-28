@@ -21,7 +21,7 @@ pub struct ProofScope {
     pub(crate) ancestors: Arc<BTreeMap<Typeclass, BTreeSet<Typeclass>>>,
     /// Values bound in this lexical context. Never inherited from an import.
     pub(crate) inputs: Arc<BTreeSet<AcornType>>,
-    /// A nullary constructor works independently of the family arguments.
+    /// A nullary constructor or closed construction independent of family arguments.
     pub(crate) nullary: Arc<BTreeSet<Datatype>>,
     /// An interface that exports a value of its representative type.
     pub(crate) providers: Arc<BTreeSet<Typeclass>>,
