@@ -436,3 +436,17 @@ fn a_type_substitution_reaches_the_element_of_a_mapped_container() {
         Ok(target.clone())
     );
 }
+
+#[test]
+fn remapping_an_alias_into_its_own_function_domain_fails() {
+    use super::type_expression::TypeExpression as T;
+    let store = TypeStore::new();
+    let (x, y) = (T::variable(0), T::variable(1));
+    let arrow = x.clone().pi(T::boolean()).unwrap();
+    let boolean = T::boolean();
+    let mut m = TypeMatch::new(&store);
+    let (a, b) = (Scope::LEFT, Scope::RIGHT);
+    assert_eq!(m.unify((a, x.view()), (b, y.view())), Ok(true));
+    assert_eq!(m.unify((b, y.view()), (a, arrow.view())), Ok(false));
+    assert_eq!(m.unify((b, y.view()), (a, boolean.view())), Ok(true));
+}
