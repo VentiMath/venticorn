@@ -45,6 +45,14 @@ pub enum Expression {
     // The expression is the body block.
     // The last token is the closing brace.
     Binder(Token, Vec<Declaration>, Box<Expression>, Token),
+    /// A function with explicitly instantiated type parameters.
+    GenericBinder(
+        Token,
+        Vec<TypeParamExpr>,
+        Vec<Declaration>,
+        Box<Expression>,
+        Token,
+    ),
 
     // Without an else block, a Boolean conditional denotes implication.
     // The first token is the "if" keyword.
@@ -97,6 +105,17 @@ impl Expression {
                 .append("}")
         };
         let doc = match self {
+            Self::GenericBinder(token, params, args, body, _) => {
+                let names = params
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                a.text(token.text())
+                    .append(a.text(format!("[{names}]")))
+                    .append(Declaration::arguments(a, args))
+                    .append(block(body))
+            }
             Self::Binder(token, args, body, _) => a
                 .text(token.text())
                 .append(Declaration::arguments(a, args))
@@ -405,7 +424,7 @@ impl Expression {
             Expression::Binary(left, _, _) => left.first_token(),
             Expression::Apply(left, _) => left.first_token(),
             Expression::Grouping(left_paren, _, _) => left_paren,
-            Expression::Binder(token, _, _, _) => token,
+            Expression::Binder(token, _, _, _) | Expression::GenericBinder(token, ..) => token,
             Expression::IfThenElse(token, _, _, _, _) => token,
             Expression::Match(token, _, _, _) => token,
         }
@@ -419,7 +438,8 @@ impl Expression {
             Expression::Binary(_, _, right) => right.last_token(),
             Expression::Apply(_, right) => right.last_token(),
             Expression::Grouping(_, _, right_paren) => right_paren,
-            Expression::Binder(_, _, _, right_brace) => right_brace,
+            Expression::Binder(_, _, _, right_brace)
+            | Expression::GenericBinder(.., right_brace) => right_brace,
             Expression::IfThenElse(_, _, _, _, right_brace) => right_brace,
             Expression::Match(_, _, _, right_brace) => right_brace,
         }
@@ -458,7 +478,8 @@ impl Expression {
                 println!("Grouping:");
                 println!("  subexpression: {}", e);
             }
-            Expression::Binder(token, args, sub, _) => {
+            Expression::Binder(token, args, sub, _)
+            | Expression::GenericBinder(token, _, args, sub, _) => {
                 println!("Binder:");
                 println!("  token: {}", token);
                 println!("  args: {:?}", args);
@@ -631,6 +652,7 @@ impl Expression {
             Expression::Singleton(_)
             | Expression::Grouping(..)
             | Expression::Binder(..)
+            | Expression::GenericBinder(..)
             | Expression::IfThenElse(..)
             | Expression::Match(..) => {
                 // These expressions never need to be parenthesized.
@@ -1007,6 +1029,11 @@ fn parse_partial_expressions(
                 if expected_type != ExpressionType::Value {
                     return Err(token.error("quantifiers cannot be used here"));
                 }
+                let params = if token.token_type == TokenType::Function {
+                    TypeParamExpr::parse_list(tokens)?
+                } else {
+                    vec![]
+                };
                 tokens.expect_type(TokenType::LeftParen)?;
                 let args = Declaration::parse_list(tokens)?;
                 tokens.expect_type(TokenType::LeftBrace)?;
@@ -1015,7 +1042,17 @@ fn parse_partial_expressions(
                     ExpressionType::Value,
                     Terminator::Is(TokenType::RightBrace),
                 )?;
-                let binder = Expression::Binder(token, args, Box::new(subexpression), right_brace);
+                let binder = if params.is_empty() {
+                    Expression::Binder(token, args, Box::new(subexpression), right_brace)
+                } else {
+                    Expression::GenericBinder(
+                        token,
+                        params,
+                        args,
+                        Box::new(subexpression),
+                        right_brace,
+                    )
+                };
                 partials.push_back(PartialExpression::Expression(binder));
             }
 
@@ -1601,4 +1638,13 @@ fn proof_expression_requires_one_complete_value() {
     ] {
         assert!(Expression::parse_value_string(input).is_err(), "{input}");
     }
+}
+
+#[test]
+fn format_generic_function_application() {
+    let code = "function[T, U](x: T, y: U) { x }[Bool, Bool](true, false)";
+    assert_eq!(
+        Expression::parse_value_string(code).unwrap().to_string(),
+        code
+    );
 }

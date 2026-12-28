@@ -153,7 +153,9 @@ impl<'ctx> Evaluator<'ctx> {
                 )?))
             }
             Expression::Grouping(_, e, _) => self.evaluate_potential_type(e),
-            Expression::Binder(token, _, _, _) | Expression::IfThenElse(token, _, _, _, _) => {
+            Expression::Binder(token, _, _, _)
+            | Expression::GenericBinder(token, ..)
+            | Expression::IfThenElse(token, _, _, _, _) => {
                 Err(token.error("unexpected token in type expression"))
             }
             Expression::Match(token, _, _, _) => {
@@ -1184,6 +1186,47 @@ impl<'ctx> Evaluator<'ctx> {
                 },
             },
             Expression::Apply(function_expr, args_expr) => {
+                if let Expression::GenericBinder(token, formals, args, body, _) =
+                    function_expr.as_ref()
+                {
+                    let Expression::Grouping(_, arguments, _) = args_expr.as_ref() else {
+                        return Err(
+                            token.error("generic function requires explicit type arguments")
+                        );
+                    };
+                    if !args_expr.is_type_argument_list() || args.is_empty() {
+                        return Err(token.error("expected type arguments for a nonempty function"));
+                    }
+                    let params = self.evaluate_type_params(formals)?;
+                    let actuals = arguments.flatten_comma_separated_list();
+                    if params.len() != actuals.len() {
+                        return Err(args_expr.error("wrong number of type arguments"));
+                    }
+                    // Resolve every actual in the caller before evaluating the body.
+                    let mut local = self.bindings.clone();
+                    for (param, expr) in params.iter().zip(actuals) {
+                        let ty = self.evaluate_type(expr)?;
+                        if !param.accepts_using(&ty, self.bindings.proof_scope()) {
+                            return Err(
+                                expr.error("type argument does not satisfy the class bound")
+                            );
+                        }
+                        local.add_type_alias(&param.name, ty);
+                    }
+                    let mut tokens = self.token_map.as_ref().map(|m| m.borrow_mut());
+                    let mut nested = Evaluator::for_scope(
+                        self.project,
+                        &local,
+                        tokens.as_mut().map(|t| &mut ***t),
+                    );
+                    nested.recursive_member = self.recursive_member.clone();
+                    let (names, types) = nested.bind_args(stack, args, None)?;
+                    let result = nested.evaluate_value_with_stack(stack, body, None);
+                    stack.remove_all(&names);
+                    let lambda = AcornValue::Lambda(types, Box::new(result?));
+                    lambda.check_type(expected_type, expression)?;
+                    return Ok(PotentialValue::Resolved(lambda));
+                }
                 let function = self.evaluate_potential_value(stack, function_expr, None)?;
                 let arg_exprs = match args_expr.as_ref() {
                     Expression::Grouping(_, arguments, _) => {
@@ -1271,6 +1314,9 @@ impl<'ctx> Evaluator<'ctx> {
             }
             Expression::Grouping(_, e, _) => {
                 return self.evaluate_potential_value(stack, e, expected_type);
+            }
+            Expression::GenericBinder(token, ..) => {
+                return Err(token.error("generic function requires explicit type arguments"))
             }
             Expression::Binder(token, args, body, _) => {
                 if args.len() < 1 {
