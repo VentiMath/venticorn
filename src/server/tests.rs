@@ -606,5 +606,9 @@ async fn read_only_build_finishes_without_publishing_files() {
     assert_eq!(response.failure, None);
     assert_eq!(response.goals.len(), 1);
     assert_eq!(response.goals[0].goal_name, "checked");
+    assert!(response.goals[0].has_cached_proof);
+    assert!(response.goals[0].steps.is_some());
+    fx.workspace.invalidate_build().await;
+    assert!(fx.workspace.build.read().await.selection_proofs.is_none());
     assert!(!fx.root.join(".venticorn-cache").exists());
 }

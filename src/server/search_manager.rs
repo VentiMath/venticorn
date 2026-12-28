@@ -229,12 +229,17 @@ impl SearchManager {
             goals: Vec::new(),
         };
         let snapshot = Self::saved_snapshot(workspace, &params).await;
-        response.building = workspace.build.read().await.is_building();
+        let proofs = {
+            let build = workspace.build.read().await;
+            response.building = build.is_building();
+            build.selection_proofs.clone()
+        };
         match snapshot {
             Err(error) => response.failure = Some(error),
             Ok(None) => response.loading = true,
             Ok(Some((project, module_ref))) => {
-                match project.select_goals(&module_ref, params.selected_line) {
+                let recent = proofs.as_ref().and_then(|c| c.get(&module_ref));
+                match project.select_with_candidates(&module_ref, params.selected_line, recent) {
                     Err(e) => {
                         super::log_with_doc(
                             &params.uri,

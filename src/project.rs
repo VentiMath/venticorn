@@ -854,6 +854,10 @@ impl Project {
         matches(id) && self.all_proof_dependencies(id).into_iter().all(matches)
     }
 
+    pub(crate) fn needs_selection_proofs(&self) -> bool {
+        self.use_certs && !self.verify && self.cache_policy == CachePolicy::ReadOnly
+    }
+
     /// Load previous proof candidates for one module without scanning the library.
     pub fn saved_certificates(&self, module: &ModuleRef) -> Option<CertificateStore> {
         if !self.use_certs {

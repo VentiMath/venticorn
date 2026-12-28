@@ -629,6 +629,13 @@ impl<'a> Builder<'a> {
             .filter(|_| self.cache_ready && self.status.is_good())
     }
 
+    /// Transfer checked candidates only after a complete traversal.
+    pub(crate) fn take_selection_proofs(&mut self) -> Option<crate::build_cache::CertificateCache> {
+        self.certificates()
+            .or_else(|| self.partial_certificates())?;
+        self.certificates.take()
+    }
+
     pub fn cache(&self) -> Option<&BuildCache> {
         if self.cache_ready {
             self.new_cache.as_ref()
