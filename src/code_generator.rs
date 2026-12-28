@@ -330,57 +330,77 @@ impl<'a> CodeGenerator<'a> {
         }
     }
 
+    /// Discover the whole dependency chain before mutating the namespace.
+    /// Group ids increase strictly along edges, so a postorder walk emits
+    /// prerequisites first without using the call stack for a long chain.
+    fn witness_order<'n>(
+        &self,
+        ids: &[crate::atom::AtomId],
+        normalizer: &'n crate::normalizer::Normalizer,
+    ) -> Result<Vec<&'n crate::normalizer::SyntheticDefinition>, Error> {
+        let mut order = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut stack: Vec<_> = ids.iter().rev().map(|&id| (id, false)).collect();
+        while let Some((id, ready)) = stack.pop() {
+            let group = normalizer
+                .get_synthetic_info(id)
+                .ok_or_else(|| Error::Synthetic(format!("no definition for witness {id}")))?;
+            let first = group.ids()[0];
+            if ready {
+                order.push(group);
+                continue;
+            }
+            if !seen.insert(first)
+                || group
+                    .ids()
+                    .iter()
+                    .all(|id| self.witnesses.by_id.contains_key(id))
+            {
+                continue;
+            }
+            stack.push((first, true));
+            for clause in group.clauses().iter().rev() {
+                for dependency in clause.find_synthetics().into_iter().rev() {
+                    if group.ids().contains(&dependency)
+                        || normalizer.closed_lambda(dependency).is_some()
+                    {
+                        continue;
+                    }
+                    if dependency >= first {
+                        return Err(Error::Synthetic("forward witness dependency".into()));
+                    }
+                    stack.push((dependency, false));
+                }
+            }
+        }
+        Ok(order)
+    }
+
     fn define_witnesses(
         &mut self,
         ids: &[crate::atom::AtomId],
         normalizer: &crate::normalizer::Normalizer,
         output: &mut Vec<String>,
     ) -> Result<(), Error> {
-        if !ids.is_empty() {
-            let groups = normalizer
-                .find_covering_synthetic_info(ids)
+        for group in self.witness_order(ids, normalizer)? {
+            let first = group.ids()[0];
+            let names = self.declare_group(group)?;
+            let condition = normalizer
+                .denormalize_synthetics(first)
                 .map_err(Error::Synthetic)?;
-            for group in groups {
-                let first = group.ids()[0];
-                if group
-                    .ids()
-                    .iter()
-                    .all(|id| self.witnesses.by_id.contains_key(id))
-                {
-                    continue;
+            let condition = condition.replace_constants(0, &|c, depth| {
+                let id = c.global_name().synthetic_id()?;
+                // A function declared by this very group must keep its
+                // bound name in the defining clauses. Expanding it here
+                // would erase the evidence for that declaration.
+                if group.ids().contains(&id) {
+                    return None;
                 }
-                // A definition can reference an earlier group whose
-                // witnesses never appear in the requested clause itself.
-                let mut dependencies = Vec::new();
-                for clause in group.clauses() {
-                    for id in clause.find_synthetics() {
-                        if !group.ids().contains(&id) && normalizer.closed_lambda(id).is_none() {
-                            if id >= first {
-                                return Err(Error::Synthetic("forward witness dependency".into()));
-                            }
-                            dependencies.push(id);
-                        }
-                    }
-                }
-                self.define_witnesses(&dependencies, normalizer, output)?;
-                let names = self.declare_group(group)?;
-                let condition = normalizer
-                    .denormalize_synthetics(first)
-                    .map_err(Error::Synthetic)?;
-                let condition = condition.replace_constants(0, &|c, depth| {
-                    let id = c.global_name().synthetic_id()?;
-                    // A function declared by this very group must keep its
-                    // bound name in the defining clauses. Expanding it here
-                    // would erase the evidence for that declaration.
-                    if group.ids().contains(&id) {
-                        return None;
-                    }
-                    let lambda = normalizer.closed_lambda(id)?;
-                    Some(lambda.clone().insert_stack(0, depth))
-                });
-                let code = self.render_value(&condition)?;
-                output.push(format!("let {names} satisfy {{ {code} }}"));
-            }
+                let lambda = normalizer.closed_lambda(id)?;
+                Some(lambda.clone().insert_stack(0, depth))
+            });
+            let code = self.render_value(&condition)?;
+            output.push(format!("let {names} satisfy {{ {code} }}"));
         }
         Ok(())
     }
