@@ -2092,3 +2092,17 @@ fn universal_condition_preserves_the_quantified_variable_type() {
         &["one = zero or p(x0)", "one = zero or q(x0)"],
     );
 }
+
+#[test]
+fn witness_keys_sort_tied_literals_after_restoring_witness_slots() {
+    let key = |s: &str| {
+        SyntheticKey::new(
+            &[Clause::parse(s)],
+            &[0, 1],
+            &[AcornType::Bool, AcornType::Bool],
+        )
+        .unwrap()
+    };
+    assert_eq!(key("c0(s0) or c0(s1)"), key("c0(s1) or c0(s0)"));
+    assert_ne!(key("c0(s0) or c1(s1)"), key("c0(s1) or c1(s0)"));
+}
