@@ -1081,6 +1081,53 @@ impl Normalizer {
         }
     }
 
+    /// Reconstruct an explicit application only for a verified ground instance.
+    /// Literal order is still the original proof order at this point.
+    #[cfg(feature = "bigcert")]
+    pub(crate) fn explicit_instance(
+        &self,
+        source: &Clause,
+        instance: &Clause,
+    ) -> Option<AcornValue> {
+        if !source.has_any_variable()
+            || instance.has_any_variable()
+            || source.len() != instance.len()
+        {
+            return None;
+        }
+        let mut source = source.clone();
+        source.normalize_var_ids_no_flip();
+        let mut map = crate::variable_map::VariableMap::new();
+        for (pattern, actual) in source.literals.iter().zip(&instance.literals) {
+            if pattern.positive != actual.positive {
+                return None;
+            }
+            let before = map.clone();
+            if !(map.match_ground_instance(&pattern.left, &actual.left)
+                && map.match_ground_instance(&pattern.right, &actual.right))
+            {
+                map = before;
+                if !(map.match_ground_instance(&pattern.left, &actual.right)
+                    && map.match_ground_instance(&pattern.right, &actual.left))
+                {
+                    return None;
+                }
+            }
+        }
+        if map.specialize_for_replay(&source).as_ref() != Some(instance) {
+            return None;
+        }
+        let AcornValue::ForAll(types, body) = self.denormalize(&source) else {
+            return None;
+        };
+        let args = (0..types.len())
+            .map(|i| Some(self.denormalize_term(map.get(i)?, &mut DisplayVariables::default())))
+            .collect::<Option<Vec<_>>>()?;
+        let applied = AcornValue::apply(AcornValue::Lambda(types, body), args);
+        applied.validate().ok()?;
+        Some(applied)
+    }
+
     /// Converts backwards, from a clause to a value.
     /// Bind all remaining free variables with one universal quantifier.
     /// Skolem witnesses retain their reserved module for diagnostic rendering.

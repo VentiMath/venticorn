@@ -2607,3 +2607,25 @@ fn a_later_explicit_false_applies_only_to_the_same_proof_block() {
         "{error:?}"
     );
 }
+
+#[cfg(feature = "bigcert")]
+#[test]
+fn explicit_certificate_replays_a_universal_instance() {
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", "type Thing: axiom\nlet t: Thing = axiom\ndefine f(x: Thing) -> Bool { axiom }\naxiom all(x: Thing) { f(x) }\ntheorem goal { f(t) }");
+    let id = project.expect_ok("main");
+    let node = project.get_env_by_id(id).unwrap().get_node_by_name("goal");
+    let mut processor = project.try_prover_for_node(&node, false).unwrap();
+    processor.try_set_goal(&node.goal().unwrap()).unwrap();
+    assert_eq!(processor.verification_search(), Outcome::Success);
+    let cert = processor.make_cert(&project, &node).unwrap();
+    assert!(
+        cert.proof
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|s| s.contains("function(")),
+        "{cert:?}"
+    );
+    venticorn::checker::Checker::check_cert(&project, &node, &cert).unwrap();
+}

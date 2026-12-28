@@ -47,6 +47,24 @@ impl<'a> ProofRenderer<'a> {
         self.generator
             .clause_witnesses(&step.clause, self.normalizer, lines)
     }
+    #[cfg(feature = "bigcert")]
+    pub(crate) fn append_instance(
+        &mut self,
+        source: &crate::clause::Clause,
+        step: &crate::proof::GroundStep,
+        lines: &mut Vec<String>,
+    ) -> Result<bool, Error> {
+        if step.clause.has_synthetic() {
+            return Ok(false);
+        }
+        let Some(value) = self.normalizer.explicit_instance(source, &step.clause) else {
+            return Ok(false);
+        };
+        let code = self.generator.render_value(&value)?;
+        self.emitted.append(lines, code);
+        Ok(true)
+    }
+
     pub(crate) fn append_step(
         &mut self,
         step: &crate::proof::GroundStep,
