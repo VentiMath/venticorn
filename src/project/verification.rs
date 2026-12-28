@@ -311,7 +311,11 @@ impl ProjectBuild<'_, '_, '_> {
             })
         } else {
             project.use_certs.then(|| ModuleCertificates {
-                candidates: project.certificate_worklist(target).unwrap_or_default(),
+                candidates: if self.builder.fresh_certificates {
+                    Default::default()
+                } else {
+                    project.certificate_worklist(target).unwrap_or_default()
+                },
                 output: CertificateStore::default(),
             })
         };

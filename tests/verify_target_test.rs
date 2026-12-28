@@ -2211,3 +2211,29 @@ fn writing_one_reproved_module_keeps_its_neighbors_in_the_manifest() {
         assert!(f.cli(&["reverify", name]).status.success());
     }
 }
+
+#[test]
+fn rebuilding_never_reuses_a_prior_proof_even_when_it_is_valid() {
+    let f = Fixture::new("rebuild_independent");
+    let saved = f.0.join("library/.venticorn-cache/certificates/main.jsonl");
+    assert!(f.run(&["--certs", "main"]).status.success());
+    for corrupt in [false, true] {
+        if corrupt {
+            fs::write(&saved, "malformed proof").unwrap();
+        }
+        let out = f.cli(&["reprove", "main", "--write-cache"]);
+        assert!(
+            out.status.success() && text(&out).contains("1 searches performed"),
+            "{}",
+            text(&out)
+        );
+        assert!(f.cli(&["reverify", "main"]).status.success());
+    }
+    let before = fs::read(&saved).unwrap();
+    fs::write(f.0.join("library/main.ac"), "theorem impossible { false }").unwrap();
+    assert!(!f
+        .cli(&["reprove", "main", "--write-cache"])
+        .status
+        .success());
+    assert_eq!(fs::read(&saved).unwrap(), before);
+}
