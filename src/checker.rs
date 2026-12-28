@@ -2747,3 +2747,32 @@ fn explicit_replay_does_not_distribute_an_implication() {
         "{error:?}"
     );
 }
+
+#[test]
+fn reused_certificate_type_names_cannot_escape_the_line() {
+    let project = Project::new_mock();
+    let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let mut scope = Cow::Borrowed(&bindings);
+    let premises = crate::normalizer::Normalizer::new();
+    let mut symbols = premises.clone();
+    let mut checker = Checker::new();
+    for text in [
+        "function[T](x: T) { true }[Bool](true)",
+        "function[T](y: T) { true }[Bool](false)",
+    ] {
+        checker
+            .check_code(text, &project, &mut scope, &premises, &mut symbols)
+            .unwrap();
+        assert!(scope.get_type_for_typename("T").is_none());
+    }
+    assert!(checker
+        .check_code(
+            "let leaked: T satisfy { true }",
+            &project,
+            &mut scope,
+            &premises,
+            &mut symbols
+        )
+        .is_err());
+    assert!(matches!(scope, Cow::Borrowed(_)));
+}
