@@ -640,3 +640,16 @@ fn shared_predicates_preserve_polarity_after_substitution() {
         );
     }
 }
+
+#[test]
+fn a_generalization_survives_reordering_and_shared_arguments() {
+    let mut set = GeneralizationSet::new();
+    set.insert(Clause::parse("x0 != x1 or c2(x0, x1)"), 42);
+    for text in ["c2(c4, c3) or c3 != c4", "c3 != c4 or c2(c3, c4)"] {
+        assert_eq!(set.find_generalization(Clause::parse(text)), Some(42));
+    }
+    assert_eq!(
+        set.find_generalization(Clause::parse("c2(c4, c5) or c3 != c4")),
+        None
+    );
+}
