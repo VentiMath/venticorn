@@ -731,3 +731,23 @@ impl<'a> NodeCursor<'a> {
         output.extend(self.terminal_goals());
     }
 }
+
+#[test]
+fn a_claim_shares_its_proposition_with_its_fact_and_goal() {
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        "let b: Bool = axiom\nif b {\n b or not b\n}",
+    );
+    let id = project.expect_ok("main");
+    let cursor = project
+        .get_env_by_id(id)
+        .unwrap()
+        .iter_goals()
+        .next()
+        .unwrap();
+    let Some(Fact::Proposition(fact)) = cursor.node().get_fact() else {
+        panic!("expected a claim")
+    };
+    assert!(Arc::ptr_eq(&fact, &cursor.goal().unwrap().proposition));
+}
