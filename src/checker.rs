@@ -686,8 +686,10 @@ impl Checker {
         premises: Option<&crate::normalizer::Normalizer>,
         symbols: &mut crate::normalizer::Normalizer,
     ) -> Result<(), CheckError> {
-        let clauses = match Self::parse_statement(code, project, bindings, premises, symbols)? {
-            ParsedStep::Claim(clauses) => clauses,
+        let step = Self::parse_statement(code, project, bindings, premises, symbols)?;
+        let clauses: &[Clause] = match step {
+            ParsedStep::Claim(ref clause) => std::slice::from_ref(clause),
+            ParsedStep::Conjunction(ref clauses) => clauses,
             #[cfg(feature = "bigcert")]
             ParsedStep::Application { premise, instance } => {
                 return self.check_application(premise, instance)
@@ -713,7 +715,7 @@ impl Checker {
                 return Ok(());
             }
         };
-        self.check_line_with(&clauses, |clause| {
+        self.check_line_with(clauses, |clause| {
             if clauses.len() == 1 {
                 return format!("no ground evidence for claim {code:?}");
             }
@@ -829,7 +831,11 @@ impl Checker {
         let clauses = symbols
             .proof_clauses(&value)
             .map_err(CheckError::Normalization)?;
-        Ok(ParsedStep::Claim(clauses))
+        Ok(if clauses.len() == 1 {
+            ParsedStep::Claim(clauses.into_iter().next().unwrap())
+        } else {
+            ParsedStep::Conjunction(clauses)
+        })
     }
 
     /// An explicit application must name a universal clause already in
