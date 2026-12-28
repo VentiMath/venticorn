@@ -316,6 +316,15 @@ impl SearchState {
 
         if step.truthiness != Truthiness::Factual {
             self.nonfactual_activations += 1;
+            // Sample once, after the first local consequences and before
+            // releasing deferred rewrites. Skip short and shallow searches.
+            if self.nonfactual_activations == 32 && threshold > 0 {
+                self.active_set.try_inverse_contexts();
+                if let Some(trace) = self.active_set.graph.get_contradiction_trace() {
+                    self.report_term_graph_contradiction(trace);
+                    return true;
+                }
+            }
         }
 
         if step.clause.is_impossible() {

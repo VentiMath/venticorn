@@ -877,6 +877,130 @@ impl ActiveSet {
         }
     }
 
+    // Give the basic laws time to become active. Process only ground
+    // assumptions already active at this single scheduling point.
+    pub(super) fn try_inverse_contexts(&mut self) {
+        for id in 0..self.steps.len() {
+            let step = &self.steps[id];
+            if step.truthiness == Truthiness::Factual || !step.rule.is_assumption() {
+                continue;
+            }
+            let [eq] = step.clause.literals.as_slice() else {
+                continue;
+            };
+            if !eq.positive
+                || eq.left.num_args() != 2
+                || eq.left.head() != eq.right.head()
+                || eq.has_any_variable()
+            {
+                continue;
+            }
+            self.try_common_context(id, &eq.clone());
+            if self.graph.has_contradiction_trace() {
+                break;
+            }
+        }
+    }
+
+    /// Try a common context on both sides of a ground equation. For
+    /// example, a law inv(x) * x = e suggests the context inv(a) * _
+    /// when a * b = a * c. It does not imply cancellation by itself.
+    /// Each graph edge must come from an actual ground rewrite. Congruence
+    /// supplies the link between the two wrapped terms.
+    fn try_common_context(&mut self, id: usize, eq: &Literal) {
+        let (l, r) = (&eq.left, &eq.right);
+        if !eq.positive
+            || l.head() != r.head()
+            || l.get_head_type() != r.get_head_type()
+            || l.num_args() != 2
+            || r.num_args() != 2
+            || l.get_term_type() != r.get_term_type()
+        {
+            return;
+        }
+        let ty = l.get_term_type();
+        for side in 0..2 {
+            let common = &l.args()[side];
+            if common != &r.args()[side]
+                || common.get_term_type() != ty
+                || l.args()[1 - side].get_term_type() != ty
+                || r.args()[1 - side].get_term_type() != ty
+            {
+                continue;
+            }
+            // Only try a directly witnessed inverse, without guessing a
+            // function from its type or from the spelling of the operator.
+            for (pattern_id, step) in self.steps.iter().enumerate() {
+                let [law] = step.clause.literals.as_slice() else {
+                    continue;
+                };
+                if !law.positive || !step.rule.is_assumption() || law.right.has_any_variable() {
+                    continue;
+                }
+                let op = &law.left;
+                if op.get_term_type() != ty
+                    || op.head() != l.head()
+                    || op.get_head_type() != l.get_head_type()
+                    || op.num_args() != 2
+                {
+                    continue;
+                }
+                let Some(x) = op.args()[1 - side].atomic_variable() else {
+                    continue;
+                };
+                let inverse = &op.args()[side];
+                if inverse.num_args() != 1
+                    || inverse.args()[0].atomic_variable() != Some(x)
+                    || inverse.get_term_type() != ty
+                {
+                    continue;
+                }
+                let mut map = crate::variable_map::VariableMap::new();
+                map.set(x, common.clone());
+                let Some(pair) = map.ground_term(op) else {
+                    continue;
+                };
+                // Check both rearrangements and both identity steps before
+                // adding anything. Failed probes leave the graph unchanged.
+                let context = |input: &Term| -> Option<[(Term, Rewrite); 2]> {
+                    let other = &input.args()[1 - side];
+                    let mut args = pair.args().to_vec();
+                    args[1 - side] = input.clone();
+                    let wrapped = pair.replace_args(args);
+                    let mut args = input.args().to_vec();
+                    args[side] = pair.clone();
+                    let regrouped = input.replace_args(args.clone());
+                    args[side] = law.right.clone();
+                    let reduced = input.replace_args(args);
+                    let witness = |from: &Term, to: &Term| {
+                        self.rewrite_tree
+                            .get_rewrites(from, 0)
+                            .into_iter()
+                            .find(|rw| &rw.term == to)
+                    };
+                    let reassociate = witness(&wrapped, &regrouped)?;
+                    let simplify = witness(&reduced, other)?;
+                    Some([(wrapped, reassociate), (reduced, simplify)])
+                };
+                let Some(left) = context(l) else {
+                    continue;
+                };
+                let Some(right) = context(r) else {
+                    continue;
+                };
+                let a = self.graph.insert_term(&pair);
+                let b = self.graph.insert_term(&law.right);
+                self.add_to_term_graph(pattern_id, Some(id), a, b, true, true);
+                for (from, rw) in left.into_iter().chain(right) {
+                    let start = self.graph.insert_term(&from);
+                    let end = self.graph.insert_term(&rw.term);
+                    self.add_to_term_graph(rw.pattern_id, Some(id), start, end, rw.forwards, true);
+                }
+                return;
+            }
+        }
+    }
+
     /// Inference that is specific to literals.
     fn activate_literal(&mut self, activated_step: &ProofStep, output: &mut Vec<ProofStep>) {
         let activated_id = self.next_id();
@@ -1661,4 +1785,38 @@ fn a_bad_signature_leaves_the_active_set_untouched() {
     let k = crate::kernel::kernel_context::KernelContext::new();
     assert!(set.activate_in(ProofStep::mock("g0 = g1"), &k).is_err());
     assert_eq!(set.iter_steps().count(), 0);
+}
+
+#[test]
+fn cancellation_needs_all_three_laws() {
+    for (inverse, unit, equation) in [
+        (
+            "c0(c1(x0), x0) = c2",
+            "c0(c2,x0) = x0",
+            "c0(c3,c4) = c0(c3,c5)",
+        ),
+        (
+            "c0(x0,c1(x0)) = c2",
+            "c0(x0,c2) = x0",
+            "c0(c4,c3) = c0(c5,c3)",
+        ),
+    ] {
+        for omit in 0..=3 {
+            let mut set = ActiveSet::new();
+            for (i, law) in [inverse, "c0(c0(x0,x1),x2) = c0(x0,c0(x1,x2))", unit]
+                .iter()
+                .enumerate()
+            {
+                if i != omit {
+                    set.activate(ProofStep::mock(law));
+                }
+            }
+            let mut premise = ProofStep::mock(equation);
+            premise.truthiness = Truthiness::Hypothetical;
+            set.activate(premise);
+            set.activate(ProofStep::mock("c4 != c5"));
+            set.try_inverse_contexts();
+            assert_eq!(set.graph.has_contradiction_trace(), omit == 3, "{omit}");
+        }
+    }
 }
