@@ -64,3 +64,4 @@ pub mod signature_index;
 pub mod fingerprint;
 
 pub mod term_graph;
+pub use term_graph as equality_graph;

@@ -75,6 +75,7 @@ pub use elaborator::termination_checker;
 use elaborator::type_unifier;
 pub use elaborator::unresolved_constant;
 pub use generative::training_data_writer;
+pub use kernel::equality_graph;
 pub use kernel::term;
 pub use kernel::term_graph;
 pub use kernel::type_store;

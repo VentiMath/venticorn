@@ -79,7 +79,7 @@ impl RewriteStep {
     }
 
     fn from_edge(
-        graph: &TermGraph,
+        graph: &EqualityGraph,
         source: RewriteSource,
         start: TermId,
         end: TermId,
@@ -93,11 +93,11 @@ impl RewriteStep {
     }
 }
 
-/// The goal of the TermGraph is to find a contradiction.
+/// The goal of the EqualityGraph is to find a contradiction.
 /// When we do, we need to explain to the outside world why this is actually a contradiction.
-/// The TermGraphContradiction encodes this.
+/// The EqualityGraphContradiction encodes this.
 #[derive(Debug, Eq, PartialEq)]
-pub struct TermGraphContradiction {
+pub struct EqualityGraphContradiction {
     /// Every contradiction is based on one inequality, plus a set of rewrites that turn
     /// one side of the inequality into the other.
     pub inequality_id: usize,
@@ -244,10 +244,10 @@ enum SemanticOperation {
     Identify(TermId, TermId, Option<RewriteSource>),
 }
 
-/// The TermGraph stores concrete terms, along with relationships between them that represent
+/// The EqualityGraph stores concrete terms, along with relationships between them that represent
 /// equality, inequality, and subterm relationships.
 #[derive(Clone)]
-pub struct TermGraph {
+pub struct EqualityGraph {
     // terms maps TermId to TermInfo.
     terms: Vec<TermInfo>,
 
@@ -285,9 +285,9 @@ pub struct TermGraph {
     used_reduction: bool,
 }
 
-impl TermGraph {
-    pub fn new() -> TermGraph {
-        TermGraph {
+impl EqualityGraph {
+    pub fn new() -> EqualityGraph {
+        EqualityGraph {
             terms: Vec::new(),
             groups: Vec::new(),
             applications: Vec::new(),
@@ -417,19 +417,19 @@ impl TermGraph {
         !self.used_reduction && self.contradiction.is_some()
     }
 
-    pub fn get_contradiction(&self) -> Option<TermGraphContradiction> {
+    pub fn get_contradiction(&self) -> Option<EqualityGraphContradiction> {
         self.get_contradiction_trace()
     }
 
     /// Only expose contradictions whose premises can be replayed as rewrites.
-    pub fn get_contradiction_trace(&self) -> Option<TermGraphContradiction> {
+    pub fn get_contradiction_trace(&self) -> Option<EqualityGraphContradiction> {
         if !self.has_contradiction_trace() {
             return None;
         }
         let (term1, term2, inequality_id) = self.contradiction?;
         let mut rewrite_chain = vec![];
         self.expand_steps(term1, term2, &mut rewrite_chain);
-        Some(TermGraphContradiction {
+        Some(EqualityGraphContradiction {
             inequality_id: inequality_id.get(),
             rewrite_chain,
         })
@@ -1233,7 +1233,7 @@ mod tests {
     #[test]
     fn transferred_inequality_reduces_both_signs_at_the_destination() {
         for equality in ["c0 = c1", "c1 = c0"] {
-            let mut g = TermGraph::with_clauses(&[
+            let mut g = EqualityGraph::with_clauses(&[
                 "c0 = c4",
                 "c0 = c2 or c5",
                 "c0 != c2 or c6",
@@ -1259,31 +1259,31 @@ mod tests {
         ];
         let q = Clause::parse("m1(c1,c0)");
         for order in [[0, 1, 2, 3], [2, 1, 3, 0], [2, 3, 1, 0], [0, 2, 3, 1]] {
-            let mut g = TermGraph::with_clauses(&order.map(|i| facts[i]));
+            let mut g = EqualityGraph::with_clauses(&order.map(|i| facts[i]));
             assert!(!g.has_contradiction());
             assert_eq!(g.evaluate_clause(&q), Some(true));
             g.insert_clause_str(facts[4], StepId(4));
             assert_eq!(g.evaluate_clause(&q), Some(true));
         }
-        let g = TermGraph::with_clauses(&facts[..3]);
+        let g = EqualityGraph::with_clauses(&facts[..3]);
         assert_eq!(g.evaluate_clause(&q), None);
     }
     #[test]
     fn resolve_only_one_opposite_relation_after_a_merge() {
-        let mut g = TermGraph::with_clauses(&["c0 = c1 or c2 != c3", "c4 != c1 or c2 != c3"]);
+        let mut g = EqualityGraph::with_clauses(&["c0 = c1 or c2 != c3", "c4 != c1 or c2 != c3"]);
         let query = Clause::parse("c2 != c3");
         assert!(!g.check_clause(&query));
         g.insert_clause_str("c4 = c0", StepId(2));
         assert!(g.check_clause(&query));
         assert!(!g.has_contradiction());
-        let other = TermGraph::with_clauses(&["c0 = c1 or c2 != c3", "c0 != c1 or c2 = c3"]);
+        let other = EqualityGraph::with_clauses(&["c0 = c1 or c2 != c3", "c0 != c1 or c2 = c3"]);
         assert!(!other.check_clause(&query));
         assert!(!other.check_clause(&Clause::parse("c2 = c3")));
     }
     #[test]
     fn resolve_all_eight_rows_in_the_graph() {
         for reverse in [false, true] {
-            let mut graph = TermGraph::new();
+            let mut graph = EqualityGraph::new();
             for index in 0..8 {
                 let bits = if reverse { 7 - index } else { index };
                 let row = (0..3)
@@ -1300,7 +1300,7 @@ mod tests {
     #[test]
     fn signed_units_use_live_representatives_and_the_actual_source() {
         for op in ["=", "!="] {
-            let mut g = TermGraph::with_clauses(&["c0 = c1", "c2 = c3", "c4 != c5"]);
+            let mut g = EqualityGraph::with_clauses(&["c0 = c1", "c2 = c3", "c4 != c5"]);
             let fact = format!("c4 = c5 or c1 {op} c3");
             g.insert_clause_str(&fact, StepId(42));
             assert_eq!(
@@ -1325,7 +1325,7 @@ mod tests {
             "not g3(g2)",
         ];
         for last in 0..facts.len() {
-            let mut g = TermGraph::new();
+            let mut g = EqualityGraph::new();
             for (i, f) in facts.iter().enumerate() {
                 if i != last {
                     g.insert_clause_str(f, StepId(i));
@@ -1339,7 +1339,7 @@ mod tests {
     }
     #[test]
     fn prefer_truth_for_the_boolean_group() {
-        let mut g = TermGraph::with_clauses(&["c1"]);
+        let mut g = EqualityGraph::with_clauses(&["c1"]);
         let a = g.get_str("c1");
         let group = g.get_group_id(a);
         assert!(g.get_term(g.representative(group)).is_true());
@@ -1348,14 +1348,15 @@ mod tests {
     }
     #[test]
     fn equivalent_clauses_share_the_first_origin() {
-        let g = TermGraph::with_clauses(&["c0 = c1 or c2 != c3", "c2 != c3 or c4 = c1", "c0 = c4"]);
+        let g =
+            EqualityGraph::with_clauses(&["c0 = c1 or c2 != c3", "c2 != c3 or c4 = c1", "c0 = c4"]);
         assert_eq!(g.clauses.len(), 1);
         assert!(g.contains_disjunction(&Clause::parse("c1 = c4 or c3 != c2")));
         assert_eq!(g.origins.values().next(), Some(&StepId(0)));
     }
     #[test]
     fn normalize_revisits_both_endpoints_after_group_merges() {
-        let mut graph = TermGraph::new();
+        let mut graph = EqualityGraph::new();
         let [a, b, c] = ["c0", "c1", "c2"].map(|s| graph.insert_str(s));
         let [x, y, z] = [a, b, c].map(|t| graph.get_group_id(t));
         let resolve = |l| match ClauseId::new(l) {
@@ -1385,7 +1386,7 @@ mod tests {
     }
     #[test]
     fn resolve_saved_groups_and_compress_paths_without_changing_other_branches() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         let terms = ["c0", "c1", "c2", "c3", "c4"].map(|s| g.insert_str(s));
         let saved = terms.map(|t| g.get_group_id(t));
         for id in saved {
@@ -1412,7 +1413,7 @@ mod tests {
     }
     #[test]
     fn retired_groups_record_the_live_destination() {
-        let mut graph = TermGraph::new();
+        let mut graph = EqualityGraph::new();
         let a = graph.insert_str("c0");
         let b = graph.insert_str("c1");
         let before = [graph.get_group_id(a), graph.get_group_id(b)];
@@ -1425,7 +1426,7 @@ mod tests {
     #[test]
     fn reducible_queries_keep_unknowns_and_drop_only_refuted_signs() {
         for fact in ["c3 = c4", "c3 != c4"] {
-            let g = TermGraph::with_clauses(&["c0 or c1", fact, "c5 or c6"]);
+            let g = EqualityGraph::with_clauses(&["c0 or c1", fact, "c5 or c6"]);
             let rejected = if fact == "c3 = c4" {
                 "c3 != c4"
             } else {
@@ -1441,7 +1442,7 @@ mod tests {
     }
     #[test]
     fn watch_only_live_endpoints_after_successive_reductions() {
-        let mut g = TermGraph::with_clauses(&[
+        let mut g = EqualityGraph::with_clauses(&[
             "c0 = c1 or c1 = c2 or c2 = c3 or c3 = c4",
             "c0 = c5 or c2 = c4",
         ]);
@@ -1463,7 +1464,7 @@ mod tests {
     }
     #[test]
     fn eliminating_a_literal_survives_a_related_group_merge() {
-        let graph = TermGraph::with_clauses(&[
+        let graph = EqualityGraph::with_clauses(&[
             "m4(c4, c5) = c3",
             "c4 != c0",
             "m4(c4, c5) != c3 or m4(c4, m1(c5, c0)) = m1(c3, c0) or c4 = c0",
@@ -1482,7 +1483,7 @@ mod tests {
         let premise = "not g1(c2,c3) or g0(c2,c3) or c3 = c2";
         let query = Clause::parse("not g1(c2,c3) or c3 = c2");
         for facts in [[denial, premise], [premise, denial]] {
-            let g = TermGraph::with_clauses(&facts);
+            let g = EqualityGraph::with_clauses(&facts);
             assert!(g.check_clause(&query));
             assert!(!g.check_clause(&Clause::parse("not g1(c2,c3)")));
             assert!(!g.check_clause(&Clause::parse("c3 = c2")));
@@ -1496,7 +1497,7 @@ mod tests {
     }
     #[test]
     fn disjunction_lookup_respects_congruence_sign_and_all_alternatives() {
-        let graph = TermGraph::with_clauses(&["g0 = g1 or g2 != g3", "g4 = g0"]);
+        let graph = EqualityGraph::with_clauses(&["g0 = g1 or g2 != g3", "g4 = g0"]);
         let old_len = graph.terms.len();
         for (text, expected) in [
             ("g0 = g1 or g2 != g3", true),
@@ -1512,8 +1513,10 @@ mod tests {
     }
     #[test]
     fn shortening_a_disjunction_removes_only_the_refuted_watch() {
-        let g =
-            TermGraph::with_clauses(&["not g0(c2,c3)", "not g1(c2,c3) or g0(c2,c3) or c3 = c2"]);
+        let g = EqualityGraph::with_clauses(&[
+            "not g0(c2,c3)",
+            "not g1(c2,c3) or g0(c2,c3) or c3 = c2",
+        ]);
         assert_eq!(g.clause_count(g.get_str("g0(c2,c3)")), 0);
         for term in ["g1(c2,c3)", "c2", "c3"] {
             assert_eq!(g.clause_count(g.get_str(term)), 1, "{term}");
@@ -1524,7 +1527,7 @@ mod tests {
     fn recheck_both_directions_when_an_inequality_moves() {
         for swap in [false, true] {
             for reversed in [false, true] {
-                let mut g = TermGraph::new();
+                let mut g = EqualityGraph::new();
                 let disjunction = if reversed {
                     "c1 = c2 or c4"
                 } else {
@@ -1549,7 +1552,7 @@ mod tests {
     }
     #[test]
     fn a_application_equality_alone_triggers_opposing_units() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         for (i, s) in [
             "not g4(g6,g5(c1,g0))",
             "g4(g6,g6) or g3(g6,g6)",
@@ -1565,7 +1568,7 @@ mod tests {
     }
     #[test]
     fn entailment_distinguishes_an_unresolved_clause_from_a_closed_branch() {
-        let mut graph = TermGraph::new();
+        let mut graph = EqualityGraph::new();
         let clause = Clause::parse("c1 or c2");
         assert!(!graph.check_clause(&clause));
         graph.insert_clause_str("c3", StepId(0));
@@ -1591,7 +1594,7 @@ mod tests {
         // subset so the test does not depend on which unit propagates first.
         let query = Clause::parse("g3(g6, g6)");
         for expected in [Some(true), Some(false), None] {
-            let mut g = TermGraph::new();
+            let mut g = EqualityGraph::new();
             for (i, s) in strs.iter().enumerate() {
                 match (expected, i) {
                     (Some(true), 6) | (Some(false), 4 | 5) => continue,
@@ -1612,7 +1615,7 @@ mod tests {
     #[test]
     fn a_refuted_alternative_propagates_the_remaining_application() {
         for reverse in [false, true] {
-            let mut g = TermGraph::new();
+            let mut g = EqualityGraph::new();
             let mut premises = ["g1(c1, c1) or g2(c1, c1)", "not g1(c1, c1)"];
             if reverse {
                 premises.reverse();
@@ -1627,7 +1630,7 @@ mod tests {
     #[test]
     fn evaluate_an_unseen_congruent_application_without_interning_it() {
         for relation in ["=", "!="] {
-            let g = TermGraph::with_clauses(&[
+            let g = EqualityGraph::with_clauses(&[
                 &format!("g1(c1, g2(c2, c3)) {relation} c4"),
                 "g2(c2, c3) = g2(c3, c2)",
             ]);
@@ -1666,7 +1669,7 @@ mod tests {
             [0, 2, 1],
             [1, 2, 0],
         ] {
-            let mut g = TermGraph::new();
+            let mut g = EqualityGraph::new();
             let goal = Clause::parse("c3(c0)");
             for i in order {
                 assert_eq!(g.evaluate_clause(&goal), None);
@@ -1678,7 +1681,7 @@ mod tests {
     }
     #[test]
     fn path_reversal_preserves_pattern_endpoints() {
-        let mut graph = TermGraph::new();
+        let mut graph = EqualityGraph::new();
         let a = graph.insert_str("c3");
         let b = graph.insert_str("c1");
         graph.set_eq(a, b, StepId(7));
@@ -1699,7 +1702,7 @@ mod tests {
     }
     #[test]
     fn clause_evaluation_preserves_unknowns_without_interning() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause_str("c0 = c1", StepId(0));
         g.insert_clause_str("c1 != c2", StepId(1));
         let count = g.terms.len();
@@ -1716,7 +1719,7 @@ mod tests {
     }
     #[test]
     fn subterm_congruence_refutes_both_disequalities() {
-        let mut g = TermGraph::with_clauses(&["c1(c2) != c1(c3) or c4(c2) != c4(c3)"]);
+        let mut g = EqualityGraph::with_clauses(&["c1(c2) != c1(c3) or c4(c2) != c4(c3)"]);
         assert!(!g.has_contradiction());
         g.insert_clause_str("c2 = c3", StepId(1));
         assert!(g.has_contradiction());
@@ -1724,7 +1727,7 @@ mod tests {
     }
     #[test]
     fn retiring_one_clause_preserves_shared_group_membership() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause_str("c1 = c2 or c1 = c3", StepId(0));
         g.insert_clause_str("c1 = c4 or c1 = c5", StepId(1));
         g.insert_clause_str("c1 = c2", StepId(2));
@@ -1734,7 +1737,7 @@ mod tests {
     }
     #[test]
     fn a_single_disequality_refutes_two_merged_alternatives() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause_str("c1 = c2 or c1 = c3", StepId(0));
         g.insert_clause_str("c2 = c4", StepId(1));
         g.insert_clause_str("c3 = c4", StepId(2));
@@ -1746,7 +1749,7 @@ mod tests {
     }
     #[test]
     fn unit_consequences_propagate_without_recursive_dispatch() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         for i in 0..256 {
             let c = Clause::parse(&format!("c0 != c{} or c0 = c{}", i + 1, i + 2));
             g.insert_clause(&c, StepId(i));
@@ -1758,14 +1761,14 @@ mod tests {
     }
     #[test]
     fn preexisting_facts_reduce_a_new_clause_immediately() {
-        let g = TermGraph::with_clauses(&["c1 != c2", "c1 = c2 or c3 = c4"]);
+        let g = EqualityGraph::with_clauses(&["c1 != c2", "c1 = c2 or c3 = c4"]);
         g.assert_eq(g.get_str("c3"), g.get_str("c4"));
         assert!(g.pending.is_empty());
     }
     #[test]
     fn coalescing_watched_endpoints_removes_the_retired_group() {
         for equation in ["c1 = c2", "c2 = c1"] {
-            let mut g = TermGraph::new();
+            let mut g = EqualityGraph::new();
             g.insert_clause_str("c1 = c2 or c2 = c3", StepId(0));
             g.insert_clause_str(equation, StepId(1));
             assert_eq!(g.clause_count(g.get_str("c1")), 0);
@@ -1774,7 +1777,7 @@ mod tests {
     }
     #[test]
     fn partial_reduction_retires_watches_before_reusing_groups() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause_str("c1 = c2 or c3 != c4 or c5 != c6", StepId(0));
         g.insert_clause_str("c1 != c2", StepId(1));
         assert_eq!(g.clause_count(g.get_str("c1")), 0);
@@ -1788,12 +1791,12 @@ mod tests {
     }
     #[test]
     fn singletons_keep_direct_evidence_and_empty_clauses_have_none() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause_str("c1 = c2", StepId(1));
         g.insert_clause_str("c1 != c2", StepId(2));
         assert_eq!(g.get_contradiction_trace().unwrap().inequality_id, 2);
         assert!(g.clauses.len() == 0);
-        let mut empty = TermGraph::new();
+        let mut empty = EqualityGraph::new();
         empty.insert_clause(&Clause::impossible(), StepId(0));
         assert!(empty.has_contradiction());
         assert!(!empty.has_contradiction_trace());
@@ -1801,13 +1804,13 @@ mod tests {
     #[test]
     #[should_panic(expected = "missing clause origin")]
     fn a_missing_origin_is_detected() {
-        let mut g = TermGraph::with_clauses(&["c1 = c2 or c3 = c4"]);
+        let mut g = EqualityGraph::with_clauses(&["c1 = c2 or c3 = c4"]);
         g.origins.clear();
         g.insert_clause_str("c1 != c2", StepId(1));
     }
     #[test]
     fn validate_after_reducing_a_disjunction() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause_str("c1 = c2 or c3 = c4 or c1 != c5", StepId(0));
         g.set_terms_not_equal(g.get_str("c1"), g.get_str("c2"), StepId(1));
         g.validate();
@@ -1816,7 +1819,7 @@ mod tests {
     }
     #[test]
     fn record_an_unresolved_disjunction() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause_str("c1 = c2 or c3 = c4", StepId(0));
         for term in ["c1", "c2", "c3", "c4"] {
             assert_eq!(g.clause_count(g.get_str(term)), 1);
@@ -1825,7 +1828,7 @@ mod tests {
     }
     #[test]
     fn a_derived_unit_cannot_certify_a_rewrite_chain() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause(&Clause::parse("c0 = c2 or c1 != c3"), StepId(0));
         g.set_eq(g.get_str("c1"), g.get_str("c3"), StepId(1));
         let a = g.get_str("c0");
@@ -1838,21 +1841,21 @@ mod tests {
     }
     #[test]
     fn a_known_disequality_discharges_a_negative_literal() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause(&Clause::parse("c0 = c2 or c1 != c3"), StepId(0));
         g.set_terms_not_equal(g.get_str("c1"), g.get_str("c3"), StepId(1));
         assert_eq!(g.clause_count(g.get_str("c0")), 0);
     }
     #[test]
     fn satisfaction_retires_the_other_watches_after_a_merge() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause(&Clause::parse("c0 = c2 or c1 != c3"), StepId(0));
         g.set_eq(g.get_str("c0"), g.get_str("c2"), StepId(1));
         assert_eq!(g.clause_count(g.get_str("c3")), 0);
     }
     #[test]
     fn group_merges_preserve_one_watch_per_disjunction() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         g.insert_clause(&Clause::parse("c0 = c2 or c1 != c3"), StepId(0));
         let a = g.get_str("c0");
         let b = g.get_str("c1");
@@ -1863,7 +1866,7 @@ mod tests {
     }
     #[test]
     fn clause_records_preserve_term_identity_and_sign() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         let a = g.insert_str("c0");
         let b = g.insert_str("c1");
         let l = LiteralId::new(g.get_group_id(a), g.get_group_id(b), false);
@@ -1876,7 +1879,7 @@ mod tests {
 
     #[test]
     fn test_identifying_atomic_subterms() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         let id1 = g.insert_str("c1(c2, c3)");
         let id2 = g.insert_str("c1(c4, c3)");
         g.assert_ne(id1, id2);
@@ -1890,7 +1893,7 @@ mod tests {
 
     #[test]
     fn test_multilevel_cascade() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         let term1 = g.insert_str("c1(c2(c3, c4), c2(c4, c3))");
         let term2 = g.insert_str("c1(c5, c5)");
         g.assert_ne(term1, term2);
@@ -1908,7 +1911,7 @@ mod tests {
 
     #[test]
     fn test_identifying_heads() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         let id1 = g.insert_str("c1(c2, c3)");
         let id2 = g.insert_str("c4(c2, c3)");
         g.assert_ne(id1, id2);
@@ -1921,7 +1924,7 @@ mod tests {
 
     #[test]
     fn test_skipping_unneeded_steps() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         let c0 = g.insert_str("c0");
         let c1 = g.insert_str("c1");
         let c2 = g.insert_str("c2");
@@ -1939,7 +1942,7 @@ mod tests {
 
     #[test]
     fn test_finding_contradiction() {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         let term1 = g.insert_str("c1(c2, c3)");
         let term2 = g.insert_str("c4(c5, c6)");
         g.set_terms_not_equal(term1, term2, StepId(0));
@@ -1962,8 +1965,8 @@ mod tests {
 
 #[test]
 fn compatibility_constructor_preserves_graph_verdicts() {
-    let mut quiet = TermGraph::new();
-    let mut verbose = TermGraph::new_verbose();
+    let mut quiet = EqualityGraph::new();
+    let mut verbose = EqualityGraph::new_verbose();
     for graph in [&mut quiet, &mut verbose] {
         graph.insert_clause(&Clause::parse("c0 = c1"), StepId(0));
         graph.insert_clause(&Clause::parse("c1 = c2"), StepId(1));
@@ -1973,7 +1976,7 @@ fn compatibility_constructor_preserves_graph_verdicts() {
 
 #[test]
 fn mixed_queries_do_not_enter_ground_reasoning() {
-    let mut graph = TermGraph::new();
+    let mut graph = EqualityGraph::new();
     let ground = Clause::parse("c0 = c1");
     graph.insert_clause(&ground, StepId(0));
     let query = Clause::parse("c0 = c1 or x0 = c1");
@@ -1983,7 +1986,7 @@ fn mixed_queries_do_not_enter_ground_reasoning() {
     assert_eq!(graph.evaluate_literal(&Literal::parse("x0 = c1")), None);
 }
 
-impl TermGraph {
+impl EqualityGraph {
     pub fn insert_compact(
         &mut self,
         c: &crate::kernel::compact_clause::ThinClause,
@@ -2015,7 +2018,7 @@ fn compact_graph_admission_checks_every_literal_before_mutation() {
         kernel_context::KernelContext, local_context::LocalContext,
     };
     let k = KernelContext::new();
-    let mut g = TermGraph::new();
+    let mut g = EqualityGraph::new();
     let mut c = ThinClause::new(
         vec![
             ThinLiteral::negative(ThinTerm::new_true()),
@@ -2033,7 +2036,7 @@ fn compact_graph_admission_checks_every_literal_before_mutation() {
 #[test]
 fn merging_prefixes_explains_later_congruence() {
     for early in [true, false] {
-        let mut g = TermGraph::new();
+        let mut g = EqualityGraph::new();
         if early {
             g.insert_str("c1(c2,c3)");
             g.insert_str("c4(c5,c3)");
@@ -2062,7 +2065,7 @@ fn merging_prefixes_explains_later_congruence() {
 
 #[test]
 fn a_later_prefix_reuses_the_application_and_supplies_its_spelling() {
-    let mut graph = TermGraph::new();
+    let mut graph = EqualityGraph::new();
     let whole = Term::parse("c1(c2,c3)");
     let prefix = Term::parse("c1(c2)");
     let original = graph.insert_term(&whole);
@@ -2073,3 +2076,7 @@ fn a_later_prefix_reuses_the_application_and_supplies_its_spelling() {
     assert_eq!(graph.insert_term(&whole), original);
     assert_eq!(graph.terms.len(), count);
 }
+
+// Preserve the original public names for callers holding proof traces.
+pub use EqualityGraph as TermGraph;
+pub use EqualityGraphContradiction as TermGraphContradiction;

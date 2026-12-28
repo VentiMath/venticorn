@@ -37,7 +37,7 @@ impl std::fmt::Display for CheckError {
     }
 }
 impl std::error::Error for CheckError {}
-use crate::kernel::term_graph::{StepId, TermGraph};
+use crate::kernel::term_graph::{EqualityGraph, StepId};
 
 /// Borrow generated lines without copying their strings. Only a presentation
 /// proof may finish by directly establishing the goal.
@@ -225,13 +225,13 @@ impl ReplayContext<'_, '_> {
 /// Premises for a single proof attempt. No search result or learned
 /// clause is admissible as an initial fact.
 ///
-/// GeneralizationSet checks instances of known clauses. TermGraph handles
+/// GeneralizationSet checks instances of known clauses. EqualityGraph handles
 /// congruence and propagation of ground disjunctions. Witness declarations
 /// require matching existential evidence in the current phase, including
 /// the negated goal only while checking a refutation.
 #[derive(Clone)]
 pub struct Checker {
-    graph: TermGraph,
+    graph: EqualityGraph,
     generalizations: Arc<GeneralizationSet>,
     indexed: Arc<std::collections::HashSet<Clause>>,
     // A replay branch reads inherited patterns without copying the whole
@@ -258,7 +258,7 @@ pub struct Checker {
 impl Default for Checker {
     fn default() -> Self {
         Self {
-            graph: TermGraph::for_checker(),
+            graph: EqualityGraph::for_checker(),
             generalizations: Arc::new(GeneralizationSet::new()),
             indexed: Default::default(),
             inherited: None,

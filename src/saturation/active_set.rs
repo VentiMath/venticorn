@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::clause::{Clause, LiteralTrace};
 use crate::kernel::fingerprint::FingerprintUnifier;
 use crate::kernel::pdt::LiteralSet;
-use crate::kernel::term_graph::{StepId, TermGraph, TermId};
+use crate::kernel::term_graph::{EqualityGraph, StepId, TermId};
 use crate::literal::Literal;
 use crate::proof_step::{DirectDetail, DirectInfo, ProofStep, Rule, Truthiness};
 use crate::saturation::rewrite_tree::{Rewrite, RewriteTree};
@@ -34,7 +34,7 @@ pub struct ActiveSet {
     negative_res_targets: FingerprintUnifier<ResolutionTarget>,
 
     // A graph that encodes equalities and inequalities between terms.
-    pub graph: TermGraph,
+    pub graph: EqualityGraph,
 
     // Information about every subterm that appears in an activated concrete literal,
     // except "true".
@@ -115,7 +115,7 @@ impl ActiveSet {
             literal_set: LiteralSet::new(),
             positive_res_targets: FingerprintUnifier::new(),
             negative_res_targets: FingerprintUnifier::new(),
-            graph: TermGraph::new(),
+            graph: EqualityGraph::new(),
             subterms: vec![],
             subterm_map: HashMap::default(),
             subterm_unifier: FingerprintUnifier::new(),
