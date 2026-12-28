@@ -1129,11 +1129,14 @@ impl Environment {
         let recreated = self.bindings.apply_potential(
             &ss.name_token,
             crate::binding_map::PotentialValue::Resolved(new_fn.clone()),
-            member_args,
+            member_args.clone(),
             None,
         )?;
-        let new_eq =
-            AcornValue::Binary(BinaryOp::Equals, Box::new(recreated), Box::new(object_var));
+        let new_eq = AcornValue::Binary(
+            BinaryOp::Equals,
+            Box::new(recreated),
+            Box::new(object_var.clone()),
+        );
         let new_claim =
             AcornValue::ForAll(vec![struct_type.clone()], Box::new(new_eq)).genericize(&formals);
 
@@ -1255,6 +1258,13 @@ impl Environment {
                 )
                 .clone()
                 .resolve_constant(site, arbitrary_params, self.bindings.proof_scope())?;
+            let round_trip = AcornValue::forall(
+                vec![struct_type.clone()],
+                AcornValue::equals(
+                    AcornValue::apply(checked.clone(), member_args),
+                    AcornValue::apply(some.clone(), vec![object_var]),
+                ),
+            );
             let result = AcornValue::apply(checked, var_args);
             // A successful result carries precisely the input fields. No
             // projection law may be used on a rejected tuple.
@@ -1267,6 +1277,7 @@ impl Environment {
             );
             let exists = AcornValue::Exists(vec![struct_type.clone()], Box::new(success.clone()));
             let mut laws = vec![
+                ("round_trip".into(), round_trip),
                 (
                     "some".to_owned(),
                     AcornValue::forall(

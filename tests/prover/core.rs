@@ -2839,6 +2839,9 @@ fn test_constrained_new_option_round_trips_valid_inputs() {
     theorem goal(r1: Rat) {
         Rat.new(r1.num, r1.denom) = r1 and is_reduced(r1.num, r1.denom)
     }
+    theorem round_trip(r1: Rat) {
+        Rat.new_option(r1.num, r1.denom) = Option.some(r1)
+    }
     "#;
     verify_succeeds(text);
 }
