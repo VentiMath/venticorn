@@ -14,8 +14,7 @@ pub mod features;
 pub use crate::kernel::fingerprint;
 pub mod rewrite_tree;
 
-pub mod saturation_prover;
-// Existing callers may still import the concrete engine through this path.
-pub use saturation_prover as prover;
-pub use saturation_prover::Processor as SaturationProver;
-pub use saturation_prover::{Outcome, Processor, Prover, ProverParams};
+pub mod prover;
+pub use prover as saturation_prover;
+pub use prover::Processor as SaturationProver;
+pub use prover::{Outcome, Processor, Prover, ProverParams};
