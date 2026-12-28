@@ -904,6 +904,7 @@ impl Checker {
          -> Result<usize, CheckError> {
             for (i, code) in lines.iter().enumerate() {
                 if proof.generated && graph.has_contradiction() {
+                    tracing::trace!(phase, used = i, "generated proof closed early");
                     return Ok(i);
                 }
                 tracing::trace!(phase, step=i+1, %code, "checking certificate line");
@@ -962,7 +963,9 @@ impl Checker {
         // Only the premise and counterexample lowering above can allocate
         // synthetic definitions. Checking a line uses read-only proof lowering.
         let used = replay_lines(&mut graph, &mut symbols, None, proof.indirect, "indirect")?;
-        Ok(if graph.has_contradiction() {
+        let closed = graph.has_contradiction();
+        tracing::trace!(closed, used, "finished indirect proof");
+        Ok(if closed {
             Progress::Closed(used)
         } else {
             Progress::Open
