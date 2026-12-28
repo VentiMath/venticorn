@@ -749,30 +749,7 @@ impl Checker {
                     }
                     other => other,
                 })?;
-                if let Some(ids) = &witness {
-                    // The query matches all typed slots, including unused binders.
-                    // Reuse the existing symbols so later lines refer to the same
-                    // objects as every other clause in the existential premise.
-                    if ids.len() != names.len()
-                        || ids
-                            .iter()
-                            .zip(&names)
-                            .any(|(id, (_, ty))| symbols.get_synthetic_type(*id) != Some(ty))
-                    {
-                        return Err(CheckError::Normalization(
-                            "inconsistent witness group".into(),
-                        ));
-                    }
-                    for ((name, ty), &id) in names.into_iter().zip(ids) {
-                        let canonical = crate::names::GlobalName::synthetic(id);
-                        let value = AcornValue::constant_named(canonical.clone(), vec![], ty);
-                        bindings.to_mut().add_alias_named(
-                            &crate::names::LocalName::Unqualified(name),
-                            canonical,
-                            crate::potential_value::PotentialValue::Resolved(value),
-                        );
-                    }
-                } else {
+                let Some(ids) = witness else {
                     for (name, ty) in names {
                         let witness = AcornValue::constant_named(
                             crate::names::GlobalName::unqualified(
@@ -794,19 +771,37 @@ impl Checker {
                         );
                     }
                     return Ok(ParsedStep::Arbitrary);
+                };
+                // The query matches all typed slots, including unused binders.
+                // Reuse the existing symbols so later lines refer to the same
+                // objects as every other clause in the existential premise.
+                if ids.len() != names.len()
+                    || ids
+                        .iter()
+                        .zip(&names)
+                        .any(|(id, (_, ty))| symbols.get_synthetic_type(*id) != Some(ty))
+                {
+                    return Err(CheckError::Normalization(
+                        "inconsistent witness group".into(),
+                    ));
                 }
+                for ((name, ty), &id) in names.into_iter().zip(&ids) {
+                    let canonical = crate::names::GlobalName::synthetic(id);
+                    let value = AcornValue::constant_named(canonical.clone(), vec![], ty);
+                    bindings.to_mut().add_alias_named(
+                        &crate::names::LocalName::Unqualified(name),
+                        canonical,
+                        crate::potential_value::PotentialValue::Resolved(value),
+                    );
+                }
+
                 // Only premises in this phase may authorize a witness.
                 // Scratch symbols from earlier queries are never evidence.
                 let value = Self::evaluate_claim(&decl.condition, project, bindings)?;
                 let clauses = symbols
                     .proof_condition(&value)
                     .map_err(CheckError::Normalization)?;
-                return Ok(ParsedStep::Witness {
-                    clauses,
-                    ids: witness.ok_or_else(|| {
-                        CheckError::Normalization("missing witness identity".into())
-                    })?,
-                });
+                return Ok(ParsedStep::Witness { clauses, ids });
             }
             _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
         };
