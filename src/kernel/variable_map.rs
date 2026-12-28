@@ -485,8 +485,13 @@ impl VariableMap {
         kernel: &super::kernel_context::KernelContext,
     ) -> Result<bool, &'static str> {
         self.validate_in(source, output, kernel)?;
-        general.get_term_type_with_context(source, kernel)?;
-        special.get_term_type_with_context(output, kernel)?;
+        let expected = general.get_term_type_with_context(source, kernel)?;
+        let actual = special.get_term_type_with_context(output, kernel)?;
+        // Validate both inputs even on a miss, but avoid copying bindings
+        // for a specialization that cannot have the required result type.
+        if expected != actual {
+            return Ok(false);
+        }
         let mut next = self.clone();
         if !next.match_terms(general, special) {
             return Ok(false);
@@ -562,4 +567,21 @@ fn sparse_replacements_keep_their_explicit_scope_until_projection() {
     map.validate_in(&source, &output, &kernel).unwrap();
     assert_eq!(output.project(&[3, 1]).unwrap(), source);
     assert!(map.validate_in(&source, &source, &kernel).is_err());
+}
+
+#[test]
+fn disjoint_result_types_cannot_extend_a_typed_substitution() {
+    use super::local_context::LocalContext;
+    use crate::term::{BOOL, EMPTY};
+    let k = super::kernel_context::KernelContext::new();
+    let (src, dst) = (
+        LocalContext::new(vec![BOOL]),
+        LocalContext::new(vec![EMPTY]),
+    );
+    let mut map = VariableMap::new();
+    let x = Term::atom(BOOL, Atom::Variable(0));
+    let y = Term::atom(EMPTY, Atom::Variable(0));
+    assert_eq!(map.match_in(&x, &src, &y, &dst, &k), Ok(false));
+    assert!(map.is_empty());
+    assert!(map.match_in(&x, &src, &y, &src, &k).is_err());
 }
