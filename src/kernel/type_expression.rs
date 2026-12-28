@@ -9,6 +9,10 @@ use super::{
 pub enum TypeAtom {
     Ground(GroundTypeId),
     Universe,
+    /// A class restriction on a type binder.
+    Class(super::type_store::TypeclassId),
+    /// Relative index, counting outwards from the innermost Pi.
+    Bound(u16),
     /// A value argument in a family such as Fin[n]. The domain is checked
     /// against the family declaration before a match can bind the argument.
     IndexVariable(u16, ClosedType),
@@ -183,12 +187,36 @@ impl TypeStore {
     /// Require a fully applied type in a term annotation.
     pub fn check_type_expression(&self, v: TypeView<'_>) -> Result<(), &'static str> {
         let mut parameters = std::collections::HashMap::new();
-        let mut work = vec![v];
-        while let Some(t) = work.pop() {
-            if let Some((a, b)) = t.split_pi() {
-                work.push(a);
-                work.push(b);
+        let mut work = vec![(v, 0u16)];
+        let mut binders = Vec::new();
+        let mut indices = std::collections::HashMap::new();
+        while let Some((t, depth)) = work.pop() {
+            binders.truncate(usize::from(depth));
+            if let Some((input, output)) = t.split_pi() {
+                let is_type = match input.atom() {
+                    Some(TypeAtom::Universe) => true,
+                    Some(TypeAtom::Class(c)) => {
+                        self.get_typeclass(c).ok_or("unknown class binder")?;
+                        true
+                    }
+                    _ => false,
+                };
+                binders.push(is_type);
+                // Check the output before popping its binder to check the input.
+                if !is_type {
+                    work.push((input, depth));
+                }
+                work.push((output, depth.checked_add(1).ok_or("too many binders")?));
                 continue;
+            }
+            if let Some(TypeAtom::Bound(i)) = t.atom() {
+                if !binders.iter().rev().nth(i.into()).copied().unwrap_or(false) {
+                    return Err("unbound or non-type reference");
+                }
+                continue;
+            }
+            if matches!(t.atom(), Some(TypeAtom::IndexVariable(..))) {
+                return Err("value index used as type");
             }
             if let Some(i) = t.atom().and_then(TypeAtom::parameter) {
                 let bound = t.constraint();
@@ -209,15 +237,27 @@ impl TypeStore {
             }
             if let Some(domain) = self.index_domain(g) {
                 match args[0].atom() {
-                    Some(TypeAtom::Index(_, ty) | TypeAtom::IndexVariable(_, ty))
-                        if ty == domain =>
-                    {
-                        ()
+                    Some(TypeAtom::IndexVariable(id, ty)) if ty == domain => {
+                        if indices
+                            .insert(id, domain)
+                            .is_some_and(|prev| prev != domain)
+                        {
+                            return Err("inconsistent value index domain");
+                        }
+                    }
+                    Some(TypeAtom::Index(symbol, ty)) if ty == domain => {
+                        if matches!(
+                            symbol,
+                            super::symbol::Symbol::True | super::symbol::Symbol::False
+                        ) && ty != ClosedType::bool()
+                        {
+                            return Err("truth value requires Bool index");
+                        }
                     }
                     _ => return Err("expected a value of the declared index type"),
                 }
             } else {
-                work.extend(args);
+                work.extend(args.into_iter().map(|arg| (arg, depth)));
             }
         }
         Ok(())
@@ -306,4 +346,46 @@ fn distinguish_truth_values_proposition_types_and_kinds() {
     assert!(TypeExpression::empty().view().is_empty_type());
     assert!(!b.clone().pi(b).unwrap().view().is_boolean());
     assert!(TypeStore::new().resolve_expression(sort.view()).is_err());
+}
+
+impl TypeExpression {
+    pub fn bound(i: u16) -> Self {
+        Self::atom(TypeAtom::Bound(i))
+    }
+}
+impl TypeView<'_> {
+    /// Does the expression depend on a binder outside its own subtree?
+    pub fn has_external_binder(self) -> bool {
+        let mut pending = vec![(self, 0usize)];
+        while let Some((t, depth)) = pending.pop() {
+            if let Some(TypeAtom::Bound(i)) = t.atom() {
+                if usize::from(i) >= depth {
+                    return true;
+                }
+            } else if let Some((a, b)) = t.split_pi() {
+                pending.extend([(a, depth), (b, depth + 1)]);
+            } else if let Some((a, b)) = t.split_application() {
+                pending.extend([(a, depth), (b, depth)]);
+            }
+        }
+        false
+    }
+}
+#[test]
+fn a_dependent_identity_binds_only_its_own_type_variable() {
+    let store = TypeStore::new();
+    let b = TypeExpression::bound;
+    let body = b(0).pi(b(1)).unwrap();
+    assert!(body.view().has_external_binder());
+    let id = TypeExpression::universe().pi(body).unwrap();
+    assert!(!id.view().has_external_binder());
+    assert!(store.check_type_expression(id.view()).is_ok());
+    for bad in [
+        b(0),
+        TypeExpression::boolean().pi(b(0)).unwrap(),
+        TypeExpression::universe().pi(b(1)).unwrap(),
+        TypeExpression::atom(TypeAtom::IndexVariable(0, ClosedType::bool())),
+    ] {
+        assert!(store.check_type_expression(bad.view()).is_err());
+    }
 }
