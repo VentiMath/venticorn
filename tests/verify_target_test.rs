@@ -1954,3 +1954,27 @@ fn newer_certificate_stores_are_neither_replayed_nor_replaced() {
         assert!(!root.join(".partial").exists());
     }
 }
+
+#[test]
+fn replay_function_witness_and_its_use() {
+    let fixture = Fixture::new("function_satisfy");
+    fs::write(
+        fixture.0.join("library/main.ac"),
+        r#"
+        let identity(x: Bool) -> r: Bool satisfy { r = x }
+        theorem identity_true { identity(true) = true }
+    "#,
+    )
+    .unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let output = fixture.run(&[mode, "main"]);
+        let report = text(&output);
+        assert!(
+            output.status.success() && report.contains("2/2 OK"),
+            "{report}"
+        );
+        if mode == "--reverify" {
+            assert!(report.contains("0 searches performed"), "{report}");
+        }
+    }
+}
