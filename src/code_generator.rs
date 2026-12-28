@@ -569,6 +569,17 @@ impl<'a> CodeGenerator<'a> {
         }
         if let [receiver] = c.params.as_slice() {
             if let Some(member) = self.bindings.concrete_member(receiver, c.global_name()) {
+                if !member.is_empty() && member.bytes().all(|b| b.is_ascii_digit()) {
+                    let digit = Expression::Singleton(TokenType::Numeral.new_token(member));
+                    if matches!(receiver,AcornType::Data(dt,_) if self.bindings.default_numerals()==Some(dt))
+                    {
+                        return Ok(digit);
+                    }
+                    return Ok(Expression::generate_dot(
+                        self.type_to_expr(receiver)?,
+                        digit,
+                    ));
+                }
                 return Ok(Expression::generate_binary(
                     self.type_to_expr(receiver)?,
                     TokenType::Dot,

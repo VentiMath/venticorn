@@ -213,3 +213,25 @@ fn default_digits_resolve_through_the_declared_class() {
     assert_eq!(eval("0").unwrap(), eval("Zero.0<State>").unwrap());
     assert!(eval("1").is_err());
 }
+
+#[test]
+fn generated_class_digits_round_trip_at_the_concrete_receiver() {
+    use venticorn::expression::Expression;
+    let mut env = Environment::new_test();
+    env.add("typeclass Z: Zero {\n 0: Z\n}\ninductive State {\n only\n}\ninstance State: Zero {\n let 0: State = State.only\n}");
+    let project = Project::new_mock();
+    for text in ["State.0", "0"] {
+        if text == "0" {
+            env.add("numerals State");
+        }
+        let eval = |s: &str| {
+            env.bindings
+                .evaluate_value(&Expression::expect_value(s), None, &project)
+                .unwrap()
+        };
+        let value = eval("Zero.0<State>");
+        let generated = env.bindings.value_to_code(&value).unwrap();
+        assert_eq!(generated, text);
+        assert_eq!(eval(&generated), value);
+    }
+}
