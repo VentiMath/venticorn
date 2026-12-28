@@ -51,7 +51,7 @@ fn lexical_depth_survives_same_scope_staging_and_real_children() {
         .first()
         .expect("real instance obligation")
         .proposition;
-    assert_eq!(instance_goal.source.depth, 0);
+    assert_eq!(instance_goal.source.depth, instance_block.env.depth);
     assert_ne!(instance_goal.value, AcornValue::Bool(true));
     let outer = env.get_node_by_name("outer");
     let block = outer.current().block().unwrap();
