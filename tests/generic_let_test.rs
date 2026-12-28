@@ -77,7 +77,7 @@ fn generic_constants_require_module_scope() {
 }
 
 #[test]
-fn test_proving_with_parametrized_constant() {
+fn test_proving_with_parameterized_constant() {
     use venticorn::prover::Outcome;
     let text = concat!(
         r#"

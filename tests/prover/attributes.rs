@@ -239,8 +239,8 @@ fn mapping_a_present_option_preserves_the_constructor() {
 }
 
 #[test]
-fn test_proving_with_attributes_on_parametrized_types() {
-    // Test that we can define attributes on specific instantiations of parametrized types
+fn test_proving_with_attributes_on_parameterized_types() {
+    // Test that we can define attributes on specific instantiations of parameterized types
     let text = r#"
     inductive Color {
         red

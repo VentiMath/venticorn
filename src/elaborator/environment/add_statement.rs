@@ -387,7 +387,7 @@ impl Environment {
             if self.depth > 0 || constant_name.is_qualified() {
                 return Err(ls
                     .name_token
-                    .error("parametrized constants may only be defined at the top level"));
+                    .error("parameterized constants may only be defined at the top level"));
             }
             if ls
                 .type_params
