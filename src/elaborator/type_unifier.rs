@@ -278,6 +278,11 @@ pub(crate) fn match_instance<'t>(
                     Err(ConflictingBinding)
                 };
             }
+            // Rigid arbitrary parameters may share a spelling with a formal.
+            // Only a substitutable occurrence inside a larger type is cyclic.
+            if generic != actual && actual.has_type_variable(&param.name) {
+                return Err(Mismatch);
+            }
             mapping.insert(param.name.clone(), actual.clone());
             return Ok(());
         }
@@ -393,4 +398,22 @@ mod tests {
         scope.deny_instance(crate::module::ModuleId(2), "Nat", &class);
         assert!(!var.match_instance_in_scope(&data, &mut mapping, &scope));
     }
+}
+
+#[test]
+fn a_flexible_parameter_cannot_contain_itself() {
+    use crate::acorn_type::TypeParam;
+    let p = TypeParam::unconstrained("T");
+    let x = AcornType::Variable(p.clone());
+    let list = |t| {
+        AcornType::Data(
+            Datatype::new(crate::module::ModuleId(4), "List".into()),
+            vec![t],
+        )
+    };
+    let scope = ProofScope::default();
+    let mut u = TypeUnifier::new(&scope);
+    assert!(u.match_instance(&x, &list(x.clone())).is_err());
+    assert!(u.mapping.is_empty());
+    assert!(u.match_instance(&x, &list(AcornType::Arbitrary(p))).is_ok());
 }
