@@ -128,6 +128,10 @@ impl Clause {
     /// argument pair in disagreement, that pair must be unequal. Repeated
     /// positions and reversed occurrences express the same condition.
     pub(crate) fn differing_argument(target: &Literal) -> Option<usize> {
+        Self::disagreement(target, true)
+    }
+
+    fn disagreement(target: &Literal, repeated: bool) -> Option<usize> {
         let (l, r) = (&target.left, &target.right);
         if target.positive
             || l.head() != r.head()
@@ -143,7 +147,7 @@ impl Clause {
             return None;
         }
         for (a, b) in l.args().iter().zip(r.args()).skip(first + 1) {
-            if a != b && !(a == x && b == y) && !(a == y && b == x) {
+            if a != b && (!repeated || (!(a == x && b == y) && !(a == y && b == x))) {
                 return None;
             }
         }
@@ -152,10 +156,11 @@ impl Clause {
 
     pub(crate) fn visit_injectivities(
         &self,
+        repeated: bool,
         mut emit: impl FnMut(usize, usize, Vec<Literal>, bool),
     ) {
         for (i, target) in self.literals.iter().enumerate() {
-            if let Some(j) = Self::differing_argument(target) {
+            if let Some(j) = Self::disagreement(target, repeated) {
                 let mut literals = self.literals.clone();
                 let (literal, flipped) = Literal::new_with_flip(
                     false,
@@ -170,7 +175,7 @@ impl Clause {
 
     pub fn injectivities(&self) -> Vec<Clause> {
         let mut results = vec![];
-        self.visit_injectivities(|_, _, literals, _| {
+        self.visit_injectivities(true, |_, _, literals, _| {
             let clause = Clause::new(literals);
             if !clause.is_tautology() {
                 results.push(clause);
