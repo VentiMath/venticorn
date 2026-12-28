@@ -2138,3 +2138,24 @@ fn reprove_saves_checked_modules_only_on_request() {
     assert!(saved.exists());
     assert!(f.cli(&["reverify", "main"]).status.success());
 }
+
+#[test]
+fn replay_profile_never_falls_back_to_search() {
+    let f = Fixture::new("strict_profiler");
+    let profile = || {
+        Command::new(env!("CARGO_BIN_EXE_profile_reverify"))
+            .current_dir(&f.0)
+            .env("VENTICORN_LIBRARY", f.0.join("library"))
+            .arg("main")
+            .output()
+            .unwrap()
+    };
+    assert!(!profile().status.success());
+    assert!(f.run(&["--certs", "main"]).status.success());
+    let out = profile();
+    assert!(
+        out.status.success() && text(&out).contains("1 cached certificates"),
+        "{}",
+        text(&out)
+    );
+}
