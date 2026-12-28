@@ -2582,3 +2582,28 @@ fn backward_addition_rewrite_replays_the_specialized_group_law() {
     let certificate = processor.make_cert(&project, &node).unwrap();
     venticorn::checker::Checker::check_cert(&project, &node, &certificate).unwrap();
 }
+
+#[test]
+fn a_later_explicit_false_applies_only_to_the_same_proof_block() {
+    let assumptions = "let a: Bool = axiom\nlet b: Bool = axiom\naxiom equal { a = b }\n";
+    let body = "if a != b {\n a = b implies a = a\n false\n}\n";
+    verify_succeeds(&format!("{assumptions}{body}"));
+    let sibling = "if a != b {\n a = b implies a = a\n}\n";
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", &format!("{assumptions}{body}{sibling}"));
+    let id = project.expect_ok("main");
+    let env = project.get_env_by_id(id).unwrap();
+    let claims = env
+        .iter_goals()
+        .filter(|node| node.goal().unwrap().name == "a = b implies a = a")
+        .collect::<Vec<_>>();
+    assert_eq!(claims.len(), 2);
+    assert!(claims[0].goal().unwrap().inconsistency_okay);
+    assert!(!claims[1].goal().unwrap().inconsistency_okay);
+    let error =
+        venticorn::checker::Checker::check_refutation(&project, &claims[1], &[]).unwrap_err();
+    assert!(
+        matches!(error, venticorn::checker::CheckError::Unsupported(ref reason) if reason=="inconsistent starting premises"),
+        "{error:?}"
+    );
+}
