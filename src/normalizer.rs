@@ -2134,3 +2134,27 @@ impl Normalizer {
         self.premises.roots(value)
     }
 }
+
+#[cfg(all(test, feature = "bigcert"))]
+#[test]
+fn explicit_certificate_uses_only_occurring_variable_slots() {
+    let x = |i| Term::atom(crate::term::BOOL, Atom::Variable(i));
+    let premise = Clause {
+        literals: vec![Literal::positive(x(7))],
+    };
+    let mut map = crate::variable_map::VariableMap::new();
+    map.set(7, Term::new_true());
+    let ground = map.specialize_for_replay(&premise).unwrap();
+    let n = Normalizer::new();
+    let value = n.explicit_instance(&premise, &ground, &map).unwrap();
+    let AcornValue::Application(ref applied) = value else {
+        panic!("expected a premise application")
+    };
+    assert_eq!(applied.args, vec![AcornValue::Bool(true)]);
+    let (decoded, result) = n.applied_premise(&value).unwrap().unwrap();
+    assert_eq!(result, ground);
+    assert_eq!(decoded.literals[0].left, x(0));
+    assert!(n
+        .explicit_instance(&premise, &ground, &Default::default())
+        .is_none());
+}
