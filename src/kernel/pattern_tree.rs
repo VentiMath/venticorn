@@ -7,6 +7,9 @@ use crate::{
 };
 use crate::{clause::Clause, literal::Literal};
 use fxhash::FxHashMap;
+
+// Count discrimination edges, including application heads and prefixes.
+const MAX_MATCH_EDGES: usize = 500;
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 enum Edge {
     Clause(usize),
@@ -128,8 +131,14 @@ impl<T> ApplicationTree<T> {
         self.find(PAIRS, vec![Task::Term(b), Task::Term(a)])
     }
     fn find(&self, root: usize, mut tasks: Vec<Task<'_>>) -> Option<&T> {
-        self.walk(root, &mut tasks, &mut vec![], 100, &mut |_, _| true)
-            .map(|id| &self.values[id])
+        self.walk(
+            root,
+            &mut tasks,
+            &mut vec![],
+            MAX_MATCH_EDGES,
+            &mut |_, _| true,
+        )
+        .map(|id| &self.values[id])
     }
     fn walk<'a>(
         &self,
@@ -144,6 +153,10 @@ impl<T> ApplicationTree<T> {
             return node.value.filter(|&i| select(&self.values[i], slots));
         }
         if remaining == 0 {
+            tracing::debug!(
+                limit = MAX_MATCH_EDGES,
+                "pattern lookup exhausted the edge budget"
+            );
             return None;
         }
         let task = tasks.pop().unwrap();
@@ -286,8 +299,14 @@ impl<T> ApplicationTree<T> {
             .rev()
             .flat_map(|l| [Task::Term(&l.right), Task::Term(&l.left)])
             .collect();
-        self.walk(root, &mut tasks, &mut vec![], 100, &mut |_, _| true)
-            .map(|id| &self.values[id])
+        self.walk(
+            root,
+            &mut tasks,
+            &mut vec![],
+            MAX_MATCH_EDGES,
+            &mut |_, _| true,
+        )
+        .map(|id| &self.values[id])
     }
 }
 #[test]
@@ -356,7 +375,7 @@ impl<T> ApplicationTree<Vec<T>> {
                 root,
                 &mut vec![Task::Term(t)],
                 &mut vec![],
-                100,
+                MAX_MATCH_EDGES,
                 &mut |rules, bindings| select(rules.as_slice(), bindings),
             );
         }
@@ -486,7 +505,7 @@ mod tests {
 
     #[test]
     fn depth_cutoff_never_reports_a_partial_match() {
-        for (levels, expected) in [(48, true), (49, false)] {
+        for (levels, expected) in [(49, true), (248, true), (249, false)] {
             let mut term = Term::parse("c1");
             for _ in 0..levels {
                 term = Term::new(
