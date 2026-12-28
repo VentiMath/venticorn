@@ -28,13 +28,16 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
+        Self::with_policy(name, CachePolicy::ReadWrite)
+    }
+    fn with_policy(name: &str, cache_policy: CachePolicy) -> Self {
         let root =
             std::env::temp_dir().join(format!("venticorn_workspace_{}_{name}", std::process::id()));
         fs::create_dir(&root).unwrap();
         let root = root.canonicalize().unwrap();
         let mut project = Project::from_library_root(root.clone()).unwrap();
         project.configure(crate::project::ProjectConfig {
-            cache_policy: CachePolicy::ReadWrite,
+            cache_policy,
             ..Default::default()
         });
         let client = Arc::new(ClientLog::default());
@@ -580,4 +583,28 @@ async fn select_a_checked_step_inside_an_unfinished_proof() {
     let cache = fx.root.join(".venticorn-cache/certificates");
     assert!(!cache.join("manifest.json").exists());
     assert!(!cache.join("main.jsonl").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_only_build_finishes_without_publishing_files() {
+    let fx = Fixture::with_policy("bundled_selection", CachePolicy::ReadOnly);
+    let text = "theorem checked { true }";
+    fs::write(fx.root.join("main.ac"), text).unwrap();
+    fx.open("main.ac", text, 1).await;
+    assert_eq!(fx.finished().await.done, 1);
+    let response = fx
+        .workspace
+        .handle_selection_request(SelectionParams {
+            uri: fx.url("main.ac"),
+            version: 1,
+            selected_line: 0,
+            id: 51,
+        })
+        .await
+        .unwrap();
+    assert!(!response.building && !response.loading);
+    assert_eq!(response.failure, None);
+    assert_eq!(response.goals.len(), 1);
+    assert_eq!(response.goals[0].goal_name, "checked");
+    assert!(!fx.root.join(".venticorn-cache").exists());
 }
