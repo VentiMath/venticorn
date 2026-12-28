@@ -423,6 +423,7 @@ impl ProjectBuild<'_, '_, '_> {
         if self.builder.stop_if_requested(&project.build_stopped) {
             return Ok(true);
         }
+        tracing::trace!(goal=%goal.name,line=goal.first_line+1,"replaying certificate");
         let candidates = &mut proofs.candidates;
         let replay = crate::processor::CertificateReplay::new(project, node);
         let checked = if self.reverify {
