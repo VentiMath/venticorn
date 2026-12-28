@@ -161,3 +161,47 @@ fn a_method_requiring_an_input_does_not_supply_a_value() {
         BuildStatus::Warning
     );
 }
+
+#[test]
+fn a_derived_class_inherits_a_point() {
+    assert_eq!(
+        check(
+            r#"
+        typeclass P: Pointed {
+            point: P
+        }
+
+        typeclass Q: Qux extends Pointed {
+            foo: Q -> Bool
+        }
+
+        let inhabitant[Q: Qux]: Q satisfy {
+            true
+        }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn an_unrelated_bound_cannot_borrow_a_point() {
+    assert_eq!(
+        check(
+            r#"
+        typeclass P: Pointed {
+            point: P
+        }
+
+        typeclass Q: Qux {
+            foo: Q -> Bool
+        }
+
+        let inhabitant[Q: Qux]: Q satisfy {
+            true
+        }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}
