@@ -957,3 +957,37 @@ fn pinned_slots_survive_when_a_local_appears_first() {
     assert_eq!(a, b);
     assert_ne!(a, raw("c1(x2, x0, x1)").canonical_with_prefix(2));
 }
+
+#[test]
+fn eliminating_a_literal_keeps_the_types_of_reordered_binders() {
+    use crate::term::{ClosedType, Term, BOOL};
+    let x = Term::atom(ClosedType::new(4), Atom::Variable(7));
+    let y = Term::atom(BOOL, Atom::Variable(3));
+    let mut predicate = Term::parse("c3(x0)");
+    predicate = Term::new(
+        BOOL,
+        predicate.get_head_type(),
+        predicate.head(),
+        vec![x.clone()],
+    );
+    let inputs = vec![
+        Literal::new(false, x.clone(), x),
+        Literal::negative(predicate),
+        Literal::positive(y),
+    ];
+    let (clause, trace) = Clause::normalize_with_trace(inputs.clone());
+    assert_eq!(clause, Clause::new(inputs.clone()));
+    assert_eq!(clause.len(), 2);
+    let ctx = clause.get_local_context().unwrap();
+    assert_eq!(ctx.types().len(), 2);
+    for (id, ty) in clause
+        .literals
+        .iter()
+        .flat_map(|l| l.left.iter_vars().chain(l.right.iter_vars()))
+    {
+        assert_eq!(ctx.get_var_type(id as usize), Some(ty));
+    }
+    assert!(ctx.types().contains(&BOOL));
+    assert!(ctx.types().contains(&ClosedType::new(4)));
+    trace.validate(&inputs, &clause);
+}
