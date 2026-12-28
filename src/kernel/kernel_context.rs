@@ -1,17 +1,18 @@
 // Modified for Venticorn.
 use super::symbol_table::SymbolTable;
 use super::type_store::TypeStore;
+use std::sync::Arc;
 
 /// Symbol IDs and their types must always be resolved in the same universe.
 /// SymbolTable already owns its TypeStore, including monomorphic signatures.
 #[derive(Clone)]
 pub struct KernelContext {
-    symbols: SymbolTable,
+    symbols: Arc<SymbolTable>,
 }
 impl KernelContext {
     pub fn new() -> Self {
         Self {
-            symbols: SymbolTable::new(),
+            symbols: Arc::new(SymbolTable::new()),
         }
     }
     pub fn symbol_table(&self) -> &SymbolTable {
@@ -34,7 +35,7 @@ impl std::ops::Deref for KernelContext {
 }
 impl std::ops::DerefMut for KernelContext {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.symbols
+        Arc::make_mut(&mut self.symbols)
     }
 }
 #[test]
@@ -42,7 +43,10 @@ fn context_clones_do_not_publish_witnesses() {
     use crate::term::BOOL;
     let base = KernelContext::new();
     let mut branch = base.clone();
+    assert!(Arc::ptr_eq(&branch.symbols, &base.symbols));
     let symbol = branch.declare_synthetic(BOOL).unwrap();
+    assert!(!Arc::ptr_eq(&branch.symbols, &base.symbols));
+    assert!(std::ptr::eq(base.type_store(), branch.type_store()));
     assert_eq!(branch.symbol_type(symbol), Some(BOOL));
     assert_eq!(
         branch.type_store().get_type(BOOL),
@@ -93,7 +97,7 @@ fn context_checks_composite_applications() {
 impl KernelContext {
     pub(crate) fn with_scope(scope: &crate::proof_scope::ProofScope) -> Self {
         let mut k = Self::new();
-        k.symbols.capture_scope(scope);
+        k.capture_scope(scope);
         k
     }
 }
