@@ -1836,7 +1836,10 @@ impl Project {
         true
     }
 
-    fn dependencies_in_scope(&self, scope: &crate::proof_scope::ProofScope) -> Vec<ModuleId> {
+    pub(crate) fn dependencies_in_scope(
+        &self,
+        scope: &crate::proof_scope::ProofScope,
+    ) -> Vec<ModuleId> {
         let mut output = vec![];
         let mut seen = HashSet::new();
         for &module in scope.imports() {
@@ -1849,7 +1852,7 @@ impl Project {
 
     // An absent module in a supplied filter contributes no propositions.
     // Only the absence of the entire filter requests every exported fact.
-    fn facts_from_dependencies(
+    pub(crate) fn facts_from_dependencies(
         &self,
         dependencies: impl IntoIterator<Item = ModuleId>,
         filter: Option<&ImportFilter>,
