@@ -19,6 +19,20 @@ pub struct Score {
 }
 
 impl Score {
+    // Deep entries precede the shallow partition of the ordered queue.
+    // Contradictions are in a separate, higher partition.
+    pub(super) fn shallow_floor() -> Self {
+        Self {
+            contradiction: false,
+            shallow: true,
+            score: OrderedFloat(f32::NEG_INFINITY),
+        }
+    }
+
+    pub(super) fn beats_shallow(&self, other: &Self) -> bool {
+        !other.contradiction && self.score > other.score
+    }
+
     // The logic here is logic that we want to use regardless of the policy.
     pub fn new(scorer: &dyn Scorer, features: &Features) -> Score {
         if features.is_contradiction {
