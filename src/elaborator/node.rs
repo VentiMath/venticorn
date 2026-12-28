@@ -603,6 +603,23 @@ impl<'a> NodeCursor<'a> {
         nodes
     }
 
+    // A nullary theorem's label is not a premise for its own proof.
+    // Induction may still use the defining equation of a predicate.
+    pub(crate) fn is_goal_alias(&self, fact: &Fact) -> bool {
+        let source = fact.source();
+        if !matches!(&source.source_type,crate::source::SourceType::ConstantDefinition(v,_) if !v.get_type().is_functional())
+        {
+            return false;
+        }
+        let goal = self
+            .node()
+            .get_block()
+            .and_then(|b| b.goals.get(self.terminal_index))
+            .map(|g| &g.proposition.source)
+            .or_else(|| self.node().source());
+        goal.is_some_and(|g| g.module == source.module && g.range == source.range)
+    }
+
     pub(crate) fn facts_in_scope(
         &self,
         project: &Project,
@@ -614,7 +631,8 @@ impl<'a> NodeCursor<'a> {
         facts.extend(
             self.local_nodes(include_children)
                 .into_iter()
-                .filter_map(|(node, truthiness)| node.get_fact_with_truthiness(truthiness)),
+                .filter_map(|(node, truthiness)| node.get_fact_with_truthiness(truthiness))
+                .filter(|fact| !self.is_goal_alias(fact)),
         );
         facts
     }

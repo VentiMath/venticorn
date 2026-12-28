@@ -484,3 +484,27 @@ fn derive_all_three_conjuncts_from_a_shared_premise() {
     "#;
     verify_succeeds(text);
 }
+
+#[test]
+fn replay_composition_returning_a_function() {
+    verify_succeeds(
+        r#"
+    type Nat: axiom
+    let one: Nat = axiom
+
+    let mul: Nat -> (Nat -> Nat) = axiom
+
+    let from_nat: Nat -> Nat = axiom
+
+    define compose[T, U, V](f: U -> V, g: T -> U) -> T -> V {
+        function(x: T) {
+            f(g(x))
+        }
+    }
+
+    theorem goal {
+        compose[Nat, Nat, Nat -> Nat](mul, from_nat)(one) = mul(from_nat(one))
+    }
+    "#,
+    );
+}

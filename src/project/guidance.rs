@@ -92,7 +92,9 @@ impl Project {
                 || (local && !selected_node.importable())
             {
                 if let Some(fact) = selected_node.get_fact_with_truthiness(truthiness) {
-                    prover.ingest_fact(fact)?;
+                    if !node.is_goal_alias(&fact) {
+                        prover.ingest_fact(fact)?;
+                    }
                 }
             }
         }
