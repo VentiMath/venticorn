@@ -742,6 +742,11 @@ impl Normalizer {
         }
         let premise =
             self.value_to_exact_clause(&AcornValue::forall(params.clone(), body.as_ref().clone()))?;
+        // An inlined constant function such as function(x: T) { true }(t)
+        // has no premise variables. Check it as an ordinary ground line.
+        if !premise.has_any_variable() {
+            return Ok(None);
+        }
         let instance = substitution
             .specialize_for_replay(&premise)
             .ok_or("unbound variable in premise")?;
