@@ -254,6 +254,16 @@ impl Monomorphizer {
         proposition
             .value
             .find_constants(&|c| !c.params.is_empty() && c.is_generic(), &mut instances);
+        #[cfg(feature = "polymorphic")]
+        if instances.is_empty() && proposition.has_generic() {
+            // A law can have no generic head (for example, equality on an
+            // arbitrary type). Preserve it for explicit checked applications.
+            self.prop_info.push(GenericPropInfo {
+                proposition,
+                instantiations: vec![],
+            });
+            return;
+        }
         if instances.is_empty() {
             // A generic fact without a constant demand cannot yet be specialized safely.
             let Ok(proposition) = Arc::unwrap_or_clone(proposition).into_monomorphic() else {
@@ -292,6 +302,38 @@ impl Monomorphizer {
                 }
             }
         }
+    }
+
+    /// Open premises retain their binders, source and proof role. Applying
+    /// one requires all actual arguments and the scope that owns this index.
+    #[cfg(feature = "polymorphic")]
+    pub fn generic_premises(&self) -> impl Iterator<Item = &Proposition> {
+        self.prop_info.iter().map(|p| p.proposition.as_ref())
+    }
+    #[cfg(feature = "polymorphic")]
+    pub fn specialize_premise(
+        &self,
+        index: usize,
+        actuals: &[AcornType],
+    ) -> Result<MonomorphicProposition, String> {
+        let law = self
+            .prop_info
+            .get(index)
+            .ok_or("unknown premise")?
+            .proposition
+            .as_ref();
+        if law.params.len() != actuals.len() || actuals.iter().any(AcornType::is_generic) {
+            return Err("expected one fixed type for every declared parameter".into());
+        }
+        let args = law
+            .params
+            .iter()
+            .zip(actuals)
+            .map(|(p, t)| (p.name.clone(), t.clone()))
+            .collect::<Vec<_>>();
+        law.try_instantiate(&args, &self.scope)?
+            .into_monomorphic()
+            .map_err(|_| "incomplete specialization".into())
     }
 
     /// Extract checked monomorphic propositions without weakening their metadata guarantee.
@@ -647,4 +689,24 @@ impl Monomorphizer {
         value.for_each_constant(&mut |c| visit(self, c, &mut seen, &mut out));
         out
     }
+}
+
+#[cfg(all(feature = "polymorphic", test))]
+#[test]
+fn an_open_premise_without_a_generic_head_requires_an_explicit_application() {
+    use crate::{acorn_type::TypeParam, source::Source};
+    let mut index = Monomorphizer::new();
+    let law = Proposition::generic(
+        AcornValue::Bool(true),
+        vec![TypeParam::unconstrained("T")],
+        Source::mock(),
+    );
+    index.add_fact(Fact::new(law, Truthiness::Hypothetical));
+    assert!(index.take_monomorphic().is_empty());
+    assert_eq!(index.generic_premises().count(), 1);
+    assert!(index.specialize_premise(0, &[]).is_err());
+    assert!(index.specialize_premise(1, &[AcornType::Bool]).is_err());
+    let fixed = index.specialize_premise(0, &[AcornType::Bool]).unwrap();
+    assert_eq!(fixed.truthiness(), Truthiness::Hypothetical);
+    assert!(!fixed.proposition().has_generic());
 }
