@@ -1212,6 +1212,23 @@ impl ActiveSet {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn resolution_checks_the_eliminated_variable_on_either_side() {
+        let mut set = ActiveSet::new();
+        set.uncertain.push(crate::term::EMPTY);
+        // The shared pivot can hide a variable under a function on either side.
+        // Neither universal premise supplies a concrete value for that variable.
+        for (pos, neg) in [("c0(c1(x0))", "not c0(x0)"), ("c0(x0)", "not c0(c1(x0))")] {
+            let mut positive = ProofStep::mock(pos);
+            positive.truthiness = Truthiness::Counterfactual;
+            let negative = ProofStep::mock(neg);
+            let resolve =
+                |active: &ActiveSet| active.try_resolution(0, &positive, 0, 1, &negative, 0, false);
+            assert!(resolve(&set).is_none());
+            assert!(resolve(&ActiveSet::new()).is_some());
+        }
+    }
+
+    #[test]
     fn distinguish_prefix_capture_from_plain_substitution() {
         let matched = |a, b| ActiveSet::binds_prefix(&Term::parse(a), &Term::parse(b));
         assert!(matched("x0(c2)", "c1(c3,c2)"));
