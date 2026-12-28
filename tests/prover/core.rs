@@ -2567,3 +2567,18 @@ fn a_shared_argument_eliminated_from_a_disequality_has_a_concrete_instance() {
     "#,
     );
 }
+
+#[test]
+fn backward_addition_rewrite_replays_the_specialized_group_law() {
+    let mut project = Project::new("vscode/extension/acornlib");
+    let id = project.load_module_by_name("add_group").unwrap();
+    let node = project
+        .get_env_by_id(id)
+        .unwrap()
+        .get_node_by_goal_name("inverse_add");
+    let mut processor = project.try_prover_for_node(&node, false).unwrap();
+    processor.try_set_goal(&node.goal().unwrap()).unwrap();
+    assert_eq!(processor.verification_search(), Outcome::Success);
+    let certificate = processor.make_cert(&project, &node).unwrap();
+    venticorn::checker::Checker::check_cert(&project, &node, &certificate).unwrap();
+}
