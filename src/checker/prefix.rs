@@ -133,7 +133,8 @@ impl<'p> ReplayCache<'p> {
                         {
                             return false;
                         }
-                        p.checker.seed_more(&extra);
+                        p.checker
+                            .seed_more(&extra, Some(p.symbols.kernel_context().type_store()));
                         true
                     });
                 } else {
@@ -145,7 +146,9 @@ impl<'p> ReplayCache<'p> {
                 .append_search_fact(fact, &mut steps)
                 .map_err(|e| CheckError::Normalization(e.message))?;
         }
-        prefix.checker.seed_more(&steps);
+        prefix
+            .checker
+            .seed_more(&steps, Some(prefix.symbols.kernel_context().type_store()));
         prefix.end = end;
         let nodes = node.local_nodes(true);
         let tail = &nodes[end..];
@@ -226,7 +229,7 @@ impl Prefix {
             symbols.append_monomorphic_fact(f, &mut steps).ok()?;
         }
         let mut checker = self.checker.clone();
-        checker.seed_more(&steps);
+        checker.seed_more(&steps, Some(symbols.kernel_context().type_store()));
         // Bound the number of independent demand sets per module.
         if cache.len() >= 6 {
             cache.remove(0);
@@ -303,7 +306,9 @@ impl Prefix {
                 .map_err(|e| CheckError::Normalization(e.message))?;
         }
         local.nodes = ids;
-        local.checker.seed_more(&steps);
+        local
+            .checker
+            .seed_more(&steps, Some(local.symbols.kernel_context().type_store()));
         Ok(Some(local))
     }
 }

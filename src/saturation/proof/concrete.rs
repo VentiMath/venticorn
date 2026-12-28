@@ -111,7 +111,9 @@ impl Proof<'_> {
                 .filter(|p| self.input_clause(source_id).ok() == Some(*p))
                 .ok_or_else(|| CodeGenError::internal("missing universal equality premise"))?;
             let equality = premise
-                .extensionality()
+                .extensionality_with(|ty, arg| {
+                    ty.apply(self.normalizer.kernel_context().type_store(), arg)
+                })
                 .ok_or_else(|| CodeGenError::internal("invalid extensionality premise"))?;
             let inputs =
                 self.reconstruct_literals(step, output, &[equality], trace, None, choices)?;

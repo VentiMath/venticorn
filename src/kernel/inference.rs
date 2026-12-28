@@ -46,9 +46,19 @@ impl Clause {
         }
     }
 
-    /// Strip a shared suffix of independent universal inputs from a
-    /// positive unit. At least one head must supply the residual type.
     pub(crate) fn extensionality(&self) -> Option<Literal> {
+        self.extensionality_with(|_, _| None)
+    }
+
+    /// Strip a shared suffix of independent universal inputs from a
+    /// positive unit. Ground prefixes on both sides need a type lookup.
+    pub(crate) fn extensionality_with(
+        &self,
+        apply: impl Fn(
+            crate::term::ClosedType,
+            crate::term::ClosedType,
+        ) -> Option<crate::term::ClosedType>,
+    ) -> Option<Literal> {
         use crate::term::Term;
         let [unit] = self.literals.as_slice() else {
             return None;
@@ -67,12 +77,22 @@ impl Clause {
         } else {
             (b, a)
         };
-        let (fixed, inputs) = long.args().split_at(long.args().len() - short.args().len());
-        if inputs.is_empty()
-            || inputs != short.args()
-            || (fixed.is_empty() && long.get_head_type() != short.get_head_type())
-            || fixed.iter().any(Term::has_any_variable)
-        {
+        let mut n = 0;
+        for (l, r) in long.args().iter().rev().zip(short.args().iter().rev()) {
+            if l != r || l.atomic_variable().is_none() {
+                break;
+            }
+            n += 1;
+        }
+        if n == 0 {
+            return None;
+        }
+        let (fixed, inputs) = long.args().split_at(long.args().len() - n);
+        let other = &short.args()[..short.args().len() - n];
+        if !other.is_empty() && fixed.len() != other.len() {
+            return None;
+        }
+        if fixed.iter().chain(other).any(Term::has_any_variable) {
             return None;
         }
         for (index, arg) in inputs.iter().enumerate() {
@@ -84,11 +104,26 @@ impl Clause {
                 return None;
             }
         }
-        // The shorter side is applied to exactly the bound inputs.
-        let ty = short.get_head_type();
+        let ty = if other.is_empty() {
+            if fixed.is_empty() && long.get_head_type() != short.get_head_type() {
+                return None;
+            }
+            short.get_head_type()
+        } else {
+            let residual = |term: &Term, args: &[Term]| {
+                args.iter().try_fold(term.get_head_type(), |ty, arg| {
+                    apply(ty, arg.get_term_type())
+                })
+            };
+            let ty = residual(long, fixed)?;
+            if ty != residual(short, other)? {
+                return None;
+            }
+            ty
+        };
         Some(Literal::equals(
             Term::new(ty, long.get_head_type(), long.head(), fixed.to_vec()),
-            Term::atom(ty, short.head()),
+            Term::new(ty, short.get_head_type(), short.head(), other.to_vec()),
         ))
     }
 

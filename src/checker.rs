@@ -622,7 +622,7 @@ impl Checker {
                 .map_err(CheckError::Normalization)?;
         }
         let (hypothesis, negated) = prop.value.negate_goal();
-        checker.seed_more(&steps);
+        checker.seed_more(&steps, Some(symbols.kernel_context().type_store()));
         if let Some(value) = hypothesis {
             let clauses = symbols
                 .normalize_value(&value, true)
@@ -992,11 +992,15 @@ impl Checker {
         let mut checker = Self::new();
         checker.reasons = explain.then(Default::default);
         checker.clauses = explain.then(Default::default);
-        checker.seed_more(steps);
+        checker.seed_more(steps, None);
         checker
     }
 
-    fn seed_more(&mut self, steps: &[crate::proof_step::ProofStep]) {
+    fn seed_more(
+        &mut self,
+        steps: &[crate::proof_step::ProofStep],
+        types: Option<&crate::type_store::TypeStore>,
+    ) {
         use crate::proof_step::Truthiness;
         for step in steps {
             if step.rule.is_assumption()
@@ -1016,7 +1020,7 @@ impl Checker {
                 } else {
                     None
                 };
-                self.insert_with_reason(&step.clause, reason);
+                self.insert_typed(&step.clause, reason, types);
             }
         }
     }
@@ -1075,6 +1079,15 @@ impl Checker {
     }
 
     fn insert_with_reason(&mut self, clause: &Clause, reason: Option<StepReason>) {
+        self.insert_typed(clause, reason, None);
+    }
+
+    fn insert_typed(
+        &mut self,
+        clause: &Clause,
+        reason: Option<StepReason>,
+        types: Option<&crate::type_store::TypeStore>,
+    ) {
         // Keep the work list compact even when the premise has a large source.
         #[derive(Clone, Copy)]
         enum Origin {
@@ -1102,7 +1115,11 @@ impl Checker {
                 {
                     continue;
                 }
-                if let Some(literal) = current.extensionality() {
+                let equality = match types {
+                    Some(store) => current.extensionality_with(|ty, arg| ty.apply(store, arg)),
+                    None => current.extensionality(),
+                };
+                if let Some(literal) = equality {
                     pending.push((Clause::new(vec![literal]), Extensionality(parent)));
                 }
                 pending.extend(
