@@ -847,3 +847,29 @@ fn conditional_function_field_keeps_its_enclosing_parameter() {
     "#,
     );
 }
+
+#[test]
+fn specialize_the_hidden_type_between_two_boolean_endpoints() {
+    verify_succeeds(
+        r#"
+    let foo: Bool = axiom
+    let baz: Bool = axiom
+
+    define bar[T](x: T) -> Bool {
+        axiom
+    }
+
+    axiom foo_imp_bar[T](x: T) {
+        foo implies bar[T](x)
+    }
+
+    axiom bar_imp_baz[T](x: T) {
+        bar[T](x) implies baz
+    }
+
+    theorem goal {
+        foo implies baz
+    }
+    "#,
+    );
+}

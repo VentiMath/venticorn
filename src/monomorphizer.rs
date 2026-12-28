@@ -241,6 +241,44 @@ impl Monomorphizer {
         });
     }
 
+    // A goal can mention only the closed endpoints of a chain of generic
+    // axioms. Request one inhabited specialization of the middle predicate
+    // when an endpoint is used. This index grants no new facts.
+    fn index_axiom_endpoint(&mut self, proposition: &Proposition) {
+        let [param] = proposition.params.as_slice() else {
+            return;
+        };
+        if !proposition.source.is_axiom() || param.typeclass.is_some() {
+            return;
+        }
+        let mut endpoints = vec![];
+        proposition.value.find_constants(
+            &|c| c.params.is_empty() && c.instance_type == AcornType::Bool,
+            &mut endpoints,
+        );
+        if endpoints.is_empty() {
+            return;
+        }
+        let Ok(instance) =
+            proposition.try_instantiate(&[(param.name.clone(), AcornType::Bool)], &self.scope)
+        else {
+            return;
+        };
+        instance.value.for_each_constant(&mut |c| {
+            if c.params.is_empty() || c.is_generic() {
+                return;
+            }
+            for endpoint in &endpoints {
+                let uses = Arc::make_mut(&mut self.dependencies)
+                    .entry(endpoint.key())
+                    .or_default();
+                if !uses.contains(c) {
+                    uses.push(c.clone());
+                }
+            }
+        });
+    }
+
     fn add_proposition(&mut self, proposition: Arc<Proposition>, demand: bool) {
         if proposition.validate_params().is_err() {
             return;
@@ -275,6 +313,7 @@ impl Monomorphizer {
             return;
         }
 
+        self.index_axiom_endpoint(&proposition);
         self.prop_info.push(GenericPropInfo {
             proposition,
             instantiations: Default::default(),
