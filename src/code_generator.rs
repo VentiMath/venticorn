@@ -976,3 +976,17 @@ fn generated_witness_uses_the_rigid_type_in_scope() {
     assert!(code.contains("foo(s0)"), "{code}");
     assert!(!code.contains("s0["), "{code}");
 }
+
+#[test]
+fn replay_a_choice_with_a_binary_predicate_argument() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("let s0: Bool = axiom");
+    env.bindings.add_arbitrary_type("Element");
+    let (code, n) = rendered_choice(
+        &env,
+        "exists(f: (Element, Element) -> Bool) { forall(x: Element) { f(x, x) } }",
+    );
+    assert!(code.contains("s1: (Element, Element) -> Bool"), "{code}");
+    assert!(code.contains("s1(x0, x0)"), "{code}");
+    assert_eq!(n.witness_counts(), (1, 1));
+}
