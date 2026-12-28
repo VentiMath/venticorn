@@ -350,3 +350,27 @@ fn a_named_existence_test_can_use_a_parameter() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn an_outer_binder_supplies_a_local_value() {
+    assert_eq!(
+        check(
+            r#"
+        theorem choose[T] { forall(x: T) { exists(y: T) { x = y } } }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
+
+#[test]
+fn a_local_value_cannot_inhabit_an_unrelated_type() {
+    assert_eq!(
+        check(
+            r#"
+        theorem choose[T, U] { forall(x: T) { exists(y: U) { true } } }
+    "#
+        ),
+        BuildStatus::Warning
+    );
+}

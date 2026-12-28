@@ -383,7 +383,7 @@ impl Normalizer {
             // Reuse their identities without supplying any witness evidence.
             closed_lambdas: self.closed_lambdas.clone(),
             lifted_lambdas: self.lifted_lambdas.clone(),
-            ..Self::new()
+            ..Self::with_scope(self.proof_scope().clone())
         };
         // This existential is Boolean by construction. Lower it once without
         // indexing the query as another premise in the temporary context.
