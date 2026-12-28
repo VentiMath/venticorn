@@ -48,6 +48,24 @@ impl UnresolvedConstant {
         }
     }
 
+    /// Keep the declaration available as the source of parameter order and
+    /// effective type, including arguments absent from the result.
+    pub fn instantiate_type(&self, actuals: &[AcornType]) -> Option<AcornType> {
+        if actuals.len() != self.params.len() {
+            return None;
+        }
+        let substitutions = self
+            .params
+            .iter()
+            .zip(actuals)
+            .map(|(p, a)| (p.name.clone(), a.clone()))
+            .collect::<Vec<_>>();
+        Some(self.generic_type.instantiate(&substitutions))
+    }
+    pub fn describes(&self, c: &crate::acorn_value::ConstantInstance) -> bool {
+        self.global_name() == c.global_name()
+            && self.instantiate_type(&c.params).as_ref() == Some(&c.instance_type)
+    }
     /// Check arity and the captured proof scope before substituting any argument.
     pub(crate) fn resolve(
         &self,
@@ -70,13 +88,9 @@ impl UnresolvedConstant {
                 )));
             }
         }
-        let substitutions = self
-            .params
-            .iter()
-            .zip(&actuals)
-            .map(|(formal, actual)| (formal.name.clone(), actual.clone()))
-            .collect::<Vec<_>>();
-        let instance_type = self.generic_type.instantiate(&substitutions);
+        let instance_type = self
+            .instantiate_type(&actuals)
+            .ok_or_else(|| source.error("incorrect number of type arguments"))?;
         let head = AcornValue::constant_named(self.global_name().clone(), actuals, instance_type);
         match &self.receiver {
             Some(receiver) => head.check_apply(vec![*receiver.clone()], None, source),
@@ -103,4 +117,27 @@ impl std::fmt::Display for UnresolvedConstant {
         }
         Ok(())
     }
+}
+
+#[test]
+fn declaration_recovers_a_result_even_with_a_phantom_first_parameter() {
+    use crate::{acorn_value::ConstantInstance, module::ModuleId, names::LocalName};
+    let first = TypeParam::unconstrained("T");
+    let second = TypeParam::unconstrained("U");
+    let name = GlobalName::new(ModuleId(4), LocalName::unqualified("f"));
+    let decl = UnresolvedConstant::new(
+        name.clone(),
+        vec![first, second.clone()],
+        AcornType::Variable(second),
+    );
+    let mut c = ConstantInstance {
+        name,
+        params: vec![AcornType::Empty, AcornType::Bool],
+        instance_type: AcornType::Bool,
+    };
+    assert!(decl.describes(&c));
+    c.params.swap(0, 1);
+    assert!(!decl.describes(&c));
+    c.params.pop();
+    assert!(!decl.describes(&c));
 }
