@@ -1885,9 +1885,10 @@ fn select_and_replay_all_laws_at_the_same_declaration() {
 #[test]
 fn supplied_certificate_cannot_fall_back_to_saved_evidence() {
     let fx = Fixture::new("override");
-    let run = |cert: &str| {
+    let run = |cert: &str, level: &str| {
         Command::new(env!("CARGO_BIN_EXE_venticorn"))
             .current_dir(&fx.0)
+            .env("RUST_LOG", level)
             .args([
                 "reverify", "--lib", "library", "main", "--line", "2", "--cert", cert,
             ])
@@ -1895,7 +1896,7 @@ fn supplied_certificate_cannot_fall_back_to_saved_evidence() {
             .unwrap()
     };
     let cert = r#"{"goal":"identity","proof":[]}"#;
-    let valid = run(cert);
+    let valid = run(cert, "off");
     assert!(
         valid.status.success() && text(&valid).contains("0 searches performed"),
         "{valid:?}"
@@ -1911,20 +1912,21 @@ fn supplied_certificate_cannot_fall_back_to_saved_evidence() {
         r#"{"goal":"other","proof":[]}"#,
         r#"{"goal":"identity","proof":["??? a claim"]}"#,
     ] {
-        assert!(!run(invalid).status.success(), "{invalid}");
+        assert!(!run(invalid, "off").status.success(), "{invalid}");
     }
     fs::write(
         fx.0.join("library/main.ac"),
         "import base\ntheorem identity { false }",
     )
     .unwrap();
-    let failed = run(cert);
+    assert!(!text(&run(cert, "off")).contains("--cert"));
+    let failed = run(cert, "debug");
     assert!(!failed.status.success());
     let report = text(&failed);
     assert!(
         report.contains("venticorn reverify 'main' --line 2 --cert") && report.contains(cert),
         "{report}"
     );
-    let quoted = run(r#"{"goal":"identity","proof":["a'b"]}"#);
+    let quoted = run(r#"{"goal":"identity","proof":["a'b"]}"#, "debug");
     assert!(text(&quoted).contains(r#"a'\''b"#), "{quoted:?}");
 }
