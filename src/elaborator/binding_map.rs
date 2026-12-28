@@ -281,7 +281,7 @@ pub(crate) enum ModuleSpelling<'a> {
 
 impl BindingMap {
     pub fn new(module: ModuleId) -> Self {
-        assert!(module >= FIRST_NORMAL);
+        assert!(module >= FIRST_NORMAL && module != ModuleId::UNUSED);
         let mut answer = BindingMap {
             module_id: module,
             position: 0,

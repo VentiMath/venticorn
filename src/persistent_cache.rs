@@ -381,7 +381,7 @@ impl<F: Fn(ModuleId) -> Option<ModuleRef>> PolicyHasher<'_, F> {
         frame(&mut self.hash, value.as_bytes());
     }
     fn module_key(&self, id: ModuleId) -> Option<CanonicalModuleIdentity> {
-        if id < FIRST_NORMAL {
+        if id == ModuleId::UNUSED || id < FIRST_NORMAL {
             Some(CanonicalModuleIdentity::Builtin(id))
         } else {
             let module = (self.resolve)(id)?;
