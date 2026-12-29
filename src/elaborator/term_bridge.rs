@@ -184,6 +184,12 @@ impl KernelContext {
         value: &AcornValue,
         bindings: Option<&[Term]>,
     ) -> Result<Option<Literal>, String> {
+        let mut value = value;
+        let mut negative = false;
+        while let AcornValue::Not(inner) = value {
+            negative = !negative;
+            value = inner;
+        }
         if let AcornValue::Binary(op @ (BinaryOp::Equals | BinaryOp::NotEquals), left, right) =
             value
         {
@@ -193,11 +199,13 @@ impl KernelContext {
             let Some(b) = self.try_comparison_term(right, bindings)? else {
                 return Ok(None);
             };
-            return Ok(Some(a.compare(b, matches!(op, BinaryOp::NotEquals))));
+            return Ok(Some(
+                a.compare(b, negative ^ matches!(op, BinaryOp::NotEquals)),
+            ));
         }
         Ok(self
             .try_comparison_term(value, bindings)?
-            .map(|v| Literal::from_signed_term(v.term, !v.negated)))
+            .map(|v| Literal::from_signed_term(v.term, negative == v.negated)))
     }
 
     #[cfg(test)]
