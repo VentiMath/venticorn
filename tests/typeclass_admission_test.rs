@@ -398,3 +398,44 @@ fn short_names_are_reserved_for_type_variables() {
     }
     assert!(Statement::parse_str("structure Box[T] {\n x: T\n}").is_ok());
 }
+
+#[test]
+fn structural_typeclass_facts_survive_an_empty_import_filter() {
+    use venticorn::fact::Fact;
+    let mut env = venticorn::environment::Environment::new_test();
+    env.add(
+        r#"
+typeclass F: Foo {
+    first: F
+}
+typeclass B: Bar extends Foo {
+    second: B
+}
+inductive Unit {
+    unit
+}
+instance Unit: Foo {
+    let first: Unit = Unit.unit
+}
+instance Unit: Bar {
+    let second: Unit = Unit.unit
+}
+axiom excluded { true }
+"#,
+    );
+    let facts = env.importable_facts_filtered(Some(&std::collections::HashSet::new()));
+    assert!(facts
+        .iter()
+        .all(|f| matches!(f, Fact::Extends(..) | Fact::Instance(..))));
+    assert!(facts.iter().any(|f|matches!(f,Fact::Extends(class,bases,_) if class.name=="Bar" && bases.iter().any(|base|base.name=="Foo"))));
+    assert!(facts.iter().any(
+        |f| matches!(f,Fact::Instance(data,class,_) if data.name=="Unit" && class.name=="Bar")
+    ));
+}
+#[test]
+fn family_parameters_are_distinct_binders() {
+    let mut env = venticorn::environment::Environment::new_test();
+    env.add("type Nat: axiom\nstructure Matrix[S, m: Nat, n: Nat] {\n entry: S\n}\ntypeclass R: Ring {\n flag: Bool\n}");
+    env.bad("instance Matrix[S, n: Nat, n: Nat]: Ring {\n let flag: Bool = true\n}");
+    env.add("instance Matrix[S, m: Nat, n: Nat]: Ring {\n let flag: Bool = true\n}");
+}
