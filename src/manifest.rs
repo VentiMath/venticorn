@@ -9,7 +9,8 @@ use std::path::Path;
 // Explicit universal applications require a reader that can verify their premise.
 // Shared Boolean heads change the premises available to certificates.
 // Explicit examples change which witness declarations a reader accepts.
-const VERSION: u32 = 5;
+// Binder-aware application decoding requires rechecking older proof text.
+const VERSION: u32 = 6;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
