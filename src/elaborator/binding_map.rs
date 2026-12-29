@@ -5078,12 +5078,18 @@ impl BindingMap {
             }
         }
         let origin = crate::token::TokenType::True.generate();
+        // Prefer a provider without fields before attempting any recursive construction.
+        let mut fields = Vec::new();
         for &name in names {
             if self.hidden_at_goal(&name.to_string()) || !matches!(name, LocalName::Attribute(..)) {
                 continue;
             }
             let info = self.stored_info(name)?;
-            if info.constructor.is_none() {
+            // A class member of type P supplies a value only after the
+            // representative has passed the ordinary bound check below.
+            let class_value = matches!(&info.value, PotentialValue::Unresolved(v)
+                if matches!(&v.generic_type,AcornType::Variable(p) if p.typeclass.is_some() && v.params.as_slice()==std::slice::from_ref(p)));
+            if info.constructor.is_none() && !class_value {
                 continue;
             }
             let Some(provider) = self.value_ref(name) else {
@@ -5123,6 +5129,9 @@ impl BindingMap {
             if f.return_type.as_ref() != ty {
                 continue;
             }
+            fields.push((candidate, f));
+        }
+        for (candidate, f) in fields {
             path.push(ty.clone());
             let args = f
                 .arg_types
@@ -5171,4 +5180,30 @@ fn constructing_a_family_value_requires_all_of_its_fields() {
     assert_eq!(v.get_type(), ty);
     assert!(env.bindings.value_to_code(&v).unwrap().contains("pack"));
     assert!(env.bindings.find_inhabitant(&arg("missing")).is_none());
+}
+
+#[test]
+fn a_class_value_cannot_escape_its_bound() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("typeclass P: Pointed {\n    point: P\n}");
+    let class = env
+        .bindings
+        .get_typeclass_for_name("Pointed")
+        .unwrap()
+        .clone();
+    let t = env
+        .bindings
+        .add_arbitrary_type_with_class("T", Some(&class));
+    let u = env.bindings.add_arbitrary_type("U");
+    let v = env.bindings.find_inhabitant(&t).unwrap();
+    assert_eq!(v.get_type(), t);
+    let code = env.bindings.value_to_code(&v).unwrap();
+    let project = crate::project::Project::new_mock();
+    let expr = crate::expression::Expression::parse_value_string(&code).unwrap();
+    let read = env
+        .bindings
+        .evaluate_value(&expr, Some(&t), &project)
+        .unwrap();
+    assert_eq!(read, v);
+    assert!(env.bindings.find_inhabitant(&u).is_none());
 }
