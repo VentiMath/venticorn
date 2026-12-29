@@ -117,6 +117,19 @@ impl Environment {
                 .map_err(|message| ls.name_token.error(&message))?;
             return Ok(());
         }
+        let goals: crate::elaborator::stack::LocalGoals = Default::default();
+        let eval = |env: &mut Environment,
+                    expected: Option<&AcornType>|
+         -> elaboration::Result<AcornValue> {
+            let mut stack = Stack::new();
+            stack.collect_goals(goals.clone());
+            let value = env
+                .evaluator(project)
+                .evaluate_value_with_stack(&mut stack, &ls.value, expected)?;
+            value.check_type(expected, &ls.value)?;
+            value.validate().map_err(|e| ls.value.error(&e))?;
+            Ok(value)
+        };
         let (acorn_type, value) = if let Some(annotation) = &ls.type_expr {
             let ty = self.evaluator(project).evaluate_type(annotation)?;
             let value = if let crate::expression::Expression::Unary(op, operand) = &ls.value {
@@ -139,22 +152,16 @@ impl Environment {
                     }
                     Some(value)
                 } else {
-                    Some(
-                        self.evaluator(project)
-                            .evaluate_value(&ls.value, Some(&ty))?,
-                    )
+                    Some(eval(self, Some(&ty))?)
                 }
             } else if ls.value.is_axiom() {
                 None
             } else {
-                Some(
-                    self.evaluator(project)
-                        .evaluate_value(&ls.value, Some(&ty))?,
-                )
+                Some(eval(self, Some(&ty))?)
             };
             (ty, value)
         } else {
-            let value = self.evaluator(project).evaluate_value(&ls.value, None)?;
+            let value = eval(self, None)?;
             (value.get_type(), Some(value))
         };
         let type_source = ls.type_expr.as_ref().unwrap_or(&ls.value);
@@ -180,6 +187,9 @@ impl Environment {
             if self.bindings.get_type_for_name(class_name) != Some(&acorn_type) {
                 return Err(type_source.error("numeric class variables must be the class type"));
             }
+        }
+        for claim in self.prepare_local_goals(goals, receiver_params, &ls.name_token)? {
+            self.push_node(Node::claim(project, self, claim));
         }
         // A direct alias of a closed constant needs no class arguments. Keep
         // all formals on real definitions, including phantom parameters.
