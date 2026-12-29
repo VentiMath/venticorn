@@ -768,6 +768,23 @@ impl KernelContext {
         self.normalize_monomorphic_steps(proposition, steps)
     }
 
+    /// Lower a declaration without granting a local assumption the role of a theorem.
+    pub fn lower_theorem_to_clauses(
+        &mut self,
+        proposition: &MonomorphicProposition,
+    ) -> Result<Vec<Clause>, String> {
+        if !matches!(
+            proposition.source().source_type,
+            SourceType::Axiom(_) | SourceType::Theorem(_)
+        ) {
+            return Err("expected a theorem or axiom declaration".into());
+        }
+        self.normalize_value(
+            proposition.value(),
+            proposition.truthiness() != Truthiness::Factual,
+        )
+    }
+
     fn normalize_monomorphic_steps(
         &mut self,
         proposition: MonomorphicProposition,
@@ -775,7 +792,12 @@ impl KernelContext {
     ) -> Result<(), String> {
         let truthiness = proposition.truthiness();
         let local = truthiness != Truthiness::Factual;
-        let clauses = self.normalize_value(proposition.value(), local)?;
+        let clauses = match proposition.source().source_type {
+            SourceType::Axiom(_) | SourceType::Theorem(_) => {
+                self.lower_theorem_to_clauses(&proposition)?
+            }
+            _ => self.normalize_value(proposition.value(), local)?,
+        };
         // Check the complete batch before committing the first assumption.
         #[cfg(any(test, feature = "validate"))]
         for clause in &clauses {
