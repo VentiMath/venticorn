@@ -4954,3 +4954,50 @@ theorem goal(q: Nat -> Real, n: Nat, eps: Real) {
 "#,
     );
 }
+
+#[test]
+fn specializing_ambient_indices_preserves_local_witness_inputs() {
+    check_fresh_replay(
+        "4373",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+define has_subspace_witness[T: TopologicalSpace](
+    a: Set[T], u: Set[Subspace[T, a]], v: Set[T]
+) -> Bool {
+    true
+}
+
+axiom has_some_subspace_witness[T: TopologicalSpace](
+    a: Set[T], u: Set[Subspace[T, a]]
+) {
+    exists(v: Set[T]) {
+        has_subspace_witness(a, u, v)
+    }
+}
+
+theorem let_satisfy_subspace_witness[T: TopologicalSpace](
+    a: Set[T], u: Set[Subspace[T, a]]
+) {
+    true
+} by {
+    has_some_subspace_witness(a, u)
+    let v: Set[T] satisfy {
+        has_subspace_witness(a, u, v)
+    }
+}
+"#,
+    );
+}
