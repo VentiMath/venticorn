@@ -214,6 +214,37 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
             if op == Logic::Choose {
                 return Err("a choice requires an existential premise".into());
             }
+            // Only these operators have a known domain without an operand.
+            if matches!(op, Logic::Not | Logic::And | Logic::Or)
+                && supplied < if op == Logic::Not { 1 } else { 2 }
+            {
+                let first = if supplied == 1 { Some(next()?) } else { None };
+                let index = scope.len();
+                let var = |i: usize| -> Result<_, String> {
+                    Ok(Value::Variable(
+                        i.try_into().map_err(|_| "scope too large")?,
+                        Type::Bool,
+                    ))
+                };
+                let x = match first {
+                    Some(x) if x.is_bool_type() => x,
+                    Some(_) => return Err("expected a boolean operand".into()),
+                    None => var(index)?,
+                };
+                if op == Logic::Not {
+                    return Ok(Value::lambda(vec![Type::Bool], Value::Not(Box::new(x))));
+                }
+                let kind = if op == Logic::And {
+                    BinaryOp::And
+                } else {
+                    BinaryOp::Or
+                };
+                let y = var(index + 1 - supplied)?;
+                return Ok(Value::lambda(
+                    vec![Type::Bool; 2 - supplied],
+                    Value::Binary(kind, Box::new(x), Box::new(y)),
+                ));
+            }
             // Equality without a domain cannot be reconstructed. A
             // single typed argument determines the missing operand.
             let x = next()?;
@@ -534,4 +565,29 @@ fn reversed_equality_has_the_same_checked_boolean_form() {
     let eq =
         |a, b| quote(&to_term(&Value::equals(Value::Bool(a), Value::Bool(b))).unwrap()).unwrap();
     assert_eq!(eq(true, false), eq(false, true));
+}
+
+#[test]
+fn boolean_operators_bind_only_the_missing_arguments() {
+    for op in [Logic::And, Logic::Or, Logic::Not] {
+        let f = Expression::atom(Head::Operator(op));
+        let Value::Lambda(types, _) = quote(&f).unwrap() else {
+            panic!()
+        };
+        assert_eq!(types.len(), if op == Logic::Not { 1 } else { 2 });
+    }
+    let partial = Expression::atom(Head::Operator(Logic::And))
+        .apply(Expression::atom(Head::Bound(0, &Type::Bool)))
+        .unwrap();
+    let term = Expression::atom(Head::Domain(&Type::Bool))
+        .lambda(partial)
+        .unwrap();
+    let x = |i| Value::Variable(i, Type::Bool);
+    assert_eq!(
+        quote(&term).unwrap(),
+        Value::lambda(
+            vec![Type::Bool],
+            Value::lambda(vec![Type::Bool], Value::and(x(0), x(1)))
+        )
+    );
 }
