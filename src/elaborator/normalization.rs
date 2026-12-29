@@ -470,29 +470,6 @@ impl KernelContext {
         })
     }
 
-    fn validate_proof_types(value: &AcornValue) -> Result<(), String> {
-        value.validate()?;
-        if !value.all_types(&|t| !t.has_empty_slot()) {
-            return Err("incomplete type in proof expression".into());
-        }
-        Ok(())
-    }
-
-    fn validate_statement(value: &AcornValue) -> Result<(), String> {
-        Self::validate_proof_types(value)?;
-        if !value.is_bool_type() {
-            return Err("expected a Boolean proof statement".into());
-        }
-        Ok(())
-    }
-
-    /// Read a closed term using only identities already in this normalizer.
-    /// Logical connectives and witness synthesis are outside this format.
-    pub fn value_to_exact_term(&self, value: &AcornValue) -> Result<Term, String> {
-        Self::validate_proof_types(value)?;
-        self.bound_term(value, Some(&[]))
-    }
-
     /// Parse a disjunction structurally. In particular, do not distribute,
     /// expand function equality or simplify repeated and reflexive literals.
     pub fn value_to_exact_clause(&self, value: &AcornValue) -> Result<Clause, String> {
