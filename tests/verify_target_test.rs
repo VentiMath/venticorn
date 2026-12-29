@@ -7150,3 +7150,19 @@ fn modern_projects_resolve_default_as_an_ordinary_file() {
     let r = f.run(&["--certs", "main"]);
     assert!(r.status.success(), "{}", text(&r));
 }
+
+#[test]
+fn strict_surface_axioms_never_exempt_verified_modules() {
+    let f = Fixture::new("surface_strict");
+    let root = f.0.join("library");
+    for d in ["src", "pending"] {
+        fs::create_dir(root.join(d)).unwrap();
+    }
+    fs::write(root.join("acorn.toml"), "").unwrap();
+    fs::write(root.join("pending/example.ac"), "axiom draft { false }").unwrap();
+    let r = f.cli(&["check", "--strict"]);
+    assert!(r.status.success(), "{}", text(&r));
+    fs::write(root.join("src/example.ac"), "axiom bad { false }").unwrap();
+    let r = f.cli(&["check", "--strict"]);
+    assert_eq!(r.status.code(), Some(1), "{}", text(&r));
+}

@@ -184,6 +184,7 @@ pub struct Project {
     // The module references that we want to build.
     targets: HashSet<ModuleRef>,
     pending_targets: HashSet<ModuleRef>,
+    surface_files: HashSet<PathBuf>,
     // Only a complete source walk can replace the certificate inventory.
     scanned_library: bool,
     // Named targets owned by the workspace survive closing an editor tab.
@@ -353,6 +354,7 @@ impl Project {
             reserved: HashMap::new(),
             targets: HashSet::new(),
             pending_targets: HashSet::new(),
+            surface_files: HashSet::new(),
             scanned_library: false,
             workspace_targets: HashSet::new(),
             module_caches: Arc::new(Mutex::new(ModuleCacheSet::default())),
@@ -680,6 +682,7 @@ impl Project {
             }
         }
         for file in files {
+            self.surface_files.insert(file.clone());
             self.add_target_by_path(&file)?;
             let target = ModuleRef::File(file);
             if !self.targets.contains(&target) {
