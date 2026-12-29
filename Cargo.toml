@@ -69,7 +69,7 @@ name = "profile_prover"
 test = false
 
 [[bin]]
-name = "profile_reverify"
+name = "profile_check"
 test = false
 
 [[bin]]

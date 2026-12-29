@@ -2182,7 +2182,7 @@ fn reprove_saves_checked_modules_only_on_request() {
 fn replay_profile_never_falls_back_to_search() {
     let f = Fixture::new("strict_profiler");
     let profile = || {
-        Command::new(env!("CARGO_BIN_EXE_profile_reverify"))
+        Command::new(env!("CARGO_BIN_EXE_profile_check"))
             .current_dir(&f.0)
             .env("VENTICORN_LIBRARY", f.0.join("library"))
             .arg("main")
