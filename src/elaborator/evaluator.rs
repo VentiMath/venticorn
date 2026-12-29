@@ -465,7 +465,18 @@ impl<'ctx> Evaluator<'ctx> {
         for (name_exp, arg_type) in name_exps.into_iter().zip(arg_types) {
             let name = match name_exp {
                 Expression::Singleton(token) if token.token_type == TokenType::Identifier => {
-                    token.text().to_string()
+                    token.check_not_reserved()?;
+                    if token.text() == "_" {
+                        // The colon cannot occur in a source identifier. Each
+                        // wildcard consumes a distinct, inaccessible argument.
+                        format!(
+                            ":wildcard:{}:{}",
+                            token.start_pos().line,
+                            token.start_pos().character
+                        )
+                    } else {
+                        token.text().to_string()
+                    }
                 }
                 _ => return Err(name_exp.error("expected a simple name in pattern")),
             };
