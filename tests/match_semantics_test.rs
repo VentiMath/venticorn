@@ -163,3 +163,16 @@ fn repeated_wildcards_take_distinct_slots_without_creating_a_name() {
     )
     .is_err());
 }
+
+#[test]
+fn rejected_family_members_leave_the_name_available() {
+    let mut env = Environment::new_test();
+    for source in [
+        "structure Thing {\n constraint: Bool\n}",
+        "inductive Thing {\n new\n}",
+        "structure Thing {\n v: Bool\n v: Bool\n}",
+    ] {
+        assert!(add(&mut env, source).is_err(), "{source}");
+    }
+    add(&mut env, "structure Thing {\n v: Bool\n}").unwrap();
+}
