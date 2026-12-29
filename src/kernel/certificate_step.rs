@@ -24,10 +24,21 @@ pub(crate) struct Application<'a> {
     pub substitution: &'a crate::variable_map::VariableMap,
 }
 
-impl Application<'_> {
+impl<'a> Application<'a> {
+    pub(crate) fn new(
+        premise: &'a Clause,
+        substitution: &'a crate::variable_map::VariableMap,
+    ) -> Result<Self, String> {
+        let app = Self {
+            premise,
+            substitution,
+        };
+        app.check_scope()?;
+        Ok(app)
+    }
+
     /// Retain all literal positions until the generic premise has been checked.
     pub(crate) fn specialize(&self) -> Result<Clause, String> {
-        self.check_scope()?;
         let ground = self
             .substitution
             .specialize_for_replay(self.premise)
@@ -40,7 +51,7 @@ impl Application<'_> {
 
     /// No substitution may escape its inference scope, including bindings
     /// for unused slots. The normalizer checks used slots against the premise.
-    pub(crate) fn check_scope(&self) -> Result<(), String> {
+    fn check_scope(&self) -> Result<(), String> {
         if let Some((id, _)) = self
             .substitution
             .iter()
@@ -83,12 +94,8 @@ fn an_unused_open_mapping_cannot_escape_the_proof_scope() {
     let mut values = crate::variable_map::VariableMap::new();
     values.set(0, crate::term::Term::parse("c1"));
     values.set(2, crate::term::Term::parse("c2(x1)"));
-    let app = Application {
-        premise: &premise,
-        substitution: &values,
-    };
     assert_eq!(
-        app.check_scope().unwrap_err(),
+        Application::new(&premise, &values).err().unwrap(),
         "certificate argument x2 is not ground"
     );
 }

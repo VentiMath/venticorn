@@ -610,11 +610,8 @@ impl KernelContext {
                 term,
             );
         }
-        let instance = crate::kernel::certificate_step::Application {
-            premise: &premise,
-            substitution: &substitution,
-        }
-        .specialize()?;
+        let instance = crate::kernel::certificate_step::Application::new(&premise, &substitution)?
+            .specialize()?;
         Ok(Some((premise, instance)))
     }
 
