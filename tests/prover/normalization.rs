@@ -663,3 +663,39 @@ fn combine_forall_citations_in_the_theorem_scope() {
         "#,
     );
 }
+
+#[test]
+fn compose_quantified_citations_from_named_axioms() {
+    verify_succeeds(
+        r#"
+        type Foo: axiom
+
+        axiom fwd(f: Foo -> Foo, g: Foo -> Foo, p: Foo -> Bool) {
+            forall(t: Foo) { p(f(t)) } and forall(t: Foo) { p(g(t)) }
+            implies
+            forall(t: Foo) { p(f(g(t))) }
+        }
+
+        let f: Foo -> Foo = axiom
+        let g: Foo -> Foo = axiom
+        let p: Foo -> Bool = axiom
+
+        axiom a1(t: Foo) {
+            p(f(t))
+        }
+
+        axiom a2(t: Foo) {
+            p(g(t))
+        }
+
+        theorem combined {
+            forall(t: Foo) { p(f(g(t))) }
+            and
+            forall(t: Foo) { p(g(f(t))) }
+        } by {
+            fwd(f, g, p)
+            fwd(g, f, p)
+        }
+        "#,
+    );
+}
