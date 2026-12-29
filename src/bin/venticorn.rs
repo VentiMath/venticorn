@@ -82,6 +82,9 @@ enum Command {
         /// Stop after the first unsuccessful goal.
         #[arg(long)]
         fail_fast: bool,
+        /// Show activated clauses for one source line.
+        #[arg(long)]
+        verbose: bool,
         /// Override the time allowed for each full proof search.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<f32>,
@@ -226,6 +229,7 @@ fn main() -> ExitCode {
             position,
             fail_fast,
             timeout,
+            verbose,
             line,
         }) => {
             let (line, end) = parse_location(&mut target, position, line);
@@ -235,6 +239,7 @@ fn main() -> ExitCode {
                 .with_reprove_output(write_cache)
                 .with_range_end(end)
                 .with_fail_fast(fail_fast)
+                .with_activation_trace(verbose)
                 .with_timeout(timeout);
             return match line {
                 Some(line) => verifier.with_line(line).with_print_proof(true).run(),

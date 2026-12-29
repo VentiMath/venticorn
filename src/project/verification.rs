@@ -439,6 +439,17 @@ impl ProjectBuild<'_, '_, '_> {
         }
         let outcome = prover.search(params);
         let elapsed = start.elapsed();
+        if self.builder.trace_steps {
+            for (id, step) in prover.iter_active_steps() {
+                self.builder.log_global(format!(
+                    "Clause {id}, depth {}, {:?}, by {}: {}",
+                    step.depth,
+                    step.truthiness,
+                    step.rule.name(),
+                    step.clause
+                ));
+            }
+        }
         if self.builder.stop_if_requested(&project.build_stopped) {
             self.builder.search_attempt_finished(&prover, elapsed);
             return Ok(None);
