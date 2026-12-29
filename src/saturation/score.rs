@@ -30,8 +30,12 @@ impl Score {
     }
 
     pub(super) fn penalize(&mut self, cost: f32) {
+        self.adjust_priority(-cost);
+    }
+
+    pub(super) fn adjust_priority(&mut self, delta: f32) {
         if !self.contradiction {
-            self.score.0 -= cost;
+            self.score.0 += delta;
         }
     }
 
