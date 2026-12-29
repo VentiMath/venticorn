@@ -171,8 +171,9 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
             return Err("missing domain".into());
         };
         scope.push(ty.clone());
-        let x = read(body, scope)?;
+        let result = read(body, scope);
         scope.pop();
+        let x = result?;
         if t.split_lambda().is_some() {
             return Ok(Value::lambda(vec![ty.clone()], x));
         }
@@ -383,4 +384,28 @@ fn beta_reduction_keeps_a_captured_value_outside_the_inner_quantifier() {
             )
         )
     );
+}
+
+#[test]
+fn a_failed_binder_read_restores_the_callers_type_context() {
+    let b = Type::Bool;
+    let f = Type::functional(vec![b.clone()], b.clone());
+    let domain = Expression::atom(Head::Domain(&b));
+    let bad = Expression::atom(Head::Bound(0, &f));
+    let good = Expression::atom(Head::Bound(1, &f));
+    for nested in [
+        domain.clone().lambda(bad.clone()).unwrap(),
+        domain.clone().forall(bad.clone()).unwrap(),
+        domain.clone().exists(bad).unwrap(),
+    ] {
+        let mut outer = vec![f.clone()];
+        assert!(read(nested.view(), &mut outer).is_err());
+        assert_eq!(outer, std::slice::from_ref(&f));
+        let term = domain.clone().lambda(good.clone()).unwrap();
+        let body = read(term.view(), &mut outer).unwrap();
+        assert_eq!(
+            body,
+            Value::lambda(vec![b.clone()], Value::Variable(0, f.clone()))
+        );
+    }
 }
