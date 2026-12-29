@@ -77,6 +77,9 @@ enum Command {
     },
     /// Search for fresh proofs. Saving the results requires --write-cache.
     Reprove {
+        /// Restrict one selected line to the given one-based obligation.
+        #[arg(long)]
+        goal: Option<std::num::NonZeroUsize>,
         /// Save checked certificates for whole modules after successful search.
         #[arg(long)]
         write_cache: bool,
@@ -247,6 +250,7 @@ fn main() -> ExitCode {
             };
         }
         Some(Command::Reprove {
+            goal,
             write_cache,
             mut target,
             position,
@@ -261,6 +265,7 @@ fn main() -> ExitCode {
                 .verification
                 .reprove(target)
                 .with_reprove_output(write_cache)
+                .with_goal_index(goal)
                 .with_range_end(end)
                 .with_fail_fast(fail_fast)
                 .with_activation_trace(verbose)

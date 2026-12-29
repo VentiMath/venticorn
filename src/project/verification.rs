@@ -280,6 +280,17 @@ impl ProjectBuild<'_, '_, '_> {
                     .map(|(idx, cursor)| (idx, line, cursor)),
             );
         }
+        if let Some(number) = self.builder.goal_index {
+            if number.get() > selected.len() {
+                return Err(format!(
+                    "goal {number} is out of range for this location (found {})",
+                    selected.len()
+                ));
+            }
+            let one = selected.swap_remove(number.get() - 1);
+            selected.clear();
+            selected.push(one);
+        }
         let count = selected.len();
         if count == 0 {
             return Err(format!("no proof obligation for line {}", line + 1));

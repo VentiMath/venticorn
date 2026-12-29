@@ -1860,6 +1860,23 @@ fn select_and_replay_all_laws_at_the_same_declaration() {
             .unwrap()
     };
     let select = || run(&["select", "main", "9"]);
+    for i in ["1", "2"] {
+        let one = run(&["reprove", "main:9", "--goal", i]);
+        assert!(
+            one.status.success() && text(&one).contains("1/1 OK"),
+            "{}",
+            text(&one)
+        );
+    }
+    for target in ["main:8-10", "main", "main:9"] {
+        let bad = run(&[
+            "reprove",
+            target,
+            "--goal",
+            if target == "main:9" { "3" } else { "1" },
+        ]);
+        assert!(!bad.status.success(), "{}", text(&bad));
+    }
     assert_eq!(text(&select()).matches("No checked proof").count(), 2);
     let saved = fx.run(&["--certs", "main"]);
     assert!(saved.status.success(), "{}", text(&saved));

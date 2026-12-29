@@ -77,6 +77,7 @@ pub struct Builder<'a> {
     pub(crate) timeout: Option<f32>,
     pub(crate) activations: Option<i32>,
     pub(crate) trace_steps: bool,
+    pub(crate) goal_index: Option<std::num::NonZeroUsize>,
 
     /// Allow this run to reuse matching proof results when the project permits it.
     pub check_hashes: bool,
@@ -256,6 +257,7 @@ impl<'a> Builder<'a> {
             timeout: None,
             activations: None,
             trace_steps: false,
+            goal_index: None,
             check_hashes: true,
             range_end: None,
             single_goal: None,
