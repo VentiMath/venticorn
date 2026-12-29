@@ -203,32 +203,31 @@ impl<'a> Conversion<'a> {
                 let b = self.term_cnf(y, negate)?;
                 Ok(guard.select(a, b))
             }
-            Formula::Leaf(v) => self.atomic_cnf(v, negate),
-        }
-    }
-    fn atomic_cnf(&mut self, value: &AcornValue, negate: bool) -> Result<Cnf, String> {
-        match value {
-            AcornValue::Match(_, cases) => {
-                self.symbols.get().map.match_symbols(cases)?;
-                // Boolean matches are conjunctions of guarded cases. Keep
-                // the entire conjunction under the requested polarity.
-                let depth =
-                    AtomId::try_from(self.stack.len()).map_err(|_| "too many match binders")?;
-                let expanded = value.clone().replace_match(depth)?.expand_lambdas(depth);
-                self.term_cnf(&expanded, negate)
-            }
-            AcornValue::Application(app) if self.reduce_lambda_head(app) => {
-                if let Some(cnf) = self.apply_lambda(app, |c, body| c.term_cnf(body, negate))? {
-                    return Ok(cnf);
+            Formula::Leaf(value) => match value {
+                AcornValue::Match(_, cases) => {
+                    self.symbols.get().map.match_symbols(cases)?;
+                    // Boolean matches are conjunctions of guarded cases. Keep
+                    // the entire conjunction under the requested polarity.
+                    let depth =
+                        AtomId::try_from(self.stack.len()).map_err(|_| "too many match binders")?;
+                    let expanded = value.clone().replace_match(depth)?.expand_lambdas(depth);
+                    self.term_cnf(&expanded, negate)
                 }
-                // Partial and curried calls still need capture-free substitution.
-                let reduced = self.reduce_application(value)?;
-                self.term_cnf(&reduced, negate)
-            }
+                AcornValue::Application(app) if self.reduce_lambda_head(app) => {
+                    if let Some(cnf) = self.apply_lambda(app, |c, body| c.term_cnf(body, negate))? {
+                        return Ok(cnf);
+                    }
+                    // Partial and curried calls still need capture-free substitution.
+                    let reduced = self.reduce_application(value)?;
+                    self.term_cnf(&reduced, negate)
+                }
 
-            AcornValue::Application(_) if value.contains_match() => self.match_cases(value, negate),
-            AcornValue::Try(..) => Err("postfix ? is unsupported in proofs".into()),
-            _ => self.predicate(value, negate),
+                AcornValue::Application(_) if value.contains_match() => {
+                    self.match_cases(value, negate)
+                }
+                AcornValue::Try(..) => Err("postfix ? is unsupported in proofs".into()),
+                _ => self.predicate(value, negate),
+            },
         }
     }
 
