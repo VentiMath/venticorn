@@ -104,6 +104,37 @@ impl Evaluator<'_> {
         Ok(())
     }
 
+    fn local_pattern(
+        &self,
+        stack: &mut Stack,
+        statement: &Statement,
+        ds: &crate::statement::DestructuringStatement,
+    ) -> elaboration::Result<()> {
+        if ds.body.is_some() {
+            return Err(statement.error("unexpected proof on a local pattern"));
+        }
+        let value = self.evaluate_value_with_stack(stack, &ds.value, None)?;
+        let head = match self.evaluate_potential_value(stack, &ds.function, None)? {
+            PotentialValue::Resolved(f) => f,
+            PotentialValue::Unresolved(d) => super::super::inference::InferenceEngine::new(
+                self.bindings,
+            )
+            .resolve_pattern(d, &value.get_type(), &ds.function, &ds.value)?,
+        };
+        let concrete = stack.matched_value(&value).unwrap_or(value);
+        let AcornValue::Application(app) = concrete else {
+            return Err(ds.value.error("expected a constructed value"));
+        };
+        if *app.function != head || app.args.len() != ds.args.len() {
+            return Err(statement.error("the value does not match the local pattern"));
+        }
+        for (arg, value) in ds.args.iter().zip(app.args) {
+            self.check_local_name(stack, arg)?;
+            stack.bind_local(arg.to_string(), value);
+        }
+        Ok(())
+    }
+
     pub(super) fn evaluate_local(
         &self,
         stack: &mut Stack,
@@ -113,29 +144,7 @@ impl Evaluator<'_> {
             return self.local_satisfy(stack, statement, spec);
         }
         if let StatementInfo::Destructure(ds) = &statement.statement {
-            if ds.body.is_some() {
-                return Err(statement.error("unexpected proof on a local pattern"));
-            }
-            let value = self.evaluate_value_with_stack(stack, &ds.value, None)?;
-            let head = match self.evaluate_potential_value(stack, &ds.function, None)? {
-                PotentialValue::Resolved(f) => f,
-                PotentialValue::Unresolved(d) => super::super::inference::InferenceEngine::new(
-                    self.bindings,
-                )
-                .resolve_pattern(d, &value.get_type(), &ds.function, &ds.value)?,
-            };
-            let concrete = stack.matched_value(&value).unwrap_or(value);
-            let AcornValue::Application(app) = concrete else {
-                return Err(ds.value.error("expected a constructed value"));
-            };
-            if *app.function != head || app.args.len() != ds.args.len() {
-                return Err(statement.error("the value does not match the local pattern"));
-            }
-            for (arg, value) in ds.args.iter().zip(app.args) {
-                self.check_local_name(stack, arg)?;
-                stack.bind_local(arg.to_string(), value);
-            }
-            return Ok(());
+            return self.local_pattern(stack, statement, ds);
         }
         let StatementInfo::Let(binding) = &statement.statement else {
             return Err(statement.error("unsupported local declaration"));
