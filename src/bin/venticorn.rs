@@ -89,6 +89,7 @@ enum Command {
         line: Option<u32>,
     },
     /// Check saved proofs without running search.
+    #[command(visible_alias = "check")]
     Reverify {
         /// Module name or file to replay. Omit to check the whole library.
         target: Option<String>,

@@ -1099,16 +1099,18 @@ fn selected_replay_checks_the_saved_proof_without_writing_or_searching() {
             && report.contains("checked refutation:"),
         "{report}"
     );
-    let named = Command::new(env!("CARGO_BIN_EXE_venticorn"))
-        .current_dir(&fixture.0)
-        .args(["reverify", "--lib", "library", "main", "--line", "2"])
-        .output()
-        .unwrap();
-    assert!(
-        named.status.success() && text(&named).contains("0 searches performed"),
-        "{named:?}"
-    );
-    assert_eq!(fs::read(path).unwrap(), saved);
+    for mode in ["reverify", "check"] {
+        let named = Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&fixture.0)
+            .args([mode, "--lib", "library", "main", "--line", "2"])
+            .output()
+            .unwrap();
+        assert!(
+            named.status.success() && text(&named).contains("0 searches performed"),
+            "{named:?}"
+        );
+        assert_eq!(fs::read(&path).unwrap(), saved);
+    }
 }
 
 #[test]
