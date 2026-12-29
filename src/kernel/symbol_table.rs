@@ -758,3 +758,49 @@ fn cloned_symbol_tables_share_types_until_the_first_new_declaration() {
     assert!(!Arc::ptr_eq(&base.types, &branch.types));
     assert!(base.get_closed_type(&local).is_err());
 }
+
+impl SymbolTable {
+    /// Resolve checked constructor instances in the same symbol universe
+    /// as the scrutinee. Names alone cannot distinguish specializations.
+    pub(crate) fn match_symbols(
+        &self,
+        cases: &[(Vec<AcornType>, AcornValue, AcornValue)],
+    ) -> Result<Vec<Symbol>, String> {
+        let mut symbols = Vec::with_capacity(cases.len());
+        for (_, pattern, _) in cases {
+            let AcornValue::Constant(c) = pattern.unapply() else {
+                return Err("expected a constructor head".into());
+            };
+            let Atom::Symbol(symbol) = self.read_constant(c)?.head() else {
+                return Err("non-symbol constructor".into());
+            };
+            if symbols.contains(&symbol) {
+                return Err("duplicate match symbol".into());
+            }
+            symbols.push(symbol);
+        }
+        Ok(symbols)
+    }
+}
+
+#[test]
+fn constructor_metadata_uses_the_current_symbol_table() {
+    let mut symbols = SymbolTable::new();
+    let c = AcornValue::constant(
+        crate::module::ModuleId(2),
+        "D.first".into(),
+        vec![],
+        AcornType::Bool,
+    );
+    let case = (vec![], c.clone(), AcornValue::Bool(true));
+    assert!(symbols.match_symbols(std::slice::from_ref(&case)).is_err());
+    symbols.add_from(&c, NewConstantType::Local).unwrap();
+    assert_eq!(
+        symbols
+            .match_symbols(std::slice::from_ref(&case))
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(symbols.match_symbols(&[case.clone(), case]).is_err());
+}
