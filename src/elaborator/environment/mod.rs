@@ -197,6 +197,28 @@ impl Environment {
         }
     }
 
+    // A proof attached to an expression may start after the binding
+    // but occur earlier in proof order. Prefer its narrower source span.
+    fn index_local_goals(&mut self, statement: &Statement, start: usize) {
+        self.add_other_lines(statement);
+        let mut spans: Vec<_> = self.nodes[start..]
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| node.has_goal())
+            .filter_map(|(offset, node)| Some((node.source()?.range, start + offset)))
+            .collect();
+        spans.sort_by_key(|(r, _)| std::cmp::Reverse(r.end.line.saturating_sub(r.start.line)));
+        for (range, index) in spans {
+            for line in range.start.line.max(statement.first_line())
+                ..=range.end.line.min(statement.last_line())
+            {
+                if let Some(slot) = self.line_types.get_mut((line - self.first_line) as usize) {
+                    *slot = LineType::Node(index);
+                }
+            }
+        }
+    }
+
     fn add_other_lines(&mut self, statement: &Statement) {
         self.add_line_types(
             LineType::Other,

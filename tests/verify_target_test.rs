@@ -6469,3 +6469,17 @@ theorem local_unwrap_with_proof_some(n: Nat) {
 "#,
     );
 }
+
+#[test]
+fn select_the_local_proof_line_and_its_enclosing_witness() {
+    let f = Fixture::new("local_lines");
+    fs::write(
+        f.0.join("library/main.ac"),
+        "define copy(p: Bool) -> Bool {\n let x: Bool satisfy { x = p } by {\n p = p\n }\n x\n}",
+    )
+    .unwrap();
+    for line in ["2", "3"] {
+        let out = f.run(&["--no-cache", "main", "--line", line]);
+        assert!(out.status.success(), "{}", text(&out));
+    }
+}
