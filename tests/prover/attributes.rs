@@ -274,6 +274,10 @@ fn test_proving_with_attributes_on_parameterized_types() {
         List.cons(Color.red, List.nil<Color>).has_red
     }
 
+    theorem red_in_tail {
+        List.cons(Color.blue, List.cons(Color.red, List.nil<Color>)).has_red
+    }
+
     theorem blue_list_no_red {
         not List.cons(Color.blue, List.nil<Color>).has_red
     }
