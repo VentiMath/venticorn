@@ -20,3 +20,6 @@ mod attributes;
 
 #[path = "prover/certificates.rs"]
 mod certificates;
+
+#[path = "prover/mdtest.rs"]
+mod mdtest;
