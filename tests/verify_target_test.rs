@@ -6437,3 +6437,35 @@ fn a_local_branch_does_not_prove_its_converse() {
     assert_eq!(out.status.code(), Some(1), "{report}");
     assert!(report.contains("could not be verified"), "{report}");
 }
+
+#[test]
+fn an_explicit_pattern_proof_supplies_the_returned_witness() {
+    check_fresh_replay(
+        "l14",
+        r#"
+type Nat: axiom
+
+inductive Option[T] {
+    none
+    some(T)
+}
+
+axiom every_option_some(y: Option[Nat]) {
+    exists(x: Nat) {
+        Option.some(x) = y
+    }
+}
+
+define local_unwrap_with_proof(y: Option[Nat]) -> Nat {
+    let Option.some(x) = y by {
+        every_option_some(y)
+    }
+    x
+}
+
+theorem local_unwrap_with_proof_some(n: Nat) {
+    local_unwrap_with_proof(Option.some(n)) = n
+}
+"#,
+    );
+}
