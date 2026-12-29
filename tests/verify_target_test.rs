@@ -5934,3 +5934,20 @@ fn line_selection_cannot_skip_false_local_conditions() {
         text(&out)
     );
 }
+
+#[test]
+fn line_selection_requires_verified_imports() {
+    let f = Fixture::new("imported_prerequisite_selection");
+    fs::write(
+        f.0.join("library/main.ac"),
+        "import broken\ntheorem later { true }",
+    )
+    .unwrap();
+    let out = f.run(&["--no-cache", "main", "--line", "2"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(
+        text(&out).contains("unverified prerequisite in broken"),
+        "{}",
+        text(&out)
+    );
+}

@@ -376,6 +376,9 @@ impl ProjectBuild<'_, '_, '_> {
             return Err("--cert requires exactly one obligation on the selected line".into());
         }
         let (index, _, first) = &selected[0];
+        for id in project.all_proof_dependencies(env.module_id) {
+            self.verify_prefix(&project.modules[id.index()].descriptor, None)?;
+        }
         self.verify_prefix(target, Some((first.path(), *index)))?;
         self.builder.goals_total =
             i32::try_from(count).map_err(|_| "too many obligations on one line")?;
