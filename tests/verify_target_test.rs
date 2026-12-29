@@ -6369,3 +6369,61 @@ theorem choose_dead_uses_else(p: Bool) {
 "#,
     );
 }
+
+#[test]
+fn destructure_a_branch_with_an_existing_inhabitant() {
+    check_fresh_replay(
+        "local_pattern_source",
+        r#"
+inductive MyOption[T] {
+    none
+    some(T)
+}
+
+type Empty: axiom
+let empty: Empty = axiom
+
+define unwrap_branch_local(flag: Bool) -> Empty {
+    let MyOption.some(y) = if true {
+        let x: Empty satisfy {
+            true
+        }
+        MyOption.some(x)
+    } else {
+        MyOption.some(empty)
+    }
+    y
+}
+theorem unwrap_known { unwrap_branch_local(true) = empty }
+"#,
+    );
+}
+
+#[test]
+fn local_transport_source_reuses_only_a_visible_inhabitant() {
+    check_fresh_replay(
+        "local_transport_source",
+        r#"
+inductive MyOption[T] {
+    none
+    some(T)
+}
+
+type Empty: axiom
+let empty: Empty = axiom
+
+define transport_branch_local(flag: Bool) -> MyOption[Empty] {
+    let y: MyOption[Empty] = transport if true {
+        let x: Empty satisfy {
+            true
+        }
+        MyOption.some(x)
+    } else {
+        MyOption.some(empty)
+    }
+    y
+}
+theorem known_source { transport_branch_local(true) = MyOption.some(empty) }
+"#,
+    );
+}
