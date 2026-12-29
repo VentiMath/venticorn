@@ -885,6 +885,41 @@ impl BindingMap {
                 .is_none()
     }
 
+    /// Use receiver syntax only if ordinary lookup would resolve to the
+    /// same public class member and the same concrete implementation.
+    pub(crate) fn citation_member<'a>(
+        &self,
+        project: &Project,
+        receiver: &AcornType,
+        name: &'a GlobalName,
+    ) -> Option<&'a str> {
+        let AcornType::Data(data, params) = receiver else {
+            return None;
+        };
+        if !params.is_empty() {
+            return None;
+        }
+        let (public, member) = match &name.local_name {
+            LocalName::Instance(class, member, target) => {
+                if &data.name != target
+                    || self.proof_scope().implementation(data, class) != Some(name.module_id)
+                {
+                    return None;
+                }
+                (self.class_member_name(class, member), member.as_str())
+            }
+            LocalName::Attribute(_, member) => (name.clone(), member.as_str()),
+            _ => return None,
+        };
+        let resolved = self
+            .resolve_datatype_attribute(project, &Token::empty(), data, member)
+            .ok()??;
+        let MemberResolution::Inherited(value) = resolved else {
+            return None;
+        };
+        (Self::value_name(value)? == &public).then_some(member)
+    }
+
     /// Shorten a specialized class member only when this scope can prove
     /// that concrete lookup selects exactly the same declaration.
     pub(crate) fn concrete_member<'a>(

@@ -162,6 +162,7 @@ pub struct CodeGenerator<'a> {
     next_k: u32,
     witnesses: WitnessNames,
     explicit_members: bool,
+    citation_project: Option<&'a crate::project::Project>,
 }
 
 impl<'a> CodeGenerator<'a> {
@@ -173,6 +174,7 @@ impl<'a> CodeGenerator<'a> {
             next_k: 0,
             witnesses: WitnessNames::default(),
             explicit_members: false,
+            citation_project: None,
         }
     }
 
@@ -504,6 +506,15 @@ impl<'a> CodeGenerator<'a> {
     }
 
     /// Consume the generator when rendering a single expression.
+    pub(crate) fn citation(
+        mut self,
+        project: &'a crate::project::Project,
+        value: &AcornValue,
+    ) -> Result<String, Error> {
+        self.citation_project = Some(project);
+        self.render_value(value)
+    }
+
     pub fn value_to_code(mut self, value: &AcornValue) -> Result<String, Error> {
         self.render_value(value)
     }
@@ -910,6 +921,19 @@ impl<'a> CodeGenerator<'a> {
                     }
                     _ => None,
                 };
+                let member = member.or_else(|| {
+                    let project = self.citation_project?;
+                    let AcornValue::Constant(c) = fa.function.as_ref() else {
+                        return None;
+                    };
+                    if !c.params.is_empty()
+                        && c.params.as_slice() != std::slice::from_ref(&receiver)
+                    {
+                        return None;
+                    }
+                    self.bindings
+                        .citation_member(project, &receiver, c.global_name())
+                });
                 if let Some(name) = member {
                     // Keep partial or function-valued methods in member notation so
                     // subsequent application cannot change the prefix grouping.
