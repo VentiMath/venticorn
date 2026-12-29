@@ -270,16 +270,17 @@ class LanguageServerTest(unittest.TestCase):
         stderr = self.initialize_and_shutdown(None, expected_error="VENTICORN_LIBRARY must not be empty")
         self.assertNotIn("panicked", stderr)
 
-    def test_missing_or_non_directory_bundle_reports_initialization_error(self):
+    def test_missing_bundle_uses_embedded_sources_but_invalid_path_is_an_error(self):
         self.environment.pop("VENTICORN_LIBRARY")
         extension = self.library / "empty extension"
         extension.mkdir()
         self.server_args = ["--extension-root", str(extension)]
-        for create_file in [False, True]:
-            if create_file:
-                (extension / "acornlib").write_text("not a directory")
-            stderr = self.initialize_and_shutdown(None, expected_error="bundled library is not a directory")
-            self.assertNotIn("panicked", stderr)
+        stderr = self.initialize_and_shutdown(None)
+        self.assertIn("venticorn-library-", stderr)
+        self.assertFalse((extension / "acornlib").exists())
+        (extension / "acornlib").write_text("not a directory")
+        stderr = self.initialize_and_shutdown(None, expected_error="bundled library is not a directory")
+        self.assertNotIn("panicked", stderr)
 
     def test_remote_workspace_remains_an_error_even_with_a_bundle(self):
         self.environment.pop("VENTICORN_LIBRARY")

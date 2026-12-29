@@ -11,6 +11,7 @@ use crate::interfaces::{
     InfoParams, InfoResponse, ProgressParams, ProgressResponse, SearchParams, SearchResponse,
     SearchStatus, SelectionParams, SelectionResponse,
 };
+mod embedded;
 pub mod live_document;
 use self::live_document::LiveDocument;
 use crate::module::{Module, ModuleRef};
@@ -43,6 +44,7 @@ pub struct ServerArgs {
 fn select_library(
     args: &ServerArgs,
     workspace_uri: Option<&Url>,
+    fallback: &mut Option<embedded::Library>,
 ) -> jsonrpc::Result<(PathBuf, CachePolicy)> {
     if let Some(root) = Project::library_override()
         .map_err(|error| jsonrpc::Error::invalid_params(error.to_string()))?
@@ -77,6 +79,17 @@ fn select_library(
             )));
         }
         let bundled = extension_root.join("acornlib");
+        if bundled
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            let library = embedded::Library::open().map_err(|e| {
+                jsonrpc::Error::invalid_params(format!("cannot prepare built-in library: {e}"))
+            })?;
+            let path = library.0.clone();
+            *fallback = Some(library);
+            return Ok((path, CachePolicy::ReadOnly));
+        }
         if !bundled.is_dir() {
             return Err(jsonrpc::Error::invalid_params(format!(
                 "bundled library is not a directory: {}",
@@ -151,6 +164,7 @@ struct Workspace {
 
     // The project we're working on
     project: ProjectManager,
+    _fallback: Option<embedded::Library>,
 
     // Publication state is guarded independently of document lifecycle work.
     build: Arc<RwLock<BuildInfo>>,
@@ -169,6 +183,7 @@ impl Workspace {
     fn new(client: Arc<dyn LspClient>, project: Project) -> Workspace {
         Workspace {
             project: ProjectManager::new(project),
+            _fallback: None,
             client,
             build: Arc::new(RwLock::new(BuildInfo::default())),
             documents: DashMap::new(),
@@ -663,14 +678,17 @@ impl LanguageServer for VenticornLanguageServer {
             .or(params.root_uri.as_ref());
         self.backend
             .get_or_try_init(|| async {
-                let (src_dir, cache_policy) = select_library(&self.args, root_uri)?;
+                let mut fallback = None;
+                let (src_dir, cache_policy) = select_library(&self.args, root_uri, &mut fallback)?;
                 log(&format!("using library at {}", src_dir.display()));
                 let mut project = Project::with_source_directory(src_dir);
                 project.configure(crate::project::ProjectConfig {
                     cache_policy,
                     ..Default::default()
                 });
-                Ok::<_, jsonrpc::Error>(Workspace::new(Arc::new(self.client.clone()), project))
+                let mut workspace = Workspace::new(Arc::new(self.client.clone()), project);
+                workspace._fallback = fallback;
+                Ok::<_, jsonrpc::Error>(workspace)
             })
             .await?;
         if let Some(path) = &self.args.workspace_root {
