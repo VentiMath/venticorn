@@ -165,6 +165,8 @@ pub struct Project {
     // The version number can mean whatever the caller wants it to mean.
     // From vscode, it'll be the vscode version number.
     open_files: HashMap<PathBuf, (String, i32)>,
+    // Only populated for one bounded batch of a whole-library load.
+    prepared_sources: HashMap<PathBuf, (String, ParsedSource)>,
 
     // Failed or loading modules have no fingerprint. IDs may change after a reload.
     modules: Vec<ModuleRecord>,
@@ -340,6 +342,7 @@ impl Project {
             src_dir,
             use_filesystem: true,
             open_files: HashMap::new(),
+            prepared_sources: HashMap::new(),
             modules: new_modules(),
             cache_modules: Arc::new(vec![ModuleRef::Anonymous; FIRST_NORMAL.index()]),
             module_map: HashMap::new(),
@@ -1646,7 +1649,7 @@ impl Project {
         errors
     }
 
-    fn read_file(&mut self, path: &PathBuf) -> Result<String, LoadError> {
+    fn read_file(&self, path: &PathBuf) -> Result<String, LoadError> {
         if let Some((content, _)) = self.open_files.get(path) {
             return Ok(content.clone());
         }
