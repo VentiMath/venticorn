@@ -227,7 +227,7 @@ impl Node {
     }
 
     fn from_parts(
-        project: &Project,
+        _project: &Project,
         env: &Environment,
         structural: bool,
         fact: Option<Fact>,
@@ -240,13 +240,13 @@ impl Node {
             Fact::Proposition(proposition) => {
                 let mut proposition = env
                     .bindings
-                    .expand_theorems(Arc::unwrap_or_clone(proposition), project);
+                    .canonicalize_proposition(Arc::unwrap_or_clone(proposition));
                 proposition.source.importable &= env.top_level;
                 proposition.source.depth = env.depth;
                 Fact::from(proposition)
             }
             Fact::Definition(definition) => definition.prepare(|proposition| {
-                let mut proposition = env.bindings.expand_theorems(proposition, project);
+                let mut proposition = env.bindings.canonicalize_proposition(proposition);
                 proposition.source.importable &= env.top_level;
                 proposition.source.depth = env.depth;
                 proposition

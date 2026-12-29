@@ -1922,7 +1922,7 @@ impl BindingMap {
 
     /// Whether this value is calling a theorem on some arguments.
     pub fn is_citation(&self, claim: &AcornValue, project: &Project) -> bool {
-        let Some(name) = claim.named_function_name() else {
+        let Some(name) = claim.unapply().constant_name() else {
             return false;
         };
         self.bindings_for_module(name.module_id, project)
@@ -3068,8 +3068,8 @@ impl BindingMap {
         Ok(())
     }
 
-    /// Expand theorem references while preserving source and contextual role.
-    pub fn expand_theorems(&self, proposition: Proposition, project: &Project) -> Proposition {
+    /// Validate the proposition without unfolding nested theorem references.
+    pub fn canonicalize_proposition(&self, proposition: Proposition) -> Proposition {
         // Make sure we aren't adding an invalid claim.
         proposition.value.validate().unwrap_or_else(|error| {
             let source = &proposition.source;
@@ -3082,27 +3082,47 @@ impl BindingMap {
             )
         });
 
-        let value = proposition.value.replace_constants(0, &|c, depth| {
-            let bindings = if self.module_id == c.global_name().module_id {
-                self
-            } else {
-                &project
-                    .get_env_by_id(c.global_name().module_id)
-                    .expect("missing module during add_proposition")
-                    .bindings
-            };
-            let info = bindings
-                .canonical_info(c.global_name())
-                .filter(|info| info.theorem)?;
-            let definition = info.definition.as_ref()?;
-            let params = info.value.unresolved_params();
-            let pairs: Vec<_> = params
-                .iter()
-                .map(|param| param.name.clone())
-                .zip(c.type_arguments().cloned())
-                .collect();
-            Some(definition.instantiate(&pairs).insert_stack(0, depth))
-        });
+        proposition
+    }
+
+    /// Only the cited head may supply evidence. Arguments are ordinary terms.
+    pub(crate) fn expand_citation(
+        &self,
+        proposition: Proposition,
+        project: &Project,
+    ) -> Proposition {
+        fn expand(
+            bindings: &BindingMap,
+            project: &Project,
+            value: &AcornValue,
+        ) -> Option<AcornValue> {
+            match value {
+                AcornValue::Constant(c) => {
+                    let info = bindings
+                        .bindings_for_module(c.global_name().module_id, project)?
+                        .canonical_info(c.global_name())
+                        .filter(|info| info.theorem)?;
+                    let params = info.value.unresolved_params();
+                    let pairs: Vec<_> = params
+                        .iter()
+                        .map(|param| param.name.clone())
+                        .zip(c.type_arguments().cloned())
+                        .collect();
+                    if pairs.len() != params.len() {
+                        return None;
+                    }
+                    Some(info.definition.as_ref()?.instantiate(&pairs))
+                }
+                AcornValue::Application(app) => Some(AcornValue::apply(
+                    expand(bindings, project, &app.function)?,
+                    app.args.clone(),
+                )),
+                _ => None,
+            }
+        }
+        let Some(value) = expand(self, project, &proposition.value) else {
+            return proposition;
+        };
         proposition.with_value(value)
     }
 

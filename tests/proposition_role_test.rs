@@ -85,8 +85,42 @@ fn invalid_internal_claim_reports_its_declaration_and_source_line() {
         venticorn::source::Source::theorem(false, ModuleId(7), range, 0, Some("broken".into()));
     let value = AcornValue::Variable(0, venticorn::acorn_type::AcornType::Bool);
     let env = venticorn::environment::Environment::new_test();
-    env.bindings.expand_theorems(
-        Proposition::new(value, source),
-        &venticorn::project::Project::new_mock(),
+    env.bindings
+        .canonicalize_proposition(Proposition::new(value, source));
+}
+
+#[test]
+fn type_only_citation_is_instantiated_as_a_structural_fact() {
+    let mut p = venticorn::project::Project::new_mock();
+    p.mock(
+        "/mock/main.ac",
+        r#"
+        type Nat: axiom
+        let pred[K]: K -> Bool = axiom
+        theorem cite_me[K] { pred[K] = pred[K] }
+        theorem goal { pred[Nat] = pred[Nat] } by {
+            cite_me[Nat]
+            pred[Nat] = pred[Nat]
+        }
+    "#,
+    );
+    let id = p.expect_ok("main");
+    let env = p.get_env_by_id(id).unwrap();
+    let block = env.nodes.last().unwrap().get_block().unwrap();
+    let expected = &block.env.nodes.last().unwrap().proposition().unwrap().value;
+    assert!(matches!(expected,AcornValue::Binary(_,a,b) if a==b && !a.is_generic()));
+    let line =
+        block.env.nodes.iter().find(|n| {
+            n.is_structural() && n.proposition().is_some_and(|prop| &prop.value == expected)
+        });
+    assert!(
+        line.is_some(),
+        "no instantiated citation for {expected:?}: {:?}",
+        block
+            .env
+            .nodes
+            .iter()
+            .filter_map(|n| n.proposition().map(|p| &p.value))
+            .collect::<Vec<_>>()
     );
 }

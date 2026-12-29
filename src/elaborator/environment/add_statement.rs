@@ -3161,6 +3161,7 @@ impl Environment {
         .map_err(|error| statement.error(&error))?;
         self.includes_explicit_false = proposition.value == AcornValue::Bool(false);
         if citation {
+            let proposition = self.bindings.expand_citation(proposition, project);
             self.push_node(Node::structural(project, self, proposition));
             self.add_other_lines(statement);
         } else {
