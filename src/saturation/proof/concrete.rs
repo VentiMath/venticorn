@@ -935,6 +935,8 @@ impl PendingStep {
                 let index = *indices
                     .get(&input)
                     .ok_or_else(|| CodeGenError::internal("missing input instance"))?;
+                // A repeated simplifier needs just one incoming edge. Preserve
+                // first-use order even when its occurrences are not adjacent.
                 if !premises.contains(&index) {
                     premises.push(index);
                 }
@@ -1339,6 +1341,32 @@ mod tests {
         assert_eq!(uses.take(other), Some(vec![a]));
     }
 
+    #[test]
+    fn a_closing_simplification_retains_the_original_and_each_distinct_support() {
+        let source = |i| PendingStep {
+            output: ProofStepId::Active(i),
+            substitution: VariableMap::new(),
+            clause: Clause::parse(if i == 0 { "g0" } else { "g1" }),
+            inputs: vec![],
+            assumption: None,
+        };
+        let original = Clause::parse("not g0 or not g1");
+        let close = PendingStep {
+            output: ProofStepId::Final,
+            substitution: VariableMap::new(),
+            clause: Clause::impossible(),
+            inputs: [0, 1, 0]
+                .into_iter()
+                .map(|i| (ProofStepId::Active(i), VariableMap::new()))
+                .collect(),
+            assumption: Some(original.clone()),
+        };
+        let steps = PendingStep::in_proof_order(vec![close, source(1), source(0)]).unwrap();
+        assert_eq!(steps.len(), 4);
+        assert_eq!(steps[2].clause, original);
+        assert_eq!(steps[3].premises, [0, 1, 2]);
+        assert!(steps[3].closes_branch());
+    }
     #[test]
     fn both_sides_of_a_simplification_must_be_ground() {
         for (output, original) in [("g0(x0)", "g1"), ("g1", "g0(x0)")] {
