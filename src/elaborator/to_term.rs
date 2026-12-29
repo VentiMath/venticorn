@@ -715,3 +715,17 @@ fn a_partial_connective_uses_only_the_captured_outer_input() {
     assert_eq!(quote(&term).unwrap(), captured);
     assert_eq!(quote(&to_term(&repeated).unwrap()).unwrap(), repeated);
 }
+
+#[test]
+fn quoting_an_operator_counts_even_an_unused_outer_slot() {
+    let domain = || Expression::atom(Head::Domain(&Type::Bool));
+    let op = Expression::atom(Head::Operator(Logic::And));
+    let term = domain().lambda(domain().lambda(op).unwrap()).unwrap();
+    let body = Value::and(
+        Value::Variable(2, Type::Bool),
+        Value::Variable(3, Type::Bool),
+    );
+    let inner = Value::lambda(vec![Type::Bool; 2], body);
+    let expected = Value::lambda(vec![Type::Bool], Value::lambda(vec![Type::Bool], inner));
+    assert_eq!(quote(&term).unwrap(), expected);
+}
