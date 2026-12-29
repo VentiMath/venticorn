@@ -127,6 +127,14 @@ impl ProjectConfig {
     }
 }
 
+/// A source citation, with a one-based line and a library-relative path.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LibraryCitation {
+    pub path: String,
+    pub line: u32,
+    pub text: String,
+}
+
 // The Project is responsible for importing different files and assigning them module ids.
 pub struct Project {
     // The selected source directory for resolving imports and editor paths.
@@ -1483,6 +1491,38 @@ impl Project {
     }
 
     /// The set of known module identities, including dependencies, in unspecified order.
+    /// Collect citations in source order, independently of module load order.
+    pub fn citation_statements(&self) -> Vec<LibraryCitation> {
+        let mut citations = Vec::new();
+        let base = if self.src_dir.ends_with("src") {
+            self.src_dir.parent().unwrap_or(&self.src_dir)
+        } else {
+            &self.src_dir
+        };
+        for (descriptor, id) in self.iter_modules() {
+            let Some(env) = self.get_env_by_id(id) else {
+                continue;
+            };
+            let path = self
+                .path_from_module_id(id)
+                .and_then(|path| {
+                    path.strip_prefix(base)
+                        .ok()
+                        .map(|p| p.display().to_string())
+                })
+                .unwrap_or_else(|| descriptor.to_string());
+            env.visit_citations(&mut |line, text| {
+                citations.push(LibraryCitation {
+                    path: path.clone(),
+                    line,
+                    text: text.to_owned(),
+                })
+            });
+        }
+        citations.sort_unstable();
+        citations
+    }
+
     pub fn iter_modules(&self) -> impl Iterator<Item = (&ModuleRef, ModuleId)> {
         self.module_map.iter().map(|(key, &id)| (key, id))
     }

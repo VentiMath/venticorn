@@ -2402,3 +2402,30 @@ fn retired_cache_switches_are_rejected_by_the_cli() {
         assert!(text(&out).contains(flag));
     }
 }
+
+#[test]
+fn citations_include_nested_proofs_and_suppress_partial_output() {
+    let f = Fixture::new("citations");
+    let dir = f.0.join("library");
+    fs::write(dir.join("base.ac"), "theorem helper { true }\n").unwrap();
+    fs::write(dir.join("main.ac"),"from base import helper\n\ntheorem cited {\n helper\n}\n\ntheorem outer { true } by {\n helper\n}\n").unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&f.0)
+            .env("VENTICORN_LIBRARY", &dir)
+            .arg("citations")
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "main.ac:3: theorem cited { helper }\nmain.ac:8: helper\n"
+    );
+    fs::write(dir.join("broken.ac"), "theorem invalid { unknown }\n").unwrap();
+    let out = run();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(!dir.join(".venticorn-cache").exists());
+}
