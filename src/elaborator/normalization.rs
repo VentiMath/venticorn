@@ -1,4 +1,5 @@
 // Modified for Venticorn: Boolean-literal normalization soundness regressions.
+pub use super::premises::PremiseIndex;
 use crate::acorn_type::AcornType;
 use crate::acorn_value::{AcornValue, BinaryOp};
 use crate::atom::{Atom, AtomId};
@@ -12,8 +13,6 @@ use crate::kernel::kernel_context::KernelContext;
 use crate::literal::Literal;
 #[cfg(test)]
 use crate::module::ModuleId;
-#[path = "../normalizer/premises.rs"]
-mod premises;
 use crate::names::GlobalName;
 #[cfg(test)]
 use crate::names::LocalName;
@@ -23,7 +22,6 @@ use crate::proposition::MonomorphicProposition;
 use crate::source::SourceType;
 use crate::symbol_table::check_normalized_type;
 use crate::term::{ClosedType, Term};
-pub use premises::PremiseIndex;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -1133,7 +1131,7 @@ impl KernelContext {
 }
 
 #[cfg(test)]
-#[path = "../normalizer/tests.rs"]
+#[path = "normalization_tests.rs"]
 mod tests;
 
 #[cfg(test)]

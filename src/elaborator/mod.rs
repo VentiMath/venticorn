@@ -41,3 +41,5 @@ pub mod to_term;
 pub(crate) mod term_bridge;
 
 pub mod normalization;
+
+pub mod premises;
