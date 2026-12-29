@@ -27,6 +27,12 @@ impl fmt::Display for Clause {
     }
 }
 
+/// A canonical clause and the position of each original literal in it.
+pub(crate) struct NormalizedClauseTrace {
+    pub(crate) clause: Clause,
+    pub(crate) trace: ClauseTrace,
+}
+
 impl Clause {
     /// Canonicalize a standalone copy without changing its source positions.
     pub fn normalized(&self) -> Self {
@@ -146,14 +152,20 @@ impl Clause {
     /// Normalize the output of a reduction and advance the caller's original
     /// positions through sorting, deduplication and orientation changes.
     pub fn apply_trace(literals: Vec<Literal>, trace: &mut ClauseTrace) -> Self {
-        let (clause, normalized) = Self::normalize_with_trace(literals);
+        let NormalizedClauseTrace {
+            clause,
+            trace: normalized,
+        } = Self::normalize_with_trace(literals);
         trace.compose(&normalized);
         clause
     }
 
     /// Forward the surviving positions through another normalization.
     pub fn update_trace(literals: Vec<Literal>, trace: &mut [LiteralTrace]) -> Clause {
-        let (clause, normalized) = Self::normalize_with_trace(literals);
+        let NormalizedClauseTrace {
+            clause,
+            trace: normalized,
+        } = Self::normalize_with_trace(literals);
         ClauseTrace::compose_entries(trace, &normalized);
         clause
     }
@@ -161,11 +173,11 @@ impl Clause {
     /// Preserve input positions through sorting, duplicate removal, and
     /// variable renumbering. The input literals already have their directions.
     pub fn with_trace(literals: Vec<Literal>) -> (Clause, Vec<LiteralTrace>) {
-        let (clause, trace) = Self::normalize_with_trace(literals);
+        let NormalizedClauseTrace { clause, trace } = Self::normalize_with_trace(literals);
         (clause, trace.into_inner())
     }
 
-    pub(crate) fn normalize_with_trace(literals: Vec<Literal>) -> (Self, ClauseTrace) {
+    pub(crate) fn normalize_with_trace(literals: Vec<Literal>) -> NormalizedClauseTrace {
         let mut trace = vec![LiteralTrace::Impossible; literals.len()];
 
         // Pair each literal with its initial index.
@@ -206,7 +218,10 @@ impl Clause {
             literals: output_literals,
         };
         c.finish_normalization(Some(&mut trace));
-        (c, ClauseTrace::new(trace))
+        NormalizedClauseTrace {
+            clause: c,
+            trace: ClauseTrace::new(trace),
+        }
     }
 
     /// Renaming can reverse an equality or change the order of two
@@ -444,7 +459,8 @@ mod trace_tests {
     fn every_duplicate_follows_reorientation_and_sorting() {
         let row = |s: &str| s.split(" or ").map(Literal::parse).collect::<Vec<_>>();
         let inputs = row("not x0(x2) or c0(x0,x1,x2) or x1 = x2 or x1 = x2");
-        let (clause, trace) = Clause::normalize_with_trace(inputs.clone());
+        let crate::clause::NormalizedClauseTrace { clause, trace } =
+            Clause::normalize_with_trace(inputs.clone());
         assert_eq!(trace[2], trace[3]);
         assert!(matches!(
             trace[2],
@@ -455,7 +471,8 @@ mod trace_tests {
         assert_eq!(clause, Clause::new(clause.literals.clone()));
 
         let inputs = row("not c3(x2) or c1(x0) or c1(x2) or c1(x1)");
-        let (clause, trace) = Clause::normalize_with_trace(inputs.clone());
+        let crate::clause::NormalizedClauseTrace { clause, trace } =
+            Clause::normalize_with_trace(inputs.clone());
         trace.validate(&inputs, &clause);
         assert_eq!(clause, Clause::new(inputs));
         assert_eq!(clause, Clause::new(clause.literals.clone()));
@@ -489,7 +506,8 @@ mod trace_tests {
             Literal::parse("c3 != c4"),
             Literal::parse("c1 = c2"),
         ];
-        let (clause, trace) = Clause::normalize_with_trace(inputs.clone());
+        let crate::clause::NormalizedClauseTrace { clause, trace } =
+            Clause::normalize_with_trace(inputs.clone());
         assert_eq!(clause, Clause::new(inputs.clone()));
         clause.validate();
         trace.validate(&inputs, &clause);
@@ -1026,7 +1044,8 @@ fn eliminating_a_literal_keeps_the_types_of_reordered_binders() {
         Literal::negative(predicate),
         Literal::positive(y),
     ];
-    let (clause, trace) = Clause::normalize_with_trace(inputs.clone());
+    let crate::clause::NormalizedClauseTrace { clause, trace } =
+        Clause::normalize_with_trace(inputs.clone());
     assert_eq!(clause, Clause::new(inputs.clone()));
     assert_eq!(clause.len(), 2);
     let ctx = clause.get_local_context().unwrap();
