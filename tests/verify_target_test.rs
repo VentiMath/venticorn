@@ -6611,3 +6611,67 @@ theorem match_refines_index_suc(k: Nat, box: Box[Nat.suc(k)]) {
 "#,
     );
 }
+
+#[test]
+fn a_concrete_typeclass_rewrite_keeps_the_specialized_receiver() {
+    check_fresh_replay(
+        "g1",
+        r#"
+typeclass A: Add {
+    add: (A, A) -> A
+}
+
+typeclass A: Zero {
+    0: A
+}
+
+typeclass A: AddMonoid extends Add, Zero {
+    add_identity_right(x: A) {
+        x + A.0 = x
+    }
+}
+
+typeclass A: HasLe {
+    le: (A, A) -> Bool
+}
+
+attributes A: HasLe {
+    define lt(self, other: A) -> Bool {
+        A.le(self, other) and self != other
+    }
+}
+
+structure Foo {
+    value: Bool
+}
+
+instance Foo: Add {
+    let add: (Foo, Foo) -> Foo = function(x: Foo, y: Foo) {
+        x
+    }
+}
+
+instance Foo: Zero {
+    let 0: Foo = Foo.new(true)
+}
+
+instance Foo: AddMonoid
+
+instance Foo: HasLe {
+    let le: (Foo, Foo) -> Bool = function(x: Foo, y: Foo) {
+        true
+    }
+}
+
+let one: Foo = Foo.new(true)
+
+define suc(x: Foo) -> Foo {
+    one + x
+}
+
+theorem typeclass_attribute_rewrite_cert(m: Foo) {
+    m < one implies m < suc(Foo.0)
+}
+"#,
+    );
+}
