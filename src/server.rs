@@ -701,6 +701,11 @@ impl LanguageServer for VenticornLanguageServer {
                     cache_policy,
                     ..Default::default()
                 });
+                project.certificate_manifest().map_err(|error| {
+                    jsonrpc::Error::invalid_params(format!(
+                        "{error} Update the language server or check the configured server path."
+                    ))
+                })?;
                 let mut workspace = Workspace::new(Arc::new(self.client.clone()), project);
                 workspace._fallback = fallback;
                 Ok::<_, jsonrpc::Error>(workspace)
