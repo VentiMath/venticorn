@@ -227,7 +227,7 @@ impl ProjectBuild<'_, '_, '_> {
             None
         };
 
-        if self.reverify
+        if project.use_certs
             && self.builder.check_jobs > 1
             && envs.len() > 1
             && self.builder.training_output.is_none()
@@ -236,7 +236,7 @@ impl ProjectBuild<'_, '_, '_> {
             && self.builder.cert_override.is_none()
             && !self.builder.fresh_certificates
         {
-            self.replay_modules(&envs);
+            self.verify_modules(&envs, manifest.as_ref());
             self.builder.finish_build(
                 !project.build_stopped.is_cancelled()
                     && self.builder.goals_done == self.builder.goals_total,
@@ -939,7 +939,11 @@ impl ProjectBuild<'_, '_, '_> {
     // Workers borrow only the immutable project. Never send a proof context
     // or an event handler between threads. Start large modules first so the
     // last worker is less likely to be left with an entire large proof file.
-    fn replay_modules(&mut self, modules: &[(&&ModuleRef, &Environment, usize)]) {
+    fn verify_modules(
+        &mut self,
+        modules: &[(&&ModuleRef, &Environment, usize)],
+        manifest: Option<&crate::manifest::Manifest>,
+    ) {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let project = self.project;
         let count = self.builder.check_jobs.min(modules.len());
@@ -950,6 +954,14 @@ impl ProjectBuild<'_, '_, '_> {
             .collect();
         order.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
         let next = AtomicUsize::new(0);
+        let reverify = self.reverify;
+        let check_hashes = self.check_hashes;
+        let (timeout, activations, shallow, slow) = (
+            self.builder.timeout,
+            self.builder.activations,
+            self.builder.shallow_search,
+            self.builder.log_when_slow,
+        );
         let operation = self.builder.operation;
         let timed = self.builder.module_timings.is_some();
         let declarations = self.builder.include_declarations;
@@ -972,16 +984,21 @@ impl ProjectBuild<'_, '_, '_> {
                         let (target, env, _) = modules[i];
                         let mut events = vec![];
                         let mut worker = Builder::new(|e| events.push(e));
-                        worker.reverify = true;
+                        worker.reverify = reverify;
+                        worker.timeout = timeout;
+                        worker.activations = activations;
+                        worker.shallow_search = shallow;
+                        worker.log_when_slow = slow;
                         worker.discard_replayed_proofs = discard;
                         worker.include_declarations = declarations;
                         worker.module_timings = timed.then(Vec::new);
-                        worker.check_hashes = false;
+                        worker.check_hashes = check_hashes;
                         worker.operation = operation;
                         worker.metrics.goals_total = goals as i32;
                         worker.start_certificates();
-                        if let Err(error) =
-                            worker.bind(project).verify_target(target, env, goals, None)
+                        if let Err(error) = worker
+                            .bind(project)
+                            .verify_target(target, env, goals, manifest)
                         {
                             worker.log_build_error(error);
                             worker.module_proving_complete(target);
@@ -1013,7 +1030,7 @@ impl ProjectBuild<'_, '_, '_> {
                     {
                         out.append(&mut times);
                     }
-                    self.builder.accept_replay(metrics, status, certs, events);
+                    self.builder.accept_module(metrics, status, certs, events);
                     if self.builder.failed_or_stopped_on_warning() {
                         return;
                     }
