@@ -62,8 +62,6 @@ enum Command {
     List,
     /// List citation statements in source order without running proof search.
     Citations,
-    /// Remove redundant proof steps in a module, or the whole library if omitted.
-    Clean { module: Option<String> },
     /// Start the language server.
     Serve(ServerArgs),
     /// Write library reference pages.
@@ -201,27 +199,6 @@ fn main() -> ExitCode {
                 }
                 Err(message) => {
                     eprintln!("Could not list modules. {message}");
-                    ExitCode::FAILURE
-                }
-            };
-        }
-        Some(Command::Clean { module }) => {
-            let result = std::env::current_dir()
-                .map_err(|e| e.to_string())
-                .and_then(|start| {
-                    venticorn::cleaner::clean(
-                        &start,
-                        args.verification.library(),
-                        module.as_deref(),
-                    )
-                });
-            return match result {
-                Ok(stats) => {
-                    println!("Removed {} proof steps, kept {}", stats.removed, stats.kept);
-                    ExitCode::SUCCESS
-                }
-                Err(message) => {
-                    eprintln!("Could not clean module. {message}");
                     ExitCode::FAILURE
                 }
             };

@@ -94,8 +94,6 @@ pub struct Builder<'a> {
     pub reverify: bool,
     pub(crate) check_jobs: usize,
     pub(crate) cert_override: Option<crate::certificate::Certificate>,
-    /// Minimize saved and new proofs during certificate generation.
-    pub clean_certs: bool,
     /// Stop a speculative build when a proof fails. Never publish partial results.
     pub(crate) exit_on_warning: bool,
     pub(crate) fresh_certificates: bool,
@@ -280,7 +278,6 @@ impl<'a> Builder<'a> {
             reverify: false,
             check_jobs: 1,
             cert_override: None,
-            clean_certs: false,
             exit_on_warning: false,
             fresh_certificates: false,
             operation: "verified",

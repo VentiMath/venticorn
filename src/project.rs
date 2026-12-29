@@ -493,15 +493,14 @@ impl Project {
         Self::new_from_directory_search(&std::env::current_dir()?)
     }
 
-    // A Project where nothing can be imported.
-    /// In-memory sources with the same proof policy as a configured project.
-    /// Neither input files nor saved proofs are read from disk.
     // Strict certificate replay never answers editor queries. Avoid cloning
     // resolved entities into a token index for every module in the graph.
     pub(crate) fn retain_navigation(&self) -> bool {
         self.usage != UsageMode::Check
     }
 
+    /// In-memory sources with the same proof policy as a configured project.
+    /// Neither input files nor saved proofs are read from disk.
     pub fn mock_with_config(config: ProjectConfig) -> Project {
         let mut project = Self::new_mock();
         project.configure(config);
