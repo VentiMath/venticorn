@@ -1616,6 +1616,19 @@ impl<'ctx> Evaluator<'ctx> {
                     || cond.clone().negate(),
                     |s| self.evaluate_value_with_stack(s, else_exp, Some(&if_value.get_type())),
                 )?;
+                // Both alternatives have been type checked. Reduce
+                // literal guards before inspecting a constructed value.
+                if matches!(if_exp.as_ref(), Expression::Local(..))
+                    || matches!(else_exp.as_ref(), Expression::Local(..))
+                {
+                    if let AcornValue::Bool(flag) = cond {
+                        return Ok(PotentialValue::Resolved(if flag {
+                            if_value
+                        } else {
+                            else_value
+                        }));
+                    }
+                }
                 Ok(AcornValue::IfThenElse(
                     Box::new(cond),
                     Box::new(if_value),

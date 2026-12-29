@@ -44,6 +44,12 @@ impl Evaluator<'_> {
         stack.bind_local(name.to_string(), candidate);
         let condition =
             self.evaluate_value_with_stack(stack, &spec.condition, Some(&AcornType::Bool))?;
+        // Outside a definition there is no place to export a new
+        // obligation. A checked inhabitant with the literal condition
+        // true needs no assumptions, even in a theorem or scrutinee.
+        if !stack.accepts_proofs() && condition == AcornValue::Bool(true) && spec.proof.is_none() {
+            return Ok(());
+        }
         stack.require(statement, condition)
     }
 
