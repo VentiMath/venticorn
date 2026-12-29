@@ -4916,3 +4916,41 @@ instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
         text(&search)
     );
 }
+
+#[test]
+fn replay_metric_method_at_a_concrete_instance_under_renamed_binders() {
+    check_fresh_replay(
+        "4371",
+        r#"
+type Nat: axiom
+type Real: axiom
+let lt: (Real, Real) -> Bool = axiom
+let lte: (Nat, Nat) -> Bool = axiom
+let real_dist: (Real, Real) -> Real = axiom
+
+typeclass M: Metric {
+    distance: (M, M) -> Real
+}
+
+instance Real: Metric {
+    let distance: (Real, Real) -> Real = real_dist
+}
+
+define cauchy_bound[M: Metric](q: Nat -> M, n: Nat, eps: Real) -> Bool {
+    forall(i: Nat, j: Nat) {
+        lte(n, i) and lte(n, j) implies lt(q(i).distance(q(j)), eps)
+    }
+}
+
+theorem goal(q: Nat -> Real, n: Nat, eps: Real) {
+    cauchy_bound(q, n, eps) implies forall(i: Nat, j: Nat) {
+        lte(n, i) and lte(n, j) implies lt(real_dist(q(i), q(j)), eps)
+    }
+} by {
+    cauchy_bound(q, n, eps) = forall(i: Nat, j: Nat) {
+        lte(n, i) and lte(n, j) implies lt(q(i).distance(q(j)), eps)
+    }
+}
+"#,
+    );
+}
