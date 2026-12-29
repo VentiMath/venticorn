@@ -5,6 +5,34 @@ use crate::builder::BuildError;
 use crate::prover::ProverMode;
 use std::rc::Rc;
 
+// Keep both the failing claim and the final explanation. Full input
+// remains available in the debug reproduction command.
+fn replay_diagnostic(message: &str) -> String {
+    let chars = message.chars().count();
+    if chars <= 1024 {
+        return message.to_owned();
+    }
+    let start = message.char_indices().nth(640).unwrap().0;
+    let end = message.char_indices().nth(chars - 320).unwrap().0;
+    format!(
+        "{} … ({} characters omitted) … {}",
+        &message[..start],
+        chars - 960,
+        &message[end..]
+    )
+}
+
+#[test]
+fn long_certificate_errors_retain_both_ends_on_character_boundaries() {
+    assert_eq!(replay_diagnostic("unknown argument"), "unknown argument");
+    let shown = replay_diagnostic(&format!("claim {} wrong type", "λ".repeat(1400)));
+    assert!(
+        shown.starts_with("claim λ")
+            && shown.ends_with("λ wrong type")
+            && shown.chars().count() <= 1024
+    );
+}
+
 /// Single-quote shell arguments, including apostrophes in source text.
 fn replay_argument(value: &str) -> String {
     format!("'{}'", value.replace('\'', r#"'\''"#))
@@ -510,7 +538,10 @@ impl ProjectBuild<'_, '_, '_> {
                         }
                         BuildError::goal(
                             goal,
-                            format!("saved certificate failed to verify: {error}"),
+                            format!(
+                                "saved certificate failed to verify: {}",
+                                replay_diagnostic(&error.to_string())
+                            ),
                         )
                     })
             })?
