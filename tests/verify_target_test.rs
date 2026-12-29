@@ -3303,3 +3303,40 @@ fn memory_profile_counts_loaded_imports_and_observes_load_errors() {
     );
     assert!(!profile("missing").status.success());
 }
+
+#[test]
+fn nested_static_attribute_keeps_its_declaring_type() {
+    check_fresh_replay(
+        "4302_0",
+        r#"
+inductive MyList[T] {
+    nil
+    cons(T, MyList[T])
+}
+
+structure Box[T] {
+    items: MyList[T]
+}
+
+define box_from_list[T](items: MyList[T]) -> Box[T] {
+    Box.new(items)
+}
+
+attributes Box[T] {
+    let from_list: MyList[T] -> Box[T] = box_from_list
+}
+
+define nested_list[A](items: MyList[A]) -> MyList[Box[A]] {
+    MyList.nil[Box[A]]
+}
+
+define nested_box[A](items: MyList[A]) -> Box[Box[A]] {
+    Box.from_list[Box[A]](nested_list[A](items))
+}
+
+theorem nested_box_unfold[A](items: MyList[A]) {
+    nested_box[A](items) = Box.from_list[Box[A]](nested_list[A](items))
+}
+"#,
+    );
+}
