@@ -339,3 +339,18 @@ fn function_indices_cannot_capture_an_unrelated_result_index() {
     env.add("let ok: Fiber[k, f] = axiom");
     env.bad("let bad: Fiber[j, f] = axiom");
 }
+
+#[test]
+fn brackets_on_value_declarations_bind_types_only() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom\ntype Fin[n: Nat]: axiom");
+    for text in [
+        "theorem old[n: Nat] { true }",
+        "let old[n: Nat]: Fin[n] = axiom",
+        "define old[T, n: Nat](x: T) -> T { x }",
+        "let old[n: Nat](x: Fin[n]) -> y: Fin[n] satisfy { x = y }",
+    ] {
+        env.bad(text);
+    }
+    env.add("theorem ok(n: Nat, x: Fin[n]) { x = x }");
+}
