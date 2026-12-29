@@ -580,6 +580,30 @@ impl Certificate {
             _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
         };
         let value = Self::evaluate_claim(&claim, project, bindings)?;
+        // Only the deterministic example for a slot may be absent from
+        // the premise universe. Intern that value on the private replay copy
+        // without introducing any facts or registering the surrounding claim.
+        let mut examples = Vec::new();
+        value.for_each_constant(&mut |c| {
+            let name = c.global_name();
+            if !name.is_internal()
+                && symbols.symbol_table().read_constant(c).is_err()
+                && !(name.declaring_module() == bindings.module_id()
+                    && bindings.hidden_at_goal(&name.to_string()))
+                && symbols.proof_scope().inhabited(&c.instance_type)
+            {
+                if let Some(example) = bindings.find_inhabitant(&c.instance_type) {
+                    if matches!(&example, AcornValue::Constant(chosen) if chosen == c) {
+                        examples.push(example);
+                    }
+                }
+            }
+        });
+        for example in examples {
+            symbols
+                .register_value(&example, crate::symbol_table::NewConstantType::Local)
+                .map_err(CheckError::Normalization)?;
+        }
         if let Some((premise, instance)) = symbols
             .applied_premise(&value)
             .map_err(CheckError::Normalization)?

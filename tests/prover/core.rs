@@ -1408,20 +1408,16 @@ fn test_concrete_proof_with_free_variable() {
     assert_eq!(
         lines,
         [
-            "let s0: Foo satisfy { true }",
-            "function(x0: Foo) { f(x0) }(s0)",
-            "function(x0: Foo) { not f(x0) or g }(s0)"
+            "function(x0: Foo) { f(x0) }(Foo.bar)",
+            "function(x0: Foo) { not f(x0) or g }(Foo.bar)"
         ]
     );
     assert!(proof.indirect.is_empty(), "{proof:?}");
-    assert_eq!(
-        proof.direct,
-        ["let s0: Foo satisfy { true }", "f(s0)", "not f(s0) or g"]
-    );
+    assert_eq!(proof.direct, ["f(Foo.bar)", "not f(Foo.bar) or g"]);
 }
 
 #[test]
-fn arbitrary_proof_values_avoid_existing_source_names() {
+fn explicit_proof_values_reuse_an_existing_source_name() {
     let mut p = Project::new_mock();
     p.mock(
         "/mock/main.ac",
@@ -1436,10 +1432,7 @@ fn arbitrary_proof_values_avoid_existing_source_names() {
     "#,
     );
     let proof = checked_concrete_proof(&mut p, "main", "goal");
-    assert_eq!(
-        proof.direct,
-        ["let s1: Foo satisfy { true }", "f(s1)", "not f(s1) or g"]
-    );
+    assert_eq!(proof.direct, ["f(s0)", "not f(s0) or g"]);
     assert!(proof.indirect.is_empty());
 }
 

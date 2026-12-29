@@ -2818,3 +2818,21 @@ fn application_keys_preserve_shared_slots_after_reorientation() {
         .is_err());
     checker.check_application(key, instance).unwrap();
 }
+
+#[test]
+fn a_visible_example_adds_no_evidence_to_replay() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("type Item: axiom\nlet x: Item = axiom\nlet p: Item -> Bool = axiom");
+    let project = Project::new_mock();
+    let mut checker = Checker::new();
+    let mut scope = std::borrow::Cow::Borrowed(&env.bindings);
+    let premises = crate::kernel::kernel_context::KernelContext::new();
+    let mut table = premises.clone();
+    for text in ["p(x)", "function(u: Item) { p(u) }(x)", "p(absent)"] {
+        assert!(checker
+            .check_code(text, &project, &mut scope, &premises, &mut table)
+            .is_err());
+    }
+    assert!(!checker.has_contradiction());
+    assert_eq!(table.witness_counts(), (0, 0));
+}
