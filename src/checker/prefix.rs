@@ -98,11 +98,12 @@ impl<'p> ReplayCache<'p> {
         // Both entries belong to the same project, scope and module position.
         // Taking them also discards both if preparing the new path fails.
         let mut ancestor = self.ancestor.take().filter(|_| prior_local.is_some());
-        let imports = if prior.is_some() {
-            Vec::new()
-        } else {
-            project.imported_facts_in_scope(scope, None)
-        };
+        // The checker needs the exported facts in dependency order only
+        // on a cache miss. Lower each as it arrives instead of retaining a
+        // second full copy of all imported propositions during setup.
+        let imports = prior
+            .is_none()
+            .then(|| project.dependencies_in_scope(scope));
         let mut prefix = prior.unwrap_or_else(|| Prefix {
             module: env.module_id,
             end: 0,
@@ -120,7 +121,8 @@ impl<'p> ReplayCache<'p> {
             .iter()
             .filter_map(|n| n.get_fact_with_truthiness(Truthiness::Factual));
         let mut steps = Vec::new();
-        for fact in imports.into_iter().chain(earlier) {
+        let exported = project.iter_dependency_facts(imports.into_iter().flatten(), None);
+        for fact in exported.chain(earlier) {
             let source = fact.source();
             match &source.source_type {
                 SourceType::NegatedGoal => continue,
