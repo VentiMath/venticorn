@@ -523,3 +523,30 @@ fn typed_application_round_trips_a_logical_argument() {
         "function(x0: (Bool, Bool) -> Bool) { x0(true, false) }((=))",
     );
 }
+
+#[test]
+fn a_curried_logical_argument_keeps_the_correct_slots() {
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", "type Item: axiom");
+    let input = "function(x0: (Bool, Bool) -> Bool) { x0(true, false) }(function(x: Bool) { function(y: Bool) { x and y } })";
+    let id = project.expect_ok("main");
+    let bindings = &project.get_env_by_id(id).unwrap().bindings;
+    let parse = |s: &str| {
+        bindings
+            .evaluate_value(&Expression::expect_value(s), None, &project)
+            .unwrap()
+    };
+    let value = parse(input);
+    let ordinary = bindings.value_to_code(&value).unwrap();
+    assert_eq!(parse(&ordinary), value);
+    let proof = super::CodeGenerator::for_certificate(bindings)
+        .value_to_code(&value)
+        .unwrap();
+    assert_eq!(
+        proof,
+        "function(x0: (Bool, Bool) -> Bool) { x0(true, false) }((and))"
+    );
+    use crate::elaborator::to_term::{quote, to_term};
+    let canonical = |v: &AcornValue| quote(&to_term(v).unwrap()).unwrap();
+    assert_eq!(canonical(&value), canonical(&parse(&proof)));
+}
