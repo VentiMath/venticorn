@@ -622,6 +622,14 @@ impl SearchState {
         false
     }
 
+    fn budget_outcome(&self) -> Outcome {
+        if self.passive_set.all_shallow {
+            Outcome::ShallowExplosion
+        } else {
+            Outcome::ActivationCap
+        }
+    }
+
     fn search_for_contradiction(&mut self, params: ProverParams) -> Outcome {
         if let Err(error) = &self.setup {
             return Outcome::Error(error.clone());
@@ -650,7 +658,7 @@ impl SearchState {
                 && !self.passive_set.all_shallow
                 && !self.passive_set.has_contradiction()
             {
-                return Outcome::Exhausted;
+                return Outcome::ShallowExhausted;
             }
             if self.activate_next(threshold, params.shallow_only) {
                 // The prover terminated. Determine which outcome that is.
@@ -672,10 +680,18 @@ impl SearchState {
                     // We found an inconsistency and it's not okay
                     return Outcome::Inconsistent;
                 }
-                return Outcome::Exhausted;
+                return if params.shallow_only {
+                    Outcome::ShallowExhausted
+                } else {
+                    Outcome::Exhausted
+                };
             }
             if self.nonfactual_activations >= params.activation_limit {
-                return Outcome::Constrained;
+                // A pending contradiction still takes priority at the limit.
+                if self.passive_set.has_contradiction() {
+                    continue;
+                }
+                return self.budget_outcome();
             }
             let elapsed = start_time.elapsed().as_secs_f32();
             if elapsed >= params.seconds {
@@ -1259,11 +1275,16 @@ impl Processor {
 
     // A fast search that only uses shallow steps, for testing.
     pub fn quick_shallow_search(&mut self) -> Outcome {
-        self.search_mode(ProverMode::Test)
+        // Preserve the coarse result of this compatibility helper.
+        // Call search(ProverParams::TEST) to distinguish the shallow frontier.
+        match self.search_mode(ProverMode::Test) {
+            Outcome::ShallowExhausted => Outcome::Exhausted,
+            Outcome::ShallowExplosion | Outcome::ActivationCap => Outcome::Constrained,
+            result => result,
+        }
     }
 
-    // Stop at the nonfactual activation budget (Constrained), time limit (Timeout),
-    // or the shallow-step boundary (Exhausted when shallow_only is set).
+    // Report the phase where the activation limit or shallow frontier was reached.
     pub fn search_for_contradiction(
         &mut self,
         activation_limit: i32,
@@ -2144,4 +2165,20 @@ fn backlog_sampling_respects_the_release_boundary_and_available_facts() {
     assert_eq!(pick(500, 1750, 8, 3000, 24000, 28000), None);
     assert_eq!(pick(1500, 1750, 1, 2000, 60000, 140000), Some(PreferGoal));
     assert_eq!(pick(1500, 1500, 1, 2000, 60000, 140000), None);
+}
+
+#[test]
+fn activation_limits_distinguish_the_shallow_and_deep_phases() {
+    let mut state = SearchState::new([]);
+    assert_eq!(state.budget_outcome(), Outcome::ShallowExplosion);
+    state.passive_set.all_shallow = false;
+    assert_eq!(state.budget_outcome(), Outcome::ActivationCap);
+}
+
+#[test]
+fn exhausting_a_shallow_slice_is_distinct_from_full_exhaustion() {
+    let project = Project::new_mock();
+    let mut prover = Prover::new(&project, false);
+    assert_eq!(prover.search(ProverParams::TEST), Outcome::ShallowExhausted);
+    assert_eq!(prover.verification_search(), Outcome::Exhausted);
 }

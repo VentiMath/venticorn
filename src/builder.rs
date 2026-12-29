@@ -782,6 +782,18 @@ impl<'a> Builder<'a> {
                     format!("had an error: {}", error),
                 ));
             }
+            Outcome::ShallowExhausted => self.log_goal_warning(
+                &goal_context,
+                &format!("could not be {} (shallow exhaustion)", self.operation),
+            ),
+            Outcome::ShallowExplosion => self.log_goal_warning(
+                &goal_context,
+                &format!("could not be {} (shallow explosion)", self.operation),
+            ),
+            Outcome::ActivationCap => self.log_goal_warning(
+                &goal_context,
+                &format!("could not be {} (hit activation cap)", self.operation),
+            ),
             Outcome::Constrained => self.log_goal_warning(
                 &goal_context,
                 &format!("could not be {} (constraints)", self.operation),

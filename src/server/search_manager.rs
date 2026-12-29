@@ -97,6 +97,9 @@ impl SearchJob {
 
                 Outcome::Inconsistent
                 | Outcome::Exhausted
+                | Outcome::ShallowExhausted
+                | Outcome::ShallowExplosion
+                | Outcome::ActivationCap
                 | Outcome::Constrained
                 | Outcome::Error(_) => SearchStatus::stopped_ref(&prover, &outcome),
 
