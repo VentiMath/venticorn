@@ -70,6 +70,8 @@ enum Command {
     Docs { dir: PathBuf },
     /// Export checked proofs for training.
     Training { dir: PathBuf },
+    /// Measure fresh proof search on obligations with saved proof steps.
+    Eval(venticorn::verifier::Evaluation),
     /// Verify a library, module, file or piped source.
     Verify {
         #[command(flatten)]
@@ -228,6 +230,15 @@ fn main() -> ExitCode {
         Some(Command::Docs { dir }) => args.doc_root = Some(dir),
         Some(Command::Training { dir }) => {
             args.verification = args.verification.replay(None, Some(dir))
+        }
+        Some(Command::Eval(evaluation)) => {
+            return match evaluation.run(args.verification.library()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            };
         }
         Some(Command::Verify { options, line }) => {
             args.verification = options;

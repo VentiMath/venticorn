@@ -1,8 +1,10 @@
 //! Verification entry point shared by the command-line tools.
+mod evaluation;
 use crate::builder::{BuildEvent, BuildMetrics, BuildStatus};
 use crate::maybe_owned::MaybeOwned;
 use crate::persistent_cache::CachePolicy;
 use crate::project::{Project, ProjectConfig};
+pub use evaluation::Evaluation;
 use std::path::Path;
 use std::process::ExitCode;
 
