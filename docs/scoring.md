@@ -55,3 +55,14 @@ insertions win ties. The last command removes the depth preference from
 the model ordering while preserving the contradiction priority. Both
 model options require an ONNX build. Omitting the option uses the
 ordinary scorer selected by the build.
+
+## Checking a new policy
+
+Replay the generated certificates before comparing solved counts. For a
+failure, narrow the run to one module and an inclusive source range.
+
+    venticorn eval group.laws:40-55 --skip 0 --policy handcrafted -j 1
+
+Check the witness dependency order and the original variable numbers
+of reversed equalities. A concrete result still requires a valid typed
+substitution. An evaluation run never writes replacement proofs.
