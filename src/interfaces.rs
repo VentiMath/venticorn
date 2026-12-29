@@ -375,3 +375,99 @@ impl Step {
         }
     }
 }
+
+/// Label repeated choices only in the rendered steps. Stay outside
+/// binders and declarations so identical text has the same scope.
+pub fn display_proof_steps(mut steps: Vec<Step>) -> Vec<Step> {
+    use crate::token::{Token, TokenType::*};
+    if !steps.iter().any(|s| s.statement.contains("choose")) {
+        return steps;
+    }
+    let mut found = Vec::new();
+    let mut counts = HashMap::new();
+    for (index, step) in steps.iter().enumerate() {
+        let line = &step.statement;
+        if line.contains('\n') {
+            continue;
+        }
+        let tokens = Token::scan(line);
+        if tokens.iter().any(|t| t.token_type == Let) {
+            return steps;
+        }
+        let mut i = 0;
+        while i + 3 < tokens.len() {
+            let token = &tokens[i];
+            if token.token_type == LeftBrace {
+                break;
+            }
+            if token.text() != "choose"
+                || tokens[i + 1].token_type != LeftParen
+                || tokens[i + 2].token_type != Identifier
+                || tokens[i + 3].token_type != Colon
+            {
+                i += 1;
+                continue;
+            }
+            let Some(open) = (i + 4..tokens.len()).find(|&k| tokens[k].token_type == LeftBrace)
+            else {
+                break;
+            };
+            let mut depth = 1;
+            let mut end = open;
+            while depth > 0 && end + 1 < tokens.len() {
+                end += 1;
+                match tokens[end].token_type {
+                    LeftBrace => depth += 1,
+                    RightBrace => depth -= 1,
+                    _ => {}
+                }
+            }
+            if depth != 0 {
+                break;
+            }
+            let range = token.start as usize..(tokens[end].start + tokens[end].len) as usize;
+            let expr = &line[range.clone()];
+            *counts.entry(expr.to_owned()).or_insert(0usize) += 1;
+            found.push((index, range, expr.to_owned()));
+            i = end + 1;
+        }
+    }
+    let mut labels = HashMap::new();
+    let mut legend = Vec::new();
+    for (_, _, expr) in &found {
+        if counts[expr] < 2 || labels.contains_key(expr) {
+            continue;
+        }
+        let label = format!("⟨choice {}⟩", labels.len() + 1);
+        legend.push(Step {
+            statement: format!("{label} = {expr}"),
+            reason: "display abbreviation".into(),
+            location: None,
+        });
+        labels.insert(expr.clone(), label);
+    }
+    for (idx, range, expr) in found.into_iter().rev() {
+        if let Some(name) = labels.get(&expr) {
+            steps[idx].statement.replace_range(range, name);
+        }
+    }
+    legend.extend(steps);
+    legend
+}
+#[test]
+fn repeated_choices_get_one_display_label_outside_binders() {
+    let step = |s: &str| Step {
+        statement: s.into(),
+        reason: "checked".into(),
+        location: None,
+    };
+    let shown = display_proof_steps(vec![
+        step("choose(x: Bool) { x } = choose(x: Bool) { x }"),
+        step("forall(y: Bool) { choose(x: Bool) { x } }"),
+        step("choose(n, k)"),
+    ]);
+    assert_eq!(shown.len(), 4);
+    assert_eq!(shown[1].statement, "⟨choice 1⟩ = ⟨choice 1⟩");
+    assert!(shown[2].statement.contains("choose("));
+    assert_eq!(shown[3].statement, "choose(n, k)");
+}

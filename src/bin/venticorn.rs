@@ -212,7 +212,10 @@ fn main() -> ExitCode {
                                 println!("Verified without additional proof steps.")
                             }
                             Some(steps) => {
-                                for (i, step) in steps.iter().enumerate() {
+                                for (i, step) in venticorn::interfaces::display_proof_steps(steps)
+                                    .iter()
+                                    .enumerate()
+                                {
                                     println!("{}. {}  [{}]", i + 1, step.statement, step.reason);
                                 }
                             }
