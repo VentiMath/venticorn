@@ -97,8 +97,8 @@ fn combine_clauses(
     Ok(clauses)
 }
 
-use crate::kernel::synthetic;
-pub use synthetic::{SyntheticDefinition, SyntheticKey};
+use crate::elaborator::witness;
+pub use witness::{WitnessGroup, WitnessKey};
 
 /// The identity and clauses of a single obligation. The goal is borrowed
 /// until installation, so a failed lowering cannot publish a partial goal.
@@ -223,7 +223,7 @@ impl KernelContext {
     }
 
     /// Look up the actual allocation, never another instance of the same shape.
-    pub fn get_synthetic_info(&self, id: AtomId) -> Option<&SyntheticDefinition> {
+    pub fn get_synthetic_info(&self, id: AtomId) -> Option<&WitnessGroup> {
         self.premises.witness_ids.get(&id).map(AsRef::as_ref)
     }
 
@@ -237,10 +237,7 @@ impl KernelContext {
     /// Direct replay can cite a ground disjunction with shared heads only
     /// when the entire two-way definition and the conclusion match one
     /// existing group. The caller must also check every premise in scope.
-    pub(crate) fn direct_group(
-        &self,
-        value: &AcornValue,
-    ) -> Result<Option<&SyntheticDefinition>, String> {
+    pub(crate) fn direct_group(&self, value: &AcornValue) -> Result<Option<&WitnessGroup>, String> {
         if let AcornValue::Binary(crate::acorn_value::BinaryOp::Or, left, right) = value {
             use crate::acorn_value::BinaryOp;
             let mut arity = 0;
@@ -266,7 +263,7 @@ impl KernelContext {
     pub fn find_exact_synthetic_info(
         &self,
         value: &AcornValue,
-    ) -> Result<Option<&SyntheticDefinition>, String> {
+    ) -> Result<Option<&WitnessGroup>, String> {
         let AcornValue::Exists(types, _) = value else {
             return Ok(None);
         };
@@ -280,7 +277,7 @@ impl KernelContext {
         &self,
         value: &AcornValue,
         types: &[AcornType],
-    ) -> Result<Option<&SyntheticDefinition>, String> {
+    ) -> Result<Option<&WitnessGroup>, String> {
         // The query is already monomorphic. Only the symbol tables are
         // needed to interpret it. Keep the fact queue and witness indexes
         // out of the scratch context so a lookup cannot supply evidence.
@@ -309,7 +306,7 @@ impl KernelContext {
             .map(AtomId::try_from)
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|_| "witness index overflow")?;
-        let key = SyntheticKey::new(&clauses, &ids, types)?;
+        let key = WitnessKey::new(&clauses, &ids, types)?;
         Ok(self.premises.witness_shapes.get(&key).map(AsRef::as_ref))
     }
 
@@ -318,7 +315,7 @@ impl KernelContext {
     pub fn find_covering_synthetic_info(
         &self,
         ids: &[AtomId],
-    ) -> Result<Vec<&SyntheticDefinition>, String> {
+    ) -> Result<Vec<&WitnessGroup>, String> {
         let mut seen = std::collections::HashSet::new();
         let mut groups = Vec::new();
         for id in ids {
@@ -357,10 +354,6 @@ impl KernelContext {
             .find_map(|(value, term)| {
                 (term.head() == Atom::Symbol(crate::atom::Symbol::Synthetic(id))).then_some(value)
             })
-    }
-
-    pub fn is_synthetic(&self, atom: &Atom) -> bool {
-        matches!(atom, Atom::Symbol(crate::atom::Symbol::Synthetic(_)))
     }
 
     /// The input should already have negations moved inwards.
@@ -672,7 +665,7 @@ impl KernelContext {
     /// Reserve the existential prefix in allocation order. The remaining
     /// variables are universal within their respective clauses.
     pub fn generalize_witnesses(clauses: &[Clause], ids: &[AtomId]) -> Result<Vec<Clause>, String> {
-        synthetic::generalize_witnesses(clauses, ids)
+        witness::generalize_witnesses(clauses, ids)
     }
 
     fn rollback_synthetics(&mut self, start: usize) {
@@ -740,8 +733,8 @@ impl KernelContext {
             .iter()
             .map(|ty| self.map.get_type(*ty).clone())
             .collect();
-        let key = SyntheticKey::new(clauses, &ids, &signatures)?;
-        let info = Arc::new(SyntheticDefinition {
+        let key = WitnessKey::new(clauses, &ids, &signatures)?;
+        let info = Arc::new(WitnessGroup {
             ids,
             signatures: key.types.clone(),
             clauses: clauses.to_vec(),
