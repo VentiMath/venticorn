@@ -212,6 +212,7 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
     let (head, args) = t.spine();
     let mut args = args.into_iter();
     let supplied = args.len();
+    let handler_base = scope.len();
     let mut next = || {
         args.next()
             .ok_or_else(|| String::from("missing argument"))
@@ -309,14 +310,23 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
             let mut rebuilt = Vec::with_capacity(cases.len());
             for (types, pattern, _) in cases {
                 let mut handler = next()?;
-                for ty in types {
-                    let Value::Lambda(domain, body) = handler else {
-                        return Err("missing handler binder".into());
-                    };
-                    if domain.as_slice() != std::slice::from_ref(ty) {
-                        return Err("wrong handler domain".into());
+                for (i, ty) in types.iter().enumerate() {
+                    if let Value::Lambda(domain, body) = handler {
+                        if domain.as_slice() != std::slice::from_ref(ty) {
+                            return Err("wrong handler domain".into());
+                        }
+                        handler = *body;
+                    } else {
+                        // A shortened handler can already be a function. Its
+                        // pattern still binds every declared constructor field.
+                        let level = (handler_base + i)
+                            .try_into()
+                            .map_err(|_| "scope too large")?;
+                        handler = Value::apply(handler, vec![Value::Variable(level, ty.clone())]);
+                        if let Value::Application(app) = &handler {
+                            app.typecheck()?;
+                        }
                     }
-                    handler = *body;
                 }
                 rebuilt.push((types.clone(), pattern.clone(), handler));
             }
@@ -763,4 +773,30 @@ fn an_explicit_match_handler_keeps_the_constructor_field() {
     let cases = vec![(vec![Type::Bool], pattern, result)];
     let v = Value::Match(Box::new(Value::Bool(true)), cases);
     assert_eq!(quote(&to_term(&v).unwrap()).unwrap(), v);
+}
+
+#[test]
+fn a_shortened_match_handler_reapplies_only_the_bound_fields() {
+    let function = Value::constant(
+        crate::module::ModuleId(2),
+        "Wrapper.wrap".into(),
+        vec![],
+        Type::functional(vec![Type::Bool], Type::Bool),
+    );
+    let field = Value::Variable(0, Type::Bool);
+    let pattern = Value::apply(function.clone(), vec![field]);
+    let cases = vec![(vec![Type::Bool], pattern.clone(), pattern.clone())];
+    let branch = |handler| {
+        Expression::atom(Head::Eliminator(&cases))
+            .apply(Expression::atom(Head::Boolean(true)))
+            .unwrap()
+            .apply(handler)
+            .unwrap()
+    };
+    let value = quote(&branch(to_term(&function).unwrap())).unwrap();
+    assert_eq!(
+        value,
+        Value::Match(Box::new(Value::Bool(true)), cases.clone())
+    );
+    assert!(quote(&branch(Expression::atom(Head::Boolean(true)))).is_err());
 }
