@@ -949,12 +949,17 @@ impl ProjectBuild<'_, '_, '_> {
         let timed = self.builder.module_timings.is_some();
         let declarations = self.builder.include_declarations;
         let discard = self.builder.discard_replayed_proofs;
-        let results: Vec<_> = (0..modules.len())
-            .map(|_| std::sync::OnceLock::new())
-            .collect();
+        // Workers can finish out of order. Drain contiguous results on the
+        // caller thread so event delivery and failure order remain stable.
+        let (send, receive) = std::sync::mpsc::sync_channel(count);
+        let mut pending: Vec<_> = (0..modules.len()).map(|_| None).collect();
+        let mut first = 0;
         std::thread::scope(|scope| {
             for _ in 0..count {
-                scope.spawn(|| {
+                let send = send.clone();
+                let order = &order;
+                let next = &next;
+                scope.spawn(move || {
                     while let Some(&(i, goals)) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
                         if project.build_stopped.is_cancelled() {
                             break;
@@ -980,27 +985,38 @@ impl ProjectBuild<'_, '_, '_> {
                         let (metrics, status) = (worker.metrics, worker.status);
                         let times = worker.module_timings.take();
                         drop(worker);
-                        assert!(results[i]
-                            .set((metrics, status, certs, events, times))
-                            .is_ok());
+                        if send
+                            .send((i, (metrics, status, certs, events, times)))
+                            .is_err()
+                        {
+                            break;
+                        }
                     }
                 });
             }
+            drop(send);
+            for (i, result) in receive {
+                pending[i] = Some(result);
+                while let Some(slot) = pending.get_mut(first).and_then(Option::take) {
+                    if self.builder.stop_if_requested(&project.build_stopped) {
+                        return;
+                    }
+                    let (metrics, status, certs, events, times) = slot;
+                    if let (Some(out), Some(mut times)) = (&mut self.builder.module_timings, times)
+                    {
+                        out.append(&mut times);
+                    }
+                    self.builder.accept_replay(metrics, status, certs, events);
+                    if self.builder.failed_or_stopped_on_warning() {
+                        return;
+                    }
+                    first += 1;
+                }
+            }
+            if !project.build_stopped.is_cancelled() {
+                assert_eq!(first, modules.len(), "missing module result");
+            }
         });
-        for slot in results {
-            if self.builder.stop_if_requested(&project.build_stopped) {
-                return;
-            }
-            let (metrics, status, certs, events, times) =
-                slot.into_inner().expect("worker completed");
-            if let (Some(out), Some(mut times)) = (&mut self.builder.module_timings, times) {
-                out.append(&mut times);
-            }
-            self.builder.accept_replay(metrics, status, certs, events);
-            if self.builder.failed_or_stopped_on_warning() {
-                return;
-            }
-        }
     }
 
     fn verify_target(
