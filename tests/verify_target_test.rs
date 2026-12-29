@@ -2515,3 +2515,37 @@ theorem fix_neg(a: Int) {
         text(&out)
     );
 }
+
+#[test]
+fn an_image_witness_replays_on_its_own_line() {
+    let fixture = Fixture::new("an_image_witness_replays_on_its_own_line");
+    let source = r#"
+inductive Index {
+    zero
+    next(Index)
+}
+define in_image(f: (Index, Index) -> Bool, value: Bool) -> Bool {
+    exists(i: Index, j: Index) { f(i, j) = value }
+}
+theorem goal(f: (Index, Index) -> Bool) {
+    in_image(f, f(Index.zero, Index.zero))
+} by {
+    in_image(f, f(Index.zero, Index.zero))
+}
+"#;
+    fs::write(fixture.0.join("library/main.ac"), source).unwrap();
+    let line = source
+        .lines()
+        .enumerate()
+        .filter(|(_, s)| s.trim() == "in_image(f, f(Index.zero, Index.zero))")
+        .last()
+        .unwrap()
+        .0
+        + 1;
+    let result = fixture.run(&["--no-cache", "--certs", &format!("main:{line}")]);
+    let out = text(&result);
+    assert!(
+        result.status.success() && out.contains("1/1 OK") && out.contains("1 certificates created"),
+        "{out}"
+    );
+}
