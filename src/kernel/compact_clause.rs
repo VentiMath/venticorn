@@ -500,11 +500,15 @@ fn factoring_projects_the_unifier_output_instead_of_the_input_prefix() {
         acorn_type::AcornType,
         term::{BOOL, EMPTY},
     };
-    let f = AcornType::new_functional(vec![AcornType::Bool], AcornType::Bool);
-    let (k, _) = super::kernel_context::KernelContext::test_constants(
-        &[f, AcornType::Bool, AcornType::Bool],
-        true,
+    // Use an ordinary result type. Boolean comparisons follow the
+    // propositional rules instead of equality factoring.
+    let result = AcornType::Data(
+        crate::acorn_type::Datatype::new(crate::module::ModuleId(2), "Item".into()),
+        vec![],
     );
+    let f = AcornType::new_functional(vec![AcornType::Bool], result.clone());
+    let (k, _) =
+        super::kernel_context::KernelContext::test_constants(&[f, result.clone(), result], true);
     let local = LocalContext::new(vec![EMPTY, BOOL, BOOL]);
     let c = ThinClause::from_literals_unnormalized(
         vec![

@@ -123,7 +123,14 @@ impl<'a> Clausifier<'a> {
         different: bool,
     ) -> Result<Cnf, String> {
         if left.is_term() && right.is_term() {
-            if cfg!(feature = "direct_fn_neq") && different {
+            // Two computed functions may be known equal only after
+            // applying their definitions to a common argument. Retain the
+            // shared witness for those comparisons, including composition.
+            #[cfg(feature = "direct_fn_neq")]
+            if different
+                && !(matches!(left, AcornValue::Application(_))
+                    && matches!(right, AcornValue::Application(_)))
+            {
                 let a = self.comparison_operand(left)?;
                 let b = self.comparison_operand(right)?;
                 return Ok(a.compare(b, false));
@@ -1238,6 +1245,16 @@ fn predicate_comparison_matches_explicit_expansion() {
             let expected = reference
                 .convert_then_normalize(&expanded, false.into())
                 .unwrap();
+            if different && cfg!(feature = "direct_fn_neq") {
+                assert!(direct.map.synthetic_types().is_empty());
+                assert_eq!(reference.map.synthetic_types().len(), arity);
+                assert_eq!(actual.len(), 1);
+                assert_eq!(actual[0].len(), 1);
+                let lit = &actual[0].literals[0];
+                assert!(!lit.positive && lit.left.is_atomic() && lit.right.is_atomic());
+                assert_eq!(direct.map.get_type(lit.left.get_term_type()), &signature);
+                continue;
+            }
             assert_eq!(actual, expected);
             assert_eq!(
                 direct.map.synthetic_types(),
