@@ -304,6 +304,26 @@ impl Verifier {
     }
 
     /// Validate input policy before discovery or any reads from standard input.
+    /// Load the selected sources and imports without entering the checker.
+    pub fn profile_load(&self, start: &Path) -> Result<(VerifierTimings, usize), String> {
+        let prepared = self.prepare(start)?;
+        if let Some(error) = prepared.load_failure {
+            return Err(error);
+        }
+        let project = prepared.project.as_ref();
+        if let Some((id, err)) = project.errors().first() {
+            return Err(format!(
+                "{}: {err}",
+                project
+                    .module_source_path(*id)
+                    .unwrap_or_else(|| "source".to_string())
+            ));
+        }
+        let count = project.iter_modules().count();
+        std::hint::black_box(project);
+        Ok((prepared.timings, count))
+    }
+
     fn prepare(&self, start: &Path) -> Result<PreparedVerification<'static>, String> {
         if self.options.goal_index.is_some()
             && (self.options.line.is_none() || self.options.range_end.is_some())
