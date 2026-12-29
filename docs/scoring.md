@@ -66,3 +66,8 @@ failure, narrow the run to one module and an inclusive source range.
 Check the witness dependency order and the original variable numbers
 of reversed equalities. A concrete result still requires a valid typed
 substitution. An evaluation run never writes replacement proofs.
+
+Evaluation counts inconsistent assumptions as a decisive search outcome
+and prints their count separately. Subtract that count from the solved
+total to compare successful proofs alone. Ordinary verification continues
+to flag unexpected inconsistencies.
