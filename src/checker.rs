@@ -1038,6 +1038,12 @@ impl Checker {
         }
     }
 
+    /// Use canonical rows for both evidence indexes. Several reductions can
+    /// reach the same row with different orderings or leftover local slots.
+    fn checker_boolean_reductions(clause: &Clause, mut visit: impl FnMut(Clause)) {
+        clause.visit_boolean_reductions(|_, _, row| visit(Clause::new(row)));
+    }
+
     fn insert_with_reason(&mut self, clause: &Clause, reason: Option<StepReason>) {
         self.insert_typed(clause, reason, None);
     }
@@ -1130,8 +1136,8 @@ impl Checker {
                         .into_iter()
                         .map(|c| (c, Injectivity(parent))),
                 );
-                current.visit_boolean_reductions(|_, _, row| {
-                    pending.push((Clause::new(row), BooleanReduction(parent)))
+                Self::checker_boolean_reductions(&current, |clause| {
+                    pending.push((clause, BooleanReduction(parent)))
                 });
                 self.record_clause(&current);
                 Arc::make_mut(&mut self.generalizations).insert(current, self.next);
@@ -1157,8 +1163,8 @@ impl Checker {
                         .into_iter()
                         .map(|c| (c, Injectivity(parent))),
                 );
-                current.visit_boolean_reductions(|_, _, row| {
-                    pending.push((Clause::new(row), BooleanReduction(parent)))
+                Self::checker_boolean_reductions(&current, |clause| {
+                    pending.push((clause, BooleanReduction(parent)))
                 });
                 self.record_clause(&current);
                 self.graph.insert_clause(&current, StepId(self.next));
