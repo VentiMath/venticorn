@@ -3436,6 +3436,7 @@ fn parallel_evaluation_reports_the_same_searches_as_one_worker() {
         text(&serial),
         text(&parallel)
     );
+    assert!(text(&serial).contains("generated") && text(&serial).contains("peak queue"));
     assert_eq!(serial.stdout, parallel.stdout);
     assert!(!run("0").status.success());
 }

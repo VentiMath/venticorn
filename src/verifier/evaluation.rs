@@ -51,6 +51,7 @@ fn parse_modes(raw: &str) -> Result<Modes, String> {
 }
 #[derive(Default)]
 struct Score {
+    work: crate::saturation::prover::SearchMeasurement,
     ineligible: usize,
     attempts: usize,
     successes: usize,
@@ -92,7 +93,14 @@ impl Evaluation {
             if skip > 0 {
                 println!("{} ineligible", score.ineligible);
             }
+            let work = &score.work;
+            println!("{} activations  {} nonfactual selections  {} generated  {} rejected  {} simplified away  {} submitted  peak queue {}",work.activations,work.nonfactual,work.generated,work.rejected,work.simplified,work.submitted,work.peak);
             if self.timing {
+                println!(
+                    "Worker seconds  active inference {:.4}  queue insertion {:.4}",
+                    work.inference.as_secs_f64(),
+                    work.enqueue.as_secs_f64()
+                );
                 println!(
                     "Load {:.4}s  evaluation {:.4}s  search {:.4}s",
                     prepared.timings.total().as_secs_f64(),
@@ -158,6 +166,7 @@ impl Evaluation {
         });
         for result in results {
             let score = result.into_inner().expect("module evaluated")?;
+            total.work.merge(score.work);
             total.seconds += score.seconds;
             total.attempts += score.attempts;
             total.successes += score.successes;
@@ -206,7 +215,8 @@ impl Evaluation {
             processor.ingest_prefix(locals.into_iter())?;
             let mut processor = processor.with_goal(&goal)?;
             let start = Instant::now();
-            let outcome = processor.search(params);
+            let (outcome, work) = processor.measured_search(params);
+            score.work.merge(work);
             score.seconds += start.elapsed().as_secs_f64();
             score.attempts += 1;
             match outcome {
