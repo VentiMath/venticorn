@@ -266,3 +266,28 @@ fn a_negated_existential_preserves_both_slots_without_a_witness() {
     assert!(lit.left.is_variable() && lit.right.is_variable());
     assert_ne!(lit.left, lit.right);
 }
+
+#[test]
+fn type_only_applications_check_the_outer_class_bound() {
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        "typeclass F: Marked {\n flag: Bool\n}\nlet test[T]: Bool -> Bool = axiom",
+    );
+    let id = project.expect_ok("main");
+    let mut bindings = project.get_env_by_id(id).unwrap().bindings.clone();
+    let class = bindings.get_typeclass_for_name("Marked").unwrap().clone();
+    bindings.add_arbitrary_type_with_class("Outer", Some(&class));
+    bindings.add_arbitrary_type("Other");
+    let parse = |source: &str| {
+        let expr = crate::expression::Expression::parse_value_string(source).unwrap();
+        Certificate::evaluate_claim(&expr, &project, &bindings)
+    };
+    let generic = "function[Local: Marked] { test[Local](false) }";
+    assert_eq!(
+        parse(&format!("{generic}[Outer]")).unwrap(),
+        parse("test[Outer](false)").unwrap()
+    );
+    assert!(parse(&format!("{generic}[Other]")).is_err());
+    assert!(parse(&format!("{generic}[Local]")).is_err());
+}
