@@ -202,3 +202,13 @@ fn index_type_is_instantiated_with_the_preceding_type_argument() {
     env.bad("let wrong: Fiber[Item, u] = axiom");
     env.bad("type Forward[a: Set[T], T]: axiom");
 }
+
+#[test]
+fn inference_rejects_mismatched_family_indices_and_unrelated_values() {
+    let mut e = Environment::new_test();
+    e.add("type Set[T]: axiom\ntype Sub[T,a: Set[T]]: axiom\nlet u: Set[Bool] = axiom\nlet v: Set[Bool] = axiom\nlet x: Sub[Bool,u] = axiom\nlet y: Sub[Bool,v] = axiom");
+    e.add("define same[T,a: Set[T]](left: Sub[T,a],right: Sub[T,a]) -> Bool { left = right }");
+    e.add("let ok: Bool = same(x,x)");
+    e.bad("let bad: Bool = same(x,y)");
+    e.bad("let wrong: Bool = same[Bool,v](x,x)");
+}
