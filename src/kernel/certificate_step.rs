@@ -117,3 +117,11 @@ fn display_retains_alternatives_that_coincide_after_application() {
     assert_eq!(checked, Clause::parse("c2(c0)"));
     assert_eq!(checked, raw.normalized());
 }
+
+#[test]
+fn reject_a_local_slot_even_inside_a_ground_looking_application() {
+    let premise = Clause::parse("c0(x0)");
+    let mut bindings = crate::variable_map::VariableMap::new();
+    bindings.set(0, crate::term::Term::parse("c1(x0)"));
+    assert!(Application::new(&premise, &bindings).is_err());
+}
