@@ -59,6 +59,12 @@ impl Stack {
         })
     }
 
+    pub(crate) fn in_dead_branch(&self) -> bool {
+        self.proof
+            .as_ref()
+            .is_some_and(|p| p.guards.iter().any(|(_, v)| *v == AcornValue::Bool(false)))
+    }
+
     pub(crate) fn accepts_proofs(&self) -> bool {
         self.proof.is_some()
     }
@@ -139,7 +145,7 @@ impl Stack {
             .ok_or_else(|| statement.error("too many bound variables"))?;
         for (depth, guard) in proof.guards.iter().rev() {
             let premise = guard.clone().insert_stack(*depth, level - depth);
-            if premise == value {
+            if premise == value || premise == AcornValue::Bool(false) {
                 return Ok(());
             }
             value = AcornValue::implies(premise, value);

@@ -35,9 +35,19 @@ impl Evaluator<'_> {
         let candidate = if let Some(expression) = witness_expression(&spec.condition, name.text()) {
             self.evaluate_value_with_stack(stack, expression, Some(&ty))?
         } else {
-            self.bindings
-                .find_inhabitant(&ty)
-                .ok_or_else(|| name.error("no concrete witness for this local condition"))?
+            if let Some(candidate) = self.bindings.find_inhabitant(&ty) {
+                candidate
+            } else if stack.in_dead_branch() {
+                // Type-check the unreachable result under a binder, never a
+                // constant. The caller erases this entire alternative.
+                self.local_proof(stack, &spec.proof)?;
+                stack.insert(name.to_string(), ty);
+                let condition =
+                    self.evaluate_value_with_stack(stack, &spec.condition, Some(&AcornType::Bool))?;
+                return stack.require(statement, condition);
+            } else {
+                return Err(name.error("no concrete witness for this local condition"));
+            }
         };
         candidate.check_type(Some(&ty), name)?;
         self.local_proof(stack, &spec.proof)?;
