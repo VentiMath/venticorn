@@ -19,6 +19,7 @@ use std::collections::HashSet;
 pub struct Evaluator<'a> {
     bindings: &'a BindingMap,
     project: &'a Project,
+    #[cfg(not(feature = "nwit"))]
     choice_premises: Option<&'a crate::kernel::kernel_context::KernelContext>,
     recursive_member: Option<(crate::names::GlobalName, AcornType, AcornValue)>,
     // Evaluators are short-lived. Only an explicitly attached index is mutable.
@@ -49,16 +50,18 @@ impl<'ctx> Evaluator<'ctx> {
             project,
             token_map: tokens.map(std::cell::RefCell::new),
             recursive_member: None,
+            #[cfg(not(feature = "nwit"))]
             choice_premises: None,
         }
     }
 
+    #[cfg(not(feature = "nwit"))]
     pub(crate) fn with_choices(
         mut self,
         premises: &'ctx crate::kernel::kernel_context::KernelContext,
     ) -> Self {
         // Named-witness certificates must open a checked premise explicitly.
-        self.choice_premises = (!cfg!(feature = "nwit")).then_some(premises);
+        self.choice_premises = Some(premises);
         self
     }
 
@@ -1457,6 +1460,7 @@ impl<'ctx> Evaluator<'ctx> {
                 if args.len() < 1 {
                     return Err(token.error("binders must have at least one argument"));
                 }
+                #[cfg(not(feature = "nwit"))]
                 if token.token_type == TokenType::Choose {
                     let premises = self
                         .choice_premises

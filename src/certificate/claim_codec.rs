@@ -106,9 +106,10 @@ impl Certificate {
             }
             _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
         };
-        let mut value = crate::evaluator::Evaluator::for_scope(project, bindings, None)
-            .with_choices(premises.unwrap_or(symbols))
-            .evaluate_value(&claim, Some(&AcornType::Bool))?;
+        let evaluator = crate::evaluator::Evaluator::for_scope(project, bindings, None);
+        #[cfg(not(feature = "nwit"))]
+        let evaluator = evaluator.with_choices(premises.unwrap_or(symbols));
+        let mut value = evaluator.evaluate_value(&claim, Some(&AcornType::Bool))?;
         crate::elaborator::to_term::normalize_claim_arguments(&mut value)
             .map_err(CheckError::Normalization)?;
         // Only the deterministic example for a slot may be absent from
