@@ -133,6 +133,7 @@ pub type PropStatement = ClaimStatement;
 
 /// A type name and its defining expression.
 pub struct TypeStatement {
+    pub type_params: Vec<TypeParamExpr>,
     pub name_token: Token,
     pub type_expr: Expression,
 }
@@ -681,11 +682,13 @@ fn check_declared_type_name(token: &Token) -> Result<()> {
 fn parse_type_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statement> {
     let name_token = tokens.expect_type_name()?;
     check_declared_type_name(&name_token)?;
+    let type_params = TypeParamExpr::parse_list(tokens)?;
     tokens.expect_type(TokenType::Colon)?;
     tokens.skip_newlines();
     let (type_expr, _) = Expression::parse_type(tokens, Terminator::Is(TokenType::NewLine))?;
     let last_token = type_expr.last_token().clone();
     let ts = TypeStatement {
+        type_params,
         name_token,
         type_expr,
     };
@@ -1279,6 +1282,7 @@ impl Statement {
             Type(s) => a
                 .text("type ")
                 .append(s.name_token.text())
+                .append(types(&s.type_params))
                 .append(": ")
                 .append(s.type_expr.layout(a)),
             ForAll(s) => a
