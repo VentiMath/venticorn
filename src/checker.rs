@@ -694,7 +694,7 @@ impl Checker {
             if clauses.len() == 1 {
                 return format!("no ground evidence for claim {code:?}");
             }
-            let value = symbols.denormalize(clause);
+            let value = symbols.quote_clause(clause);
             let rendered = crate::code_generator::CodeGenerator::new(bindings)
                 .value_to_code(&value)
                 .unwrap_or_else(|_| format!("{clause} (internal)"));

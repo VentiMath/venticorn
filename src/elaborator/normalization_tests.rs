@@ -1333,7 +1333,9 @@ fn pointwise_expansion_and_function_equality_have_distinct_uses() {
     assert!(Clausifier::proof(&n).clauses(&value).is_err());
     n.register_value(&value, NewConstantType::Global).unwrap();
     let direct = Clausifier::proof(&n).clauses(&value).unwrap();
-    let expanded = n.lower_value_to_clauses(&value, false.into()).unwrap();
+    let expanded = n
+        .lower_proposition_to_clauses(&value, false.into())
+        .unwrap();
     assert_eq!((direct.len(), expanded.len()), (1, 1));
     assert!(!direct[0].has_any_variable());
     assert!(expanded[0].has_any_variable());
@@ -1404,7 +1406,7 @@ fn source_clauses_split_only_at_conjunctions() {
 #[test]
 fn round_trip_the_empty_clause_as_false() {
     let mut n = KernelContext::new();
-    let value = n.denormalize(&Clause::impossible());
+    let value = n.quote_clause(&Clause::impossible());
     assert_eq!(value, AcornValue::Bool(false));
     assert_eq!(
         n.normalize_value(&value, NewConstantType::Disallowed)
@@ -1641,7 +1643,7 @@ fn assert_boolean_normalization(value: &AcornValue) {
         let actual = match &normalized {
             Normalization::Clauses(clauses) => clauses
                 .iter()
-                .all(|clause| evaluate_boolean(&normalizer.denormalize(clause), assignment)),
+                .all(|clause| evaluate_boolean(&normalizer.quote_clause(clause), assignment)),
             Normalization::Error(error) => panic!("normalizing {}: {}", value, error),
         };
         assert_eq!(
@@ -1945,7 +1947,7 @@ fn proof_choices_do_not_capture_free_variables_of_the_same_type() {
     let chosen = examples[0].clone();
     let free = Term::atom(BOOL, Atom::Variable(0));
     let clause = Clause::new(vec![Literal::equals(chosen, free)]);
-    let value = n.denormalize(&clause);
+    let value = n.quote_clause(&clause);
     value.validate().unwrap();
     assert!(matches!(value,AcornValue::ForAll(types,_) if types==vec![AcornType::Bool]));
 }
@@ -2133,7 +2135,7 @@ fn false_as_data_round_trips_without_a_witness() {
     let cs = k.normalize_value(&v, true).unwrap();
     assert_eq!(cs.len(), 1);
     assert_eq!(k.witness_counts(), (0, 0));
-    assert_eq!(k.denormalize(&cs[0]), v);
+    assert_eq!(k.quote_clause(&cs[0]), v);
     assert_eq!(k.proof_condition(&v).unwrap(), cs);
     assert_eq!(k.value_to_exact_term(&v).unwrap(), cs[0].literals[0].left);
     assert_eq!(k.value_to_exact_clause(&v).unwrap(), cs[0]);
@@ -2156,7 +2158,7 @@ fn inline_one_ground_connective_and_recheck_both_branches() {
         assert_eq!(clauses.len(), 3);
         assert_eq!(k.witness_counts(), (0, 0));
         for clause in clauses {
-            let value = k.denormalize(&clause);
+            let value = k.quote_clause(&clause);
             assert_eq!(k.proof_condition(&value).unwrap(), vec![clause]);
         }
     }

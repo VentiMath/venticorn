@@ -118,7 +118,7 @@ impl<'a> ProofNode<'a> {
     ) -> Result<String, CodeGenError> {
         match &self.value {
             NodeValue::Clause(clause) => {
-                let mut value = normalizer.denormalize(clause);
+                let mut value = normalizer.quote_clause(clause);
                 if self.negated {
                     value = value.pretty_negate();
                 }
