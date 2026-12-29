@@ -1097,33 +1097,41 @@ impl Environment {
             member_fns.push(member.clone());
         }
 
-        // A "new" function to create one of these struct types.
-        let new_fn_type = AcornType::functional(field_types.clone(), struct_type.clone());
-        let constructor = self
-            .bindings
-            .add_datatype_attribute(
-                owner,
-                "new",
-                formals.clone(),
-                new_fn_type.genericize(&formals),
-                None,
-                // Invalid inputs can map to the same constrained object. They cannot
-                // provide the unique constructor arguments required by match patterns.
-                if unbound_constraint.is_none() {
-                    Some((struct_type.genericize(&formals), 0, 1))
-                } else {
-                    None
-                },
-            )
-            .clone();
-        // The declaration fixes every actual here, including phantom parameters
-        // that a constructor's ordinary field arguments cannot infer.
-        let new_fn = constructor.resolve_constant(
-            &ss.name_token,
-            arbitrary_params.clone(),
-            self.bindings.proof_scope(),
-        )?;
+        // A constrained type with a checked constructor must not also expose
+        // a total function returning a possibly invalid instance.
+        let checked_constructor =
+            unbound_constraint.is_some() && self.bindings.has_type_name("Option");
+        let total = if checked_constructor {
+            None
+        } else {
+            let new_fn_type = AcornType::functional(field_types.clone(), struct_type.clone());
+            let constructor = self
+                .bindings
+                .add_datatype_attribute(
+                    owner,
+                    "new",
+                    formals.clone(),
+                    new_fn_type.genericize(&formals),
+                    None,
+                    // Invalid inputs can map to the same constrained object. They cannot
+                    // provide the unique constructor arguments required by match patterns.
+                    if unbound_constraint.is_none() {
+                        Some((struct_type.genericize(&formals), 0, 1))
+                    } else {
+                        None
+                    },
+                )
+                .clone();
+            // The declaration fixes every actual here, including phantom parameters
+            // that a constructor's ordinary field arguments cannot infer.
+            let new_fn = constructor.resolve_constant(
+                &ss.name_token,
+                arbitrary_params.clone(),
+                self.bindings.proof_scope(),
+            )?;
 
+            Some(new_fn)
+        };
         // Each object of this new type has certain properties.
         let object_var = AcornValue::Variable(0, struct_type.clone());
         let mut member_args = vec![];
@@ -1170,39 +1178,40 @@ impl Environment {
             ));
         }
 
-        // An object can be recreated by new'ing from its members. Ie:
-        // Pair.new(Pair.first(p), Pair.second(p)) = p.
-        // This is the "new equation" for a struct type.
-        let recreated = self.bindings.apply_potential(
-            &ss.name_token,
-            crate::binding_map::PotentialValue::Resolved(new_fn.clone()),
-            member_args.clone(),
-            None,
-        )?;
-        let new_eq = AcornValue::Binary(
-            BinaryOp::Equals,
-            Box::new(recreated),
-            Box::new(object_var.clone()),
-        );
-        let new_claim =
-            AcornValue::ForAll(vec![struct_type.clone()], Box::new(new_eq)).genericize(&formals);
+        if let Some(new_fn) = &total {
+            // An object can be recreated by new'ing from its members. Ie:
+            // Pair.new(Pair.first(p), Pair.second(p)) = p.
+            // This is the "new equation" for a struct type.
+            let recreated = self.bindings.apply_potential(
+                &ss.name_token,
+                crate::binding_map::PotentialValue::Resolved(new_fn.clone()),
+                member_args.clone(),
+                None,
+            )?;
+            let new_eq = AcornValue::Binary(
+                BinaryOp::Equals,
+                Box::new(recreated),
+                Box::new(object_var.clone()),
+            );
+            let new_claim = AcornValue::ForAll(vec![struct_type.clone()], Box::new(new_eq))
+                .genericize(&formals);
 
-        self.push_node(Node::structural(
-            project,
-            self,
-            Proposition::generic(
-                new_claim,
-                formals.clone(),
-                Source::type_definition(
-                    self.module_id,
-                    range,
-                    self.depth,
-                    ss.name_token.text().to_owned(),
-                    "new".into(),
+            self.push_node(Node::structural(
+                project,
+                self,
+                Proposition::generic(
+                    new_claim,
+                    formals.clone(),
+                    Source::type_definition(
+                        self.module_id,
+                        range,
+                        self.depth,
+                        ss.name_token.text().to_owned(),
+                        "new".into(),
+                    ),
                 ),
-            ),
-        ));
-
+            ));
+        }
         // There are also formulas for new followed by member functions. Ie:
         //   Pair.first(Pair.new(a, b)) = a.
         // These are the "member equations".
@@ -1212,13 +1221,6 @@ impl Environment {
         let var_args = (0..ss.fields.len())
             .map(|i| AcornValue::Variable(i as AtomId, field_types[i].clone()))
             .collect::<Vec<_>>();
-        let new_application = self.bindings.apply_potential(
-            &ss.name_token,
-            crate::binding_map::PotentialValue::Resolved(new_fn),
-            var_args.clone(),
-            None,
-        )?;
-
         let constraint_call = if let Some(condition) = &unbound_constraint {
             let ty = AcornType::functional(field_types.clone(), AcornType::Bool);
             let predicate = self
@@ -1312,7 +1314,7 @@ impl Environment {
                     AcornValue::apply(some.clone(), vec![object_var]),
                 ),
             );
-            let result = AcornValue::apply(checked, var_args);
+            let result = AcornValue::apply(checked, var_args.clone());
             // A successful result carries precisely the input fields. No
             // projection law may be used on a rejected tuple.
             let slot =
@@ -1379,47 +1381,55 @@ impl Environment {
                 ));
             }
         }
-        for i in 0..ss.fields.len() {
-            let (field_name_token, field_type_expr) = &ss.fields[i];
-            let member_fn = &member_fns[i];
-            let member_eq = AcornValue::Binary(
-                BinaryOp::Equals,
-                Box::new(self.bindings.apply_potential(
-                    field_name_token,
-                    member_fn.clone(),
-                    vec![new_application.clone()],
-                    None,
-                )?),
-                Box::new(AcornValue::Variable(i as AtomId, field_types[i].clone())),
-            );
-            let unbound_member_claim = if let Some(constraint) = &unbound_constraint {
-                AcornValue::implies(constraint.clone(), member_eq)
-            } else {
-                member_eq
-            };
-            let member_claim =
-                AcornValue::ForAll(field_types.clone(), Box::new(unbound_member_claim));
-            let range = Range {
-                start: field_name_token.start_pos(),
-                end: field_type_expr.last_token().end_pos(),
-            };
-            self.push_node(Node::structural(
-                project,
-                self,
-                Proposition::generic(
-                    member_claim.genericize(&formals),
-                    formals.clone(),
-                    Source::type_definition(
-                        self.module_id,
-                        range,
-                        self.depth,
-                        ss.name_token.text().to_owned(),
-                        field_name_token.text().to_string(),
-                    ),
-                ),
-            ));
-        }
+        if let Some(new_fn) = total {
+            let new_application = self.bindings.apply_potential(
+                &ss.name_token,
+                crate::binding_map::PotentialValue::Resolved(new_fn),
+                var_args,
+                None,
+            )?;
 
+            for i in 0..ss.fields.len() {
+                let (field_name_token, field_type_expr) = &ss.fields[i];
+                let member_fn = &member_fns[i];
+                let member_eq = AcornValue::Binary(
+                    BinaryOp::Equals,
+                    Box::new(self.bindings.apply_potential(
+                        field_name_token,
+                        member_fn.clone(),
+                        vec![new_application.clone()],
+                        None,
+                    )?),
+                    Box::new(AcornValue::Variable(i as AtomId, field_types[i].clone())),
+                );
+                let unbound_member_claim = if let Some(constraint) = &unbound_constraint {
+                    AcornValue::implies(constraint.clone(), member_eq)
+                } else {
+                    member_eq
+                };
+                let member_claim =
+                    AcornValue::ForAll(field_types.clone(), Box::new(unbound_member_claim));
+                let range = Range {
+                    start: field_name_token.start_pos(),
+                    end: field_type_expr.last_token().end_pos(),
+                };
+                self.push_node(Node::structural(
+                    project,
+                    self,
+                    Proposition::generic(
+                        member_claim.genericize(&formals),
+                        formals.clone(),
+                        Source::type_definition(
+                            self.module_id,
+                            range,
+                            self.depth,
+                            ss.name_token.text().to_owned(),
+                            field_name_token.text().to_string(),
+                        ),
+                    ),
+                ));
+            }
+        }
         for formal in &formals {
             self.bindings.remove_data_type(&formal.name);
         }
