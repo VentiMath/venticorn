@@ -4,7 +4,7 @@ use super::type_store::TypeStore;
 use std::sync::Arc;
 
 use super::synthetic::WitnessIndex;
-use crate::{acorn_value::AcornValue, normalizer::PremiseIndex, term::Term};
+use crate::{acorn_value::AcornValue, elaborator::premises::PremiseIndex, term::Term};
 
 #[derive(Clone)]
 pub(crate) struct Symbols(Arc<SymbolTable>);
