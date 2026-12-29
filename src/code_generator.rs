@@ -745,6 +745,27 @@ impl<'a> CodeGenerator<'a> {
 
     /// Keep the supplied argument count with the decision to omit actual types.
     fn constant_to_expr(&self, c: &ConstantInstance, supplied: usize) -> Result<Expression, Error> {
+        // A family index is represented internally by a parameterized
+        // constant. In proof source it names the enclosing value binder.
+        if matches!(&c.name.local_name, LocalName::Unqualified(name) if name == "$index") {
+            if c.name.module_id == self.bindings.module_id() {
+                if let [slot @ (AcornType::Arbitrary(param) | AcornType::Variable(param))] =
+                    c.params.as_slice()
+                {
+                    if let Some(name) = param.name.strip_prefix("$index.") {
+                        if self
+                            .bindings
+                            .index_binders
+                            .get(name)
+                            .is_some_and(|(ty, bound)| ty == &c.instance_type && bound == slot)
+                        {
+                            return Ok(Expression::generate_identifier(name));
+                        }
+                    }
+                }
+            }
+            return Err(Error::unhandled_value("unbound family index"));
+        }
         if let Some(id) = c.global_name().synthetic_id() {
             if let Some((name, ty)) = self.witnesses.by_id.get(&id) {
                 if c.params.is_empty() && ty == &c.instance_type {
