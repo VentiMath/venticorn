@@ -1314,7 +1314,28 @@ fn member<'a>(a: &'a Arena<'a>, docs: Option<&'a String>, signature: Layout<'a>)
 }
 
 impl Statement {
+    pub(crate) fn exported(&self) -> bool {
+        self.first_token.token_type == TokenType::Export
+    }
+
     pub(crate) fn layout<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
+        if self.exported() {
+            a.text("export ").append(self.declaration_layout(a))
+        } else {
+            self.declaration_layout(a)
+        }
+    }
+
+    pub(crate) fn declaration_text(&self) -> String {
+        let a = Arena::new();
+        let mut out = String::new();
+        self.declaration_layout(&a)
+            .render_fmt(PRINT_WIDTH, &mut out)
+            .expect("render to string");
+        out
+    }
+
+    fn declaration_layout<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
         use StatementInfo::*;
         let args = |items: &[Declaration]| Declaration::arguments(a, items);
         let types = |items: &[TypeParamExpr]| params(a, items, "[", "]");
@@ -1518,6 +1539,22 @@ impl Statement {
         loop {
             if let Some(token) = tokens.peek() {
                 match token.token_type {
+                    TokenType::Export => {
+                        let keyword = tokens.expect_token()?;
+                        if in_block
+                            || matches!(
+                                tokens.peek_type(),
+                                None | Some(TokenType::Export | TokenType::NewLine)
+                            )
+                        {
+                            return Err(keyword.error("export requires one top-level declaration"));
+                        }
+                        let (statement, end) = Self::parse(tokens, false)?;
+                        let mut statement =
+                            statement.ok_or_else(|| keyword.error("expected a declaration"))?;
+                        statement.first_token = keyword;
+                        return Ok((Some(statement), end));
+                    }
                     TokenType::DocComment => {
                         let token = tokens.next().unwrap();
                         let text = token.doc_comment_content().to_owned();
