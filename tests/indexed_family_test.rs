@@ -437,3 +437,14 @@ instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
     let id = p.expect_ok("main");
     assert!(p.get_env_by_id(id).unwrap().iter_goals().count() > 1);
 }
+
+#[test]
+fn constructor_indices_follow_the_actual_argument_under_partial_application() {
+    let mut env = Environment::new_test();
+    env.add("type Size: axiom\ntype Boxed[n: Size]: axiom\nlet suc: Size -> Size = axiom\nlet n: Size = axiom\nlet m: Size = axiom");
+    env.add("define second(i: Size, j: Size, x: Boxed[suc(j)]) -> Boxed[suc(j)] { x }");
+    env.add("let val: Boxed[suc(m)] = axiom");
+    env.add("let correct: Boxed[suc(m)] = second(n)(m)(val)");
+    env.bad("let mismatch: Boxed[suc(n)] = second(n)(m)(val)");
+    env.bad("let wrong: Boxed[suc(m)] = second(m)(n)(val)");
+}
