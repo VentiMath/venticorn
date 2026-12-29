@@ -525,6 +525,15 @@ impl KernelContext {
         Ok(Clause { literals })
     }
 
+    /// Invert quotation for a single normalized clause. The raw decoder
+    /// intentionally keeps source slots and duplicates for premise applications.
+    pub fn lower_clause(&self, value: &AcornValue) -> Result<Clause, String> {
+        if matches!(value, AcornValue::Bool(false)) {
+            return Ok(Clause::impossible());
+        }
+        Ok(self.value_to_exact_clause(value)?.normalized())
+    }
+
     /// Split only top-level conjunctions. Each source clause has its own
     /// binder scope, and a malformed suffix invalidates the whole result.
     pub fn value_to_exact_clauses(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
@@ -2177,6 +2186,13 @@ fn exact_conjunctions_round_trip_through_source_with_separate_binders() {
     ] {
         let clauses = n.value_to_exact_clauses(&parse(text)).unwrap();
         assert_eq!(clauses.len(), count);
+        for clause in &clauses {
+            let canonical = clause.normalized();
+            assert_eq!(
+                n.lower_clause(&n.quote_clause(&canonical)).unwrap(),
+                canonical
+            );
+        }
         let value = clauses
             .iter()
             .map(|c| n.quote_clause(c))
@@ -2268,4 +2284,15 @@ fn normalized_claims_agree_on_symmetric_equality_and_signed_arguments() {
     let no = AcornValue::Bool(false);
     let twice = AcornValue::Not(Box::new(AcornValue::Not(Box::new(no.clone()))));
     assert_eq!(apply(twice), apply(no));
+}
+
+#[test]
+fn lowering_a_quoted_clause_never_distributes_a_formula() {
+    let n = KernelContext::new();
+    let empty = Clause::impossible();
+    assert_eq!(n.lower_clause(&n.quote_clause(&empty)).unwrap(), empty);
+    let x = AcornValue::Variable(0, AcornType::Bool);
+    let body = AcornValue::or(x.clone(), AcornValue::and(x.clone(), x));
+    let value = AcornValue::forall(vec![AcornType::Bool], body);
+    assert!(n.lower_clause(&value).is_err());
 }
