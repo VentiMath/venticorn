@@ -646,17 +646,13 @@ impl KernelContext {
         }
     }
 
-    /// Sort for matching, without removing duplicate or reflexive literals.
+    /// Sort only the proof view. Quoting needs the original literal order.
     pub(crate) fn proof_clauses(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
-        Self::validate_statement(value)?;
-        Ok(Clausifier::proof(self)
-            .cnf(value)?
-            .into_iter()
-            .map(|mut literals| {
-                literals.sort();
-                Clause { literals }
-            })
-            .collect())
+        let mut clauses = self.clauses_from_value(value)?;
+        for clause in &mut clauses {
+            clause.literals.sort();
+        }
+        Ok(clauses)
     }
 
     /// Read a universally quantified disjunction without allocating new names.
