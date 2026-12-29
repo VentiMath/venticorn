@@ -3107,3 +3107,29 @@ fn unused_existential_slots_are_required_even_when_the_body_mentions_only_one() 
         .check_code("spare", &project, &mut scope, &premises, &mut symbols)
         .is_err());
 }
+
+#[test]
+fn conjunctive_existential_witness_requires_the_entire_condition() {
+    let project = Project::new_mock();
+    let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let mut scope = std::borrow::Cow::Borrowed(&bindings);
+    let mut premises = crate::kernel::kernel_context::KernelContext::new();
+    let mut checker = Checker::new();
+    let value = Checker::evaluate_source(
+        "exists(x: Bool, y: Bool) { x and not y }",
+        &project,
+        &bindings,
+    )
+    .unwrap();
+    for clause in premises.normalize_value(&value, true).unwrap() {
+        checker.insert_clause(&clause);
+    }
+    let mut symbols = premises.clone();
+    let mut check = |code| {
+        checker
+            .check_code(code, &project, &mut scope, &premises, &mut symbols)
+            .map(|_| ())
+    };
+    assert!(check("let (a: Bool, b: Bool) satisfy { a and b }").is_err());
+    check("let (a: Bool, b: Bool) satisfy { a and not b }").unwrap();
+}
