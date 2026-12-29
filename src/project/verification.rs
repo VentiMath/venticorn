@@ -191,10 +191,12 @@ impl ProjectBuild<'_, '_, '_> {
                     self.builder.status = BuildStatus::Error;
                 }
                 Module::Loading => {
-                    // Happens if there's a circular import. A more localized error should
-                    // show up elsewhere, so let's just log.
-                    self.builder
-                        .log_global(format!("error: module {} stuck in loading", target));
+                    // Prefer the diagnostic at the import edge. A stranded
+                    // target without a cycle still needs a useful error.
+                    if project.circular_import().is_none() {
+                        self.builder
+                            .log_global(format!("error: module {} did not finish loading", target));
+                    }
                     self.builder.status = BuildStatus::Error;
                 }
             }
