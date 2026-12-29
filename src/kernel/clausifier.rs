@@ -175,8 +175,15 @@ impl<'a> Clausifier<'a> {
                 .collect();
             AcornValue::apply(f.clone().insert_stack(depth, width), args)
         };
-        let body = AcornValue::equals(apply(left), apply(right));
-        self.quantified(&signature.arg_types, &body, !different, different)
+        let a = apply(left);
+        let b = apply(right);
+        if different {
+            // Disagreement is existential, even when the domain may be empty.
+            let body = AcornValue::not_equals(a, b);
+            self.quantified(&signature.arg_types, &body, false, false)
+        } else {
+            self.quantified(&signature.arg_types, &AcornValue::equals(a, b), true, false)
+        }
     }
 
     fn pointwise(
@@ -1569,4 +1576,28 @@ fn single_conclusion_checks_both_directions_of_a_closed_conjunction() {
     assert!(one[0].has_synthetic());
     assert_eq!(c.definitions.len(), 3);
     assert_eq!(c.clauses(&value).unwrap().len(), 2);
+}
+
+#[test]
+fn function_disagreement_supplies_one_scoped_input() {
+    let signature = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
+    let f = |name: &str| {
+        AcornValue::constant(
+            crate::module::ModuleId(2),
+            name.into(),
+            vec![],
+            signature.clone(),
+        )
+    };
+    let neq = AcornValue::not_equals(f("left"), f("right"));
+    let expanded = neq.replace_function_equality(0);
+    assert!(matches!(&expanded,AcornValue::Exists(types,_) if types==&[AcornType::Bool]));
+    let mut k = KernelContext::new();
+    let rows = k.normalize_value(&expanded, true).unwrap();
+    assert_eq!(k.witness_counts(), (1, 1));
+    assert_eq!(rows.len(), 1);
+    let lit = &rows[0].literals[0];
+    assert!(!lit.positive);
+    assert_eq!(lit.left.args(), lit.right.args());
+    assert_eq!(lit.left.args().len(), 1);
 }
