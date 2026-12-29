@@ -863,3 +863,13 @@ fn bare_polymorphic_heads_cannot_escape_normalization() {
     );
     assert_eq!(normalize_term(&to_term(&ite).unwrap()).unwrap(), ite);
 }
+
+#[test]
+fn quoting_separate_lambda_binders_preserves_dependent_argument_positions() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("type Nat: axiom\ntype Fin[n: Nat]: axiom");
+    env.add("define right[n: Nat,m: Nat](x: Fin[n],y: Fin[m]) -> Fin[m] { y }");
+    let definition = env.get_definition("right").unwrap();
+    let quoted = quote(&to_term(definition).unwrap()).unwrap();
+    assert_eq!(quoted.get_type(), definition.get_type());
+}
