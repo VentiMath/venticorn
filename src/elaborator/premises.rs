@@ -105,10 +105,10 @@ pub struct PremiseIndex {
     // Keep declarations in their originating proof scope. Lowering a
     // query against a fresh premise set must not import these entries.
     pub(crate) witness_ids:
-        HashMap<crate::atom::AtomId, Arc<crate::kernel::synthetic::SyntheticDefinition>>,
+        HashMap<crate::atom::AtomId, Arc<crate::elaborator::witness::WitnessGroup>>,
     pub(crate) witness_shapes: HashMap<
-        crate::kernel::synthetic::SyntheticKey,
-        Arc<crate::kernel::synthetic::SyntheticDefinition>,
+        crate::elaborator::witness::WitnessKey,
+        Arc<crate::elaborator::witness::WitnessGroup>,
     >,
     /// Immutable lexical authority; relation facts cannot grant or revive memberships.
     pub(crate) scope: crate::proof_scope::ProofScope,

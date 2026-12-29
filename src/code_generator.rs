@@ -355,7 +355,7 @@ impl<'a> CodeGenerator<'a> {
 
     fn declare_group(
         &mut self,
-        group: &crate::kernel::synthetic::SyntheticDefinition,
+        group: &crate::elaborator::witness::WitnessGroup,
     ) -> Result<String, Error> {
         let mut declarations = Vec::with_capacity(group.ids().len());
         for (id, ty) in group.declarations() {
@@ -376,7 +376,7 @@ impl<'a> CodeGenerator<'a> {
         &self,
         ids: &[crate::atom::AtomId],
         normalizer: &'n crate::kernel::kernel_context::KernelContext,
-    ) -> Result<Vec<&'n crate::kernel::synthetic::SyntheticDefinition>, Error> {
+    ) -> Result<Vec<&'n crate::elaborator::witness::WitnessGroup>, Error> {
         let mut order = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut stack: Vec<_> = ids.iter().rev().map(|&id| (id, false)).collect();
@@ -436,7 +436,7 @@ impl<'a> CodeGenerator<'a> {
     }
 
     fn witness_condition(
-        group: &crate::kernel::synthetic::SyntheticDefinition,
+        group: &crate::elaborator::witness::WitnessGroup,
         normalizer: &crate::kernel::kernel_context::KernelContext,
     ) -> Result<AcornValue, Error> {
         let first = group.ids()[0];

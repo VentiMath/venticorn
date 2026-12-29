@@ -1962,17 +1962,14 @@ fn denormalize_type_checks_the_table_boundary() {
 
 #[test]
 fn witness_keys_distinguish_unused_types() {
-    let bool_key = SyntheticKey::new(&[], &[0], &[AcornType::Bool]).unwrap();
+    let bool_key = WitnessKey::new(&[], &[0], &[AcornType::Bool]).unwrap();
     assert_eq!(
         bool_key,
-        SyntheticKey::new(&[], &[3], &[AcornType::Bool]).unwrap()
+        WitnessKey::new(&[], &[3], &[AcornType::Bool]).unwrap()
     );
     let predicate = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
-    assert_ne!(
-        bool_key,
-        SyntheticKey::new(&[], &[0], &[predicate]).unwrap()
-    );
-    assert!(SyntheticKey::new(&[], &[0], &[]).is_err());
+    assert_ne!(bool_key, WitnessKey::new(&[], &[0], &[predicate]).unwrap());
+    assert!(WitnessKey::new(&[], &[0], &[]).is_err());
 }
 
 #[test]
@@ -2033,7 +2030,7 @@ fn witness_keys_keep_shared_slots_and_rename_only_clause_locals() {
                 .map(crate::literal::Literal::parse)
                 .collect(),
         };
-        SyntheticKey::new(&[clause], &[0, 1], &[AcornType::Bool, AcornType::Bool]).unwrap()
+        WitnessKey::new(&[clause], &[0, 1], &[AcornType::Bool, AcornType::Bool]).unwrap()
     };
     let first = key("c1(x0, x1) or x1(s0(x0, x1))");
     assert_eq!(first, key("c1(x1, x0) or x0(s0(x1, x0))"));
@@ -2112,7 +2109,7 @@ fn universal_condition_preserves_the_quantified_variable_type() {
 #[test]
 fn witness_keys_sort_tied_literals_after_restoring_witness_slots() {
     let key = |s: &str| {
-        SyntheticKey::new(
+        WitnessKey::new(
             &[Clause::parse(s)],
             &[0, 1],
             &[AcornType::Bool, AcornType::Bool],
