@@ -290,3 +290,29 @@ fn type_only_applications_check_the_outer_class_bound() {
     assert!(parse(&format!("{generic}[Other]")).is_err());
     assert!(parse(&format!("{generic}[Local]")).is_err());
 }
+
+#[test]
+fn negating_a_conjunction_keeps_one_claim_and_both_literal_positions() {
+    let flag = |name: &str| {
+        AcornValue::constant(
+            crate::module::ModuleId(2),
+            name.into(),
+            vec![],
+            AcornType::Bool,
+        )
+    };
+    let value = AcornValue::Not(Box::new(AcornValue::and(flag("a"), flag("b"))));
+    let mut symbols = crate::kernel::kernel_context::KernelContext::new();
+    symbols
+        .register_value(&value, crate::symbol_table::NewConstantType::Local)
+        .unwrap();
+    let expected = symbols.value_to_exact_clause(&value).unwrap();
+    let ParsedStep::Claim(clause) =
+        Certificate::reconstruct_claim(&symbols, &value, "not (a and b)").unwrap()
+    else {
+        panic!("both disjuncts must be checked together");
+    };
+    assert_eq!(clause, expected);
+    assert_eq!(clause.len(), 2);
+    assert!(clause.literals.iter().all(|lit| !lit.positive));
+}
