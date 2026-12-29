@@ -346,6 +346,22 @@ impl Unifier {
             .all(|(a, b)| self.unify_internal(left, a, right, b))
     }
 
+    // Equality lives at the literal boundary after lowering, including
+    // inside opened witness conditions. A failed first orientation may
+    // already have bound variables from its left operand. The caller
+    // discards the whole trial if both orientations fail.
+    fn unify_equation(&mut self, a: Scope, x: &Literal, b: Scope, y: &Literal) -> bool {
+        if x.is_boolean() && y.is_boolean() {
+            return self.unify_literals(a, x, b, y, false);
+        }
+        let mut direct = self.clone();
+        if direct.unify_literals(a, x, b, y, false) {
+            *self = direct;
+            return true;
+        }
+        self.unify_literals(a, x, b, y, true)
+    }
+
     /// Match terms in the recorded direction. The inference checks polarity.
     pub fn unify_literals(
         &mut self,
@@ -948,7 +964,10 @@ impl ScopedUnifier<'_> {
             remaining = remaining
                 .checked_sub(count)
                 .ok_or("too many output variables")?;
-            if x.positive != y.positive || !trial.unify_literals(a, x, b, y, false) {
+            if x.positive != y.positive {
+                return Ok(false);
+            }
+            if !trial.unify_equation(a, x, b, y) {
                 return Ok(false);
             }
         }
@@ -1096,4 +1115,25 @@ fn remapping_an_output_rejects_a_different_function_domain() {
     assert_eq!(u.apply(left, &x).unwrap(), first);
     assert_eq!(u.unify(left, &x, right, &valid), Ok(true));
     assert_eq!(u.apply(left, &x).unwrap(), valid);
+}
+
+#[test]
+fn reversed_equation_restores_the_bindings_from_earlier_literals() {
+    let mut u = Unifier::new();
+    let a = u.add_scope();
+    let b = u.add_scope();
+    assert!(u.unify(a, &Term::parse("x1"), b, &Term::parse("c4")));
+    let left = Literal {
+        positive: true,
+        left: Term::parse("x0"),
+        right: Term::parse("c0(c1)"),
+    };
+    let right = Literal {
+        positive: true,
+        left: Term::parse("c0(c1)"),
+        right: Term::parse("c2"),
+    };
+    assert!(u.unify_equation(a, &left, b, &right));
+    assert_eq!(u.apply(a, &left.left), Term::parse("c2"));
+    assert_eq!(u.apply(a, &Term::parse("x1")), Term::parse("c4"));
 }
