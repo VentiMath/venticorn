@@ -82,17 +82,6 @@ pub(crate) struct WitnessIndex {
     pub(crate) by_shape: HashMap<SyntheticKey, Arc<SyntheticDefinition>>,
 }
 
-impl WitnessIndex {
-    // Preserve each identity for replay. Structural lookup can reuse the
-    // first definition without redirecting later allocations to that owner.
-    pub(crate) fn register(&mut self, key: SyntheticKey, info: Arc<SyntheticDefinition>) {
-        for id in info.ids() {
-            self.by_id.insert(*id, Arc::clone(&info));
-        }
-        self.by_shape.entry(key).or_insert(info);
-    }
-}
-
 pub(crate) fn generalize_witnesses(
     clauses: &[Clause],
     ids: &[AtomId],
