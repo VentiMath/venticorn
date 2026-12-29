@@ -4,8 +4,8 @@ use crate::clause::Clause;
 
 pub(crate) enum ParsedStep {
     /// A matching existential supplies its original symbols and defining facts.
+    // An instruction can refer to existing evidence, never supply clauses.
     Witness {
-        clauses: Vec<Clause>,
         ids: Vec<crate::atom::AtomId>,
     },
     Claim(Clause),

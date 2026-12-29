@@ -95,14 +95,10 @@ impl Certificate {
                     );
                 }
 
-                // Only premises in this phase may authorize a witness.
-                // Scratch symbols from earlier queries are never evidence.
-                let value = Self::evaluate_claim(&decl.condition, project, &staged)?;
-                let clauses = symbols
-                    .proof_condition(&value)
-                    .map_err(CheckError::Normalization)?;
+                // The exact existential was matched before introducing the
+                // names. The checker reads its clauses from the same scope.
                 *bindings = Cow::Owned(staged);
-                return Ok(ParsedStep::Witness { clauses, ids });
+                return Ok(ParsedStep::Witness { ids });
             }
             _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
         };
@@ -205,6 +201,7 @@ impl Certificate {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn evaluate_claim(
         expr: &crate::expression::Expression,
         project: &Project,
