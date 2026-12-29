@@ -108,7 +108,8 @@ impl Evaluator<'_> {
                 )
                 .resolve_pattern(d, &value.get_type(), &ds.function, &ds.value)?,
             };
-            let AcornValue::Application(app) = value else {
+            let concrete = stack.matched_value(&value).unwrap_or(value);
+            let AcornValue::Application(app) = concrete else {
                 return Err(ds.value.error("expected a constructed value"));
             };
             if *app.function != head || app.args.len() != ds.args.len() {

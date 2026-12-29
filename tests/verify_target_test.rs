@@ -6057,3 +6057,38 @@ theorem impossible {
     assert_eq!(out.status.code(), Some(1), "{msg}");
     assert!(msg.contains("no concrete witness"), "{msg}");
 }
+
+#[test]
+fn a_local_pattern_can_reuse_the_matched_value() {
+    check_fresh_replay(
+        "l13",
+        r#"
+type Nat: axiom
+
+inductive Option[T] {
+    none
+    some(T)
+}
+
+define local_unwrap_or(opt: Option[Nat], fallback: Nat) -> Nat {
+    match opt {
+        Option.none {
+            fallback
+        }
+        Option.some(x) {
+            let Option.some(y) = opt
+            y
+        }
+    }
+}
+
+theorem local_unwrap_or_none(fallback: Nat) {
+    local_unwrap_or(Option.none[Nat], fallback) = fallback
+}
+
+theorem local_unwrap_or_some(x: Nat, fallback: Nat) {
+    local_unwrap_or(Option.some(x), fallback) = x
+}
+"#,
+    );
+}

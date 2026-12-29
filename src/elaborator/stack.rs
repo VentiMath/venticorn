@@ -87,6 +87,21 @@ impl Stack {
         result
     }
 
+    // Keep the argument variables already introduced by the match.
+    // Pattern and scrutinee are compared after lifting to the current scope.
+    pub(crate) fn matched_value(&self, value: &AcornValue) -> Option<AcornValue> {
+        let proof = self.proof.as_ref()?;
+        let level = self.depth()?;
+        for (depth, premise) in proof.guards.iter().rev() {
+            if let AcornValue::Binary(crate::acorn_value::BinaryOp::Equals, lhs, rhs) = premise {
+                if lhs.as_ref().clone().insert_stack(*depth, level - depth) == *value {
+                    return Some(rhs.as_ref().clone().insert_stack(*depth, level - depth));
+                }
+            }
+        }
+        None
+    }
+
     pub(crate) fn require(
         &self,
         statement: &crate::statement::Statement,
