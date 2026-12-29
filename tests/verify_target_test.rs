@@ -4129,3 +4129,57 @@ theorem idlike_subspace_is_well_typed[T](a: Set[T], x: Subspace[T, a]) {
 "#,
     );
 }
+
+#[test]
+fn ordered_parameters_in_structure_constraints() {
+    check_fresh_replay(
+        "4349_0",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Tagged[T, U, a: Set[T]] {
+    left: T
+    right: U
+} constraint {
+    a.contains(left)
+}
+
+theorem tagged_value_type[T, U](a: Set[T], x: Tagged[T, U, a]) {
+    a.contains(x.left)
+}
+"#,
+    );
+}
+
+#[test]
+fn ordered_parameters_in_binary_instance_heads() {
+    check_fresh_replay(
+        "4349_1",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: HasFlag {
+    flag: Bool
+}
+
+structure BiSubspace[T, U, a: Set[T], b: Set[U]] {
+    left: T
+    right: U
+} constraint {
+    a.contains(left) and b.contains(right)
+}
+
+instance BiSubspace[T, U, a: Set[T], b: Set[U]]: HasFlag {
+    let flag: Bool = true
+}
+
+theorem split_receiver_typeclass[T, U](a: Set[T], b: Set[U]) {
+    BiSubspace[T, U, a, b].flag
+}
+"#,
+    );
+}

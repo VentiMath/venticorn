@@ -320,3 +320,11 @@ structure NestedSubspace[T: TopologicalSpace, a: Set[T], u: Set[Subspace[T, a]]]
     );
     env.bad("let leak: Subspace[T, a] = axiom");
 }
+
+#[test]
+fn types_must_precede_value_indices_even_if_later_types_are_independent() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom");
+    env.bad("type OutOfOrder[n: Nat, T]: axiom");
+    env.add("type InOrder[T, n: Nat]: axiom");
+}
