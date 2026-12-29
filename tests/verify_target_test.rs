@@ -3192,3 +3192,30 @@ fn fresh_search_rejects_ambiguous_cache_options() {
     );
     assert_eq!(f.cli(&["reprove", "main"]).status.code(), Some(2));
 }
+
+#[test]
+fn evaluation_searches_only_nonempty_proofs_and_cannot_use_saved_steps() {
+    let f = Fixture::new("eval_inputs");
+    let folder = f.0.join("library/.venticorn-cache/certificates");
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("main.jsonl");
+    for (proof, summary) in [
+        ("null", "0/0 solved"),
+        ("[]", "0/0 solved"),
+        (r#"["invalid proof"]"#, "1/1 solved"),
+    ] {
+        let data = format!(r#"{{"goal":"identity","proof":{proof}}}"#);
+        fs::write(&path, &data).unwrap();
+        let out = f.cli(&["eval", "main", "--timing"]);
+        assert!(
+            out.status.success() && text(&out).contains(summary),
+            "{}",
+            text(&out)
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), data);
+    }
+    assert!(!f
+        .cli(&["eval", "main", "--timeout", "NaN"])
+        .status
+        .success());
+}
