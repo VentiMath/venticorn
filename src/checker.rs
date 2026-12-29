@@ -541,17 +541,7 @@ impl Checker {
             _ => None,
         };
         let (mut symbols, mut checker, facts) = match prepared {
-            Some((symbols, checker, end)) => {
-                // local_nodes starts with the module prefix, one entry per
-                // node, including declarations that produce no logical fact.
-                let rest = node
-                    .local_nodes(true)
-                    .into_iter()
-                    .skip(end)
-                    .filter_map(|(node, role)| node.get_fact_with_truthiness(role))
-                    .collect();
-                (symbols, checker, rest)
-            }
+            Some(ready) => ready,
             None => (
                 KernelContext::with_scope(context.proof_scope),
                 Self::seed(&[], explain),
