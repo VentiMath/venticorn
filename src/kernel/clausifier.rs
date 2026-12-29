@@ -187,14 +187,6 @@ impl<'a> Clausifier<'a> {
     }
 
     pub(crate) fn cnf(&mut self, value: &AcornValue) -> Result<Cnf, String> {
-        if matches!(
-            value,
-            AcornValue::Binary(crate::acorn_value::BinaryOp::Or, ..)
-        ) {
-            if let Some(cnf) = self.shallow(value)? {
-                return Ok(cnf);
-            }
-        }
         self.term_cnf(value, false)
     }
 
@@ -237,6 +229,11 @@ impl<'a> Clausifier<'a> {
                 }
             }
             Formula::Connective(op, x, negative, y) => {
+                if op == Logic::Or && !negative && !negate && self.stack.is_empty() {
+                    if let Some(row) = self.shallow(value)? {
+                        return Ok(row);
+                    }
+                }
                 let a = self.term_cnf(x, negate ^ negative)?;
                 let b = self.term_cnf(y, negate)?;
                 Ok(if (op == Logic::And) ^ negate {
