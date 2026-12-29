@@ -1057,6 +1057,33 @@ impl Processor {
     }
 
     /// Print a completed proof using the same scoped clauses and premises as the editor.
+    pub(crate) fn activation_trace(&self) -> Vec<String> {
+        let mut trace = Vec::new();
+        for (id, step) in self.iter_active_steps() {
+            trace.push(format!(
+                "Clause {id}, depth {}, {:?}, by {}: {}",
+                step.depth,
+                step.truthiness,
+                step.rule.name(),
+                step.clause
+            ));
+        }
+        if let Some(step) = self.get_final_step() {
+            trace.push(format!(
+                "final contradiction, depth {}, {:?}, by {}",
+                step.depth,
+                step.truthiness,
+                step.rule.name()
+            ));
+            if matches!(step.rule, Rule::PassiveContradiction(_)) {
+                for (id, passive) in self.search.useful_passive.iter().enumerate() {
+                    trace.push(format!("Passive {id}: {}", passive.clause));
+                }
+            }
+        }
+        trace
+    }
+
     pub fn print_proof_in_scope(&self, project: &Project, bindings: &BindingMap) -> Option<Proof> {
         let proof = self.get_proof()?;
         self.print_proof(project, bindings, &proof);

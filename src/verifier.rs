@@ -532,7 +532,7 @@ pub struct VerificationArgs {
     #[clap(long, visible_alias="nohash", conflicts_with_all = ["cache", "no_cache"])]
     filtered: bool,
 
-    /// Show activated clauses for one source line.
+    /// Show activated clauses and the final contradiction for one source line.
     #[clap(long)]
     verbose: bool,
 

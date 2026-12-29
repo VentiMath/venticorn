@@ -104,7 +104,7 @@ enum Command {
         /// Stop after the first unsuccessful goal.
         #[arg(long)]
         fail_fast: bool,
-        /// Show activated clauses for one source line.
+        /// Show activated clauses and the final contradiction for one source line.
         #[arg(long)]
         verbose: bool,
         /// Limit nonfactual activations in each full search.
