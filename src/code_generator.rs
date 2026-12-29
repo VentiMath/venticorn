@@ -247,6 +247,13 @@ impl<'a> CodeGenerator<'a> {
         acorn_type: &AcornType,
         display_formals: bool,
     ) -> Result<Expression, Error> {
+        if let AcornType::Index(v) = acorn_type {
+            let mut inner = Self::new(self.bindings);
+            inner.var_names = self.var_names.clone();
+            inner.explicit_members = self.explicit_members;
+            inner.citation_project = self.citation_project;
+            return inner.value_to_expr(v);
+        }
         if display_formals {
             if let AcornType::Variable(param) | AcornType::Arbitrary(param) = acorn_type {
                 return Ok(Expression::generate_identifier(&param.name));
@@ -742,6 +749,13 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             return Err(Error::synthetic(&format!("s{id}")));
+        }
+        if c.params.iter().any(|p| matches!(p, AcornType::Index(_))) {
+            if let Some((module, owner, member)) = c.global_name().attribute_parts() {
+                let family = Datatype::new(module, owner.to_string());
+                let receiver = AcornType::Data(family, c.params.clone());
+                return Ok(self.type_to_expr(&receiver)?.add_dot_str(member));
+            }
         }
         // The final module can know instances declared after this goal.
         // Do not make those methods available through a qualified spelling.

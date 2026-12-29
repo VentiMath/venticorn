@@ -116,3 +116,20 @@ theorem goal(n: Nat, x: Fin[n]) { choose_self(n,x) = x }
         node.goal().unwrap().value().validate().unwrap();
     }
 }
+
+#[allow(dead_code)]
+#[path = "support/proof.rs"]
+mod proof;
+
+#[test]
+fn dependent_witness_proves_identity_in_the_declared_fiber() {
+    proof::verify_succeeds("type Nat: axiom\nstructure Fin[n: Nat] {\n value: Nat\n}\nlet choose_self[n: Nat](x: Fin[n]) -> result: Fin[n] satisfy { result = x }\ntheorem goal(n: Nat, x: Fin[n]) { choose_self(n,x) = x }");
+}
+#[test]
+fn independent_indices_do_not_create_equal_values() {
+    proof::verify_fails("type Nat: axiom\nstructure Fin[n: Nat] {\n value: Nat\n}\ntheorem goal(n: Nat, x: Fin[n], y: Fin[n]) { x = y }");
+}
+#[test]
+fn projection_and_bound_are_specialized_to_the_same_index() {
+    proof::verify_succeeds("type Nat: axiom\nstructure Zmod[k: Nat] {\n value: Nat\n}\nattributes Zmod[k: Nat] {\n define bound(self) -> Nat { k }\n}\ntheorem goal(k: Nat, x: Nat) { Zmod[k].new(x).value = x and Zmod[k].new(x).bound = k }");
+}
