@@ -1056,7 +1056,9 @@ impl Project {
         hashes
     }
 
-    fn certificate_manifest(&self) -> std::io::Result<Option<crate::manifest::Manifest>> {
+    pub(crate) fn certificate_manifest(
+        &self,
+    ) -> std::io::Result<Option<crate::manifest::Manifest>> {
         self.persistent_cache
             .as_ref()
             .and_then(|c| c.certificate_root(false))

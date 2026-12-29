@@ -264,6 +264,16 @@ class LanguageServerTest(unittest.TestCase):
         stderr = self.initialize_and_shutdown(workspace.as_uri())
         self.assertIn(f"using library at {self.library.resolve()}", stderr)
 
+    def test_newer_certificate_store_fails_initialization_without_writes(self):
+        root = self.library / ".venticorn-cache" / "certificates"
+        root.mkdir(parents=True)
+        manifest = root / "manifest.json"
+        future = b'{"version":999,"schema":"unknown"}'
+        manifest.write_bytes(future)
+        self.initialize_and_shutdown(None, expected_error="requires a newer Venticorn")
+        self.assertEqual(manifest.read_bytes(), future)
+        self.assertEqual(list(root.iterdir()), [manifest])
+
     def test_invalid_override_does_not_fall_back_to_bundle(self):
         self.bundle()
         self.environment["VENTICORN_LIBRARY"] = ""
