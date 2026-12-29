@@ -24,7 +24,7 @@ fn signature(s: &Statement) -> Option<(String, String)> {
 }
 
 impl Project {
-    fn package_root<'a>(&self, path: &'a Path) -> Option<&'a Path> {
+    pub(super) fn package_root<'a>(&self, path: &'a Path) -> Option<&'a Path> {
         path.strip_prefix(&self.src_dir).ok()?;
         path.parent()?
             .ancestors()
