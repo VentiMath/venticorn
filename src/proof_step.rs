@@ -762,7 +762,8 @@ impl ProofStep {
         Self::mock_from_clause(Clause::parse(s))
     }
 
-    pub fn mock_from_clause(clause: Clause) -> Self {
+    pub fn mock_from_clause(mut clause: Clause) -> Self {
+        clause.normalize();
         let truthiness = Truthiness::Factual;
         let rule = Rule::Assumption(AssumptionInfo {
             original: None,
@@ -925,4 +926,15 @@ fn repeated_simplifications_keep_their_premises_separate_from_advice() {
     );
     assert!(reduced.depends_on_active(6));
     assert!(!reduced.depends_on_active(8));
+}
+
+#[test]
+fn mock_steps_handle_raw_repeated_literals() {
+    let raw = Clause {
+        literals: vec![crate::literal::Literal::parse("c1(x4)"); 2],
+    };
+    assert!(!raw.is_normalized());
+    let step = ProofStep::mock_from_clause(raw);
+    assert!(step.clause.is_normalized());
+    assert_eq!(step.clause, Clause::parse("c1(x0)"));
 }

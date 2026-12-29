@@ -40,6 +40,28 @@ impl Clause {
         self.literals.iter().flat_map(Literal::iter_atoms)
     }
 
+    /// A fixed point of standalone normalization. Tautologies are a
+    /// separate search policy and can still be in normal form.
+    pub fn is_normalized(&self) -> bool {
+        let mut next = 0usize;
+        self.literals
+            .iter()
+            .all(|l| l.is_normalized() && !l.is_impossible())
+            && self.literals.windows(2).all(|p| p[0] < p[1])
+            && self.iter_atoms().all(|a| {
+                if let Atom::Variable(id) = a {
+                    let slot = usize::from(*id);
+                    if slot > next {
+                        return false;
+                    }
+                    if slot == next {
+                        next += 1;
+                    }
+                }
+                true
+            })
+    }
+
     /// Check a normalized clause, not an intermediate proof row.
     pub fn validate(&self) {
         for literal in &self.literals {
