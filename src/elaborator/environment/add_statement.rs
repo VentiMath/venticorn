@@ -711,6 +711,11 @@ impl Environment {
         if let Some(name) = ts.name() {
             self.bindings
                 .check_unqualified_name_available(name, &statement.first_token)?;
+            // Check source names before classifying lowercase binders as
+            // value parameters. A missing annotation must not mask a collision.
+            if ts.type_params.iter().any(|p| p.name.text() == name) {
+                return Err(statement.error("theorem name conflicts with a parameter"));
+            }
         }
         if ts.axiomatic && ts.body.is_some() {
             return Err(statement.error("axioms cannot have proof blocks"));
@@ -799,8 +804,7 @@ impl Environment {
         staged.top_level = self.top_level;
         staged.depth = self.depth;
         if let Some(name) = ts.name() {
-            if arg_names.iter().any(|arg| arg == name) || type_params.iter().any(|p| p.name == name)
-            {
+            if arg_names.iter().any(|arg| arg == name) {
                 return Err(statement.error("theorem name conflicts with a parameter"));
             }
             let lambda_claim = AcornValue::lambda(arg_types, unbound_claim);
