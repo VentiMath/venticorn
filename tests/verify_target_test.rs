@@ -5785,3 +5785,139 @@ theorem local_transport_with_proof_value(n: Nat, k: Nat, box: Box[n]) {
 "#,
     );
 }
+
+#[test]
+fn local_satisfy_identity() {
+    check_fresh_replay(
+        "l8",
+        r#"
+type Nat: axiom
+
+define local_satisfy_identity(n: Nat) -> Nat {
+    let x: Nat satisfy {
+        x = n
+    }
+    x
+}
+
+theorem local_satisfy_identity_reduces(n: Nat) {
+    local_satisfy_identity(n) = n
+}
+"#,
+    );
+}
+
+#[test]
+fn local_satisfy_proof() {
+    check_fresh_replay(
+        "l9",
+        r#"
+type Nat: axiom
+
+axiom equal_witness_exists(n: Nat) {
+    exists(x: Nat) {
+        x = n
+    }
+}
+
+define local_satisfy_with_proof(n: Nat) -> Nat {
+    let x: Nat satisfy {
+        x = n
+    } by {
+        equal_witness_exists(n)
+    }
+    x
+}
+
+theorem local_satisfy_with_proof_reduces(n: Nat) {
+    local_satisfy_with_proof(n) = n
+}
+"#,
+    );
+}
+
+#[test]
+fn local_satisfy_generic_receiver() {
+    check_fresh_replay(
+        "l10",
+        r#"
+structure Box[T] {
+    value: T
+}
+
+attributes Box[T] {
+    define get(self) -> T {
+        let x: T satisfy {
+            x = self.value
+        }
+        x
+    }
+}
+
+type Nat: axiom
+let n: Nat = axiom
+
+theorem attribute_local_satisfy_reduces {
+    Box.get(Box.new(n)) = n
+}
+"#,
+    );
+}
+
+#[test]
+fn local_satisfy_guard() {
+    check_fresh_replay(
+        "l11",
+        r#"
+type Nat: axiom
+
+define local_satisfy_if(p: Bool, n: Nat, fallback: Nat) -> Nat {
+    if p {
+        let x: Nat satisfy {
+            p and x = n
+        }
+        x
+    } else {
+        fallback
+    }
+}
+
+theorem local_satisfy_if_then(p: Bool, n: Nat, fallback: Nat) {
+    p implies local_satisfy_if(p, n, fallback) = n
+}
+"#,
+    );
+}
+
+#[test]
+fn local_satisfy_guarded_proof() {
+    check_fresh_replay(
+        "l12",
+        r#"
+type Nat: axiom
+
+axiom branch_witness_exists(p: Bool, n: Nat) {
+    p implies exists(x: Nat) {
+        x = n
+    }
+}
+
+define local_satisfy_if_with_proof(p: Bool, n: Nat, fallback: Nat) -> Nat {
+    if p {
+        let x: Nat satisfy {
+            x = n
+        } by {
+            branch_witness_exists(p, n)
+        }
+        x
+    } else {
+        fallback
+    }
+}
+
+theorem local_satisfy_if_with_proof_then(p: Bool, n: Nat, fallback: Nat) {
+    p implies local_satisfy_if_with_proof(p, n, fallback) = n
+}
+"#,
+    );
+}
