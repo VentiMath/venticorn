@@ -5034,3 +5034,48 @@ mod typed_theorem_marking_tests {
             .has_membership(FIRST_NORMAL, "State", &class));
     }
 }
+
+impl BindingMap {
+    /// Construct a closed value from declarations visible at this goal.
+    /// A known type by itself does not justify a choice of one of its values.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn find_inhabitant(&self, ty: &AcornType) -> Option<AcornValue> {
+        if ty.has_generic() || matches!(ty, AcornType::Empty) {
+            return None;
+        }
+        if *ty == AcornType::Bool {
+            return Some(AcornValue::Bool(true));
+        }
+        let mut names: Vec<_> = self.constant_definitions.keys().collect();
+        names.sort_unstable();
+        for name in names {
+            if !matches!(name, LocalName::Unqualified(_) | LocalName::Attribute(..))
+                || self.hidden_at_goal(&name.to_string())
+            {
+                continue;
+            }
+            if let Some(PotentialValue::Resolved(value)) = self.value_ref(name) {
+                if value.is_type(ty) && matches!(value, AcornValue::Constant(_)) {
+                    return Some(value.clone());
+                }
+            }
+        }
+        None
+    }
+}
+#[test]
+fn inhabitants_must_be_visible_values_of_the_exact_type() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("type Item: axiom\nlet f: Bool -> Item = axiom");
+    let ty = env.bindings.get_type_for_name("Item").unwrap().clone();
+    let before = env.bindings.clone();
+    env.add("let item: Item = axiom");
+    assert!(before.find_inhabitant(&ty).is_none());
+    let v = env.bindings.find_inhabitant(&ty).unwrap();
+    assert_eq!(env.bindings.value_to_code(&v).unwrap(), "item");
+    assert_eq!(
+        before.find_inhabitant(&AcornType::Bool),
+        Some(AcornValue::Bool(true))
+    );
+    assert!(before.find_inhabitant(&AcornType::Empty).is_none());
+}
