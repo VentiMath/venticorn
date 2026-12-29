@@ -17,7 +17,8 @@ use std::path::Path;
 // Compound facts now use the same checked definition in every build.
 // A reader must recheck certificates when switching quantifier policies.
 // Inline projections eliminate a private symbol from asserted pairs.
-const VERSION: u32 = if cfg!(feature = "kfc") { 28 } else { 27 };
+// Captured universals and compound guards no longer introduce a private predicate.
+const VERSION: u32 = 29;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

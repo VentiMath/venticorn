@@ -250,7 +250,6 @@ impl<'a> Clausifier<'a> {
     // Its checked definition supplies both polarities. Never introduce an
     // inhabitant of an uncertain domain or allocate names while reading claims.
     fn branch_cnf(&mut self, value: &AcornValue, negative: bool) -> Result<Cnf, String> {
-        #[cfg(feature = "kfc")]
         if !negative
             && self.stack.len() == self.universals.len()
             && self.external_vars.is_empty()
@@ -274,7 +273,6 @@ impl<'a> Clausifier<'a> {
         use crate::elaborator::to_term::Formula;
         use crate::kernel::logic::Logic;
         match Formula::view(value) {
-            #[cfg(feature = "kfc")]
             Formula::Connective(Logic::Eq, left, inverted, right)
                 if matches!(
                     (left, right),
@@ -331,8 +329,21 @@ impl<'a> Clausifier<'a> {
                         return Ok(row);
                     }
                 }
-                let a = self.branch_cnf(x, negate ^ negative)?;
-                let b = self.branch_cnf(y, negate)?;
+                // Opening an induction conclusion here keeps its predicate
+                // directly available to matching. A private predicate would
+                // capture every outer parameter and require a second join.
+                // Explicitly quoted literals still go through branch_cnf.
+                let guarded = op == Logic::Or && negative;
+                let inline = !self.stack.is_empty() || (guarded && !x.is_term());
+                let mut lower = |v: &AcornValue, sign| {
+                    if inline {
+                        self.term_cnf(v, sign)
+                    } else {
+                        self.branch_cnf(v, sign)
+                    }
+                };
+                let a = lower(x, negate ^ negative)?;
+                let b = lower(y, negate)?;
                 Ok(if (op == Logic::And) ^ negate {
                     a.and(b)
                 } else {
@@ -1722,14 +1733,14 @@ fn only_facts_may_define_a_closed_universal_in_a_branch() {
     let mut kernel = KernelContext::new();
     let mut c = Clausifier::new(&mut kernel);
     let row = c.branch_cnf(&value, false).unwrap().into_clauses();
-    assert_eq!(row[0].has_synthetic(), cfg!(feature = "kfc"));
-    assert_eq!(c.definitions.is_empty(), !cfg!(feature = "kfc"));
+    assert!(row[0].has_synthetic());
+    assert!(!c.definitions.is_empty());
     let mut proof = Clausifier::proof(&kernel);
     assert!(proof.branch_cnf(&value, false).unwrap().into_clauses()[0].has_any_variable());
 }
 
 #[test]
-fn universal_branches_retain_the_bound_argument_in_both_policies() {
+fn a_closed_universal_branch_retains_the_bound_argument() {
     let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
     let pred = AcornValue::constant(ModuleId(2), "p".into(), vec![], ty);
     let body = AcornValue::apply(pred, vec![AcornValue::Variable(0, AcornType::Bool)]);
@@ -1745,8 +1756,8 @@ fn universal_branches_retain_the_bound_argument_in_both_policies() {
         .unwrap();
     let main = rows.last().unwrap();
     assert_eq!(main.literals.len(), 2);
-    assert_eq!(main.has_synthetic(), cfg!(feature = "kfc"));
-    assert_eq!(main.has_any_variable(), !cfg!(feature = "kfc"));
+    assert!(main.has_synthetic());
+    assert!(!main.has_any_variable());
     assert!(rows.iter().any(Clause::has_any_variable));
 }
 
@@ -1762,15 +1773,14 @@ fn mixed_universal_clauses_keep_the_guard_on_the_conclusion() {
     let rows = Clausifier::new(&mut k).fact_clauses(&mixed).unwrap();
     let conclusion = rows.last().unwrap();
     assert_eq!(conclusion.literals.len(), 2);
-    assert_eq!(conclusion.has_any_variable(), !cfg!(feature = "kfc"));
-    if cfg!(feature = "kfc") {
+    assert!(!conclusion.has_any_variable());
+    {
         assert_eq!(rows.len(), 3);
         assert!(rows[..2].iter().any(Clause::has_any_variable));
         assert!(rows[..2].iter().all(Clause::has_synthetic));
     }
 }
 
-#[cfg(feature = "kfc")]
 #[test]
 fn a_closed_singleton_round_trips_without_opening_the_clause() {
     use crate::elaborator::to_term::{literal_value, quote, to_term};
@@ -1789,7 +1799,6 @@ fn a_closed_singleton_round_trips_without_opening_the_clause() {
     assert!(conclusion.has_synthetic());
 }
 
-#[cfg(feature = "kfc")]
 #[test]
 fn a_closed_inner_literal_preserves_the_outer_parameter_on_round_trip() {
     use crate::elaborator::to_term::{literal_value, quote, to_term};
@@ -1814,4 +1823,25 @@ fn a_closed_inner_literal_preserves_the_outer_parameter_on_round_trip() {
     assert!(rows
         .iter()
         .any(|row| row.get_local_context().unwrap().len() == 2));
+}
+
+#[test]
+fn a_quantified_induction_conclusion_does_not_capture_the_outer_predicate() {
+    use AcornType::Bool;
+    let ty = AcornType::functional(vec![Bool], Bool);
+    let pred = AcornValue::Variable(0, ty.clone());
+    let at = |arg| AcornValue::apply(pred.clone(), vec![arg]);
+    let all = AcornValue::forall(vec![Bool], at(AcornValue::Variable(1, Bool)));
+    let value = AcornValue::forall(
+        vec![ty],
+        AcornValue::implies(at(AcornValue::Bool(true)), all),
+    );
+    let mut k = KernelContext::new();
+    k.register_value(&value, crate::symbol_table::NewConstantType::Local)
+        .unwrap();
+    let rows = Clausifier::new(&mut k).fact_clauses(&value).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].literals.len(), 2);
+    assert!(!rows[0].has_synthetic());
+    assert_eq!(rows[0].get_local_context().unwrap().len(), 2);
 }
