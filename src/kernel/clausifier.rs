@@ -1354,3 +1354,46 @@ fn shallow_clauses_match_signed_lowering_and_fall_back_before_binding() {
     assert!(c.stack.is_empty());
     assert!(k.map.synthetic_types().is_empty());
 }
+
+#[test]
+fn signed_logical_arguments_preserve_bystanders() {
+    use AcornValue as V;
+    let mut k = KernelContext::new();
+    let atom = |name: &str| {
+        V::constant(
+            crate::module::ModuleId(2),
+            name.into(),
+            vec![],
+            AcornType::Bool,
+        )
+    };
+    let (a, b, c) = (atom("a"), atom("b"), atom("c"));
+    let pair = V::and(a.clone(), b.clone());
+    let positive = V::or(c.clone(), pair.clone());
+    k.register_value(&positive, crate::symbol_table::NewConstantType::Local)
+        .unwrap();
+    let mut reader = Clausifier::proof(&k);
+    let rows = reader
+        .cnf(&positive)
+        .unwrap()
+        .into_iter()
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0][0], rows[1][0]);
+    assert_ne!(rows[0][1], rows[1][1]);
+    let negative = V::or(c, pair.negate());
+    let neg = reader
+        .cnf(&negative)
+        .unwrap()
+        .into_iter()
+        .collect::<Vec<_>>();
+    assert_eq!(
+        neg,
+        vec![vec![
+            rows[0][0].clone(),
+            rows[0][1].negate(),
+            rows[1][1].negate()
+        ]]
+    );
+    assert_eq!(k.witness_counts(), (0, 0));
+}
