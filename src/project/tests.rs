@@ -1002,3 +1002,21 @@ fn the_export_limit_ignores_documentation_and_local_steps() {
         .to_string()
         .contains("more than 500 exported declarations")));
 }
+
+#[test]
+fn streamed_obligations_match_postorder_including_sibling_proofs() {
+    let mut p = Project::new_mock();
+    p.mock("/mock/main.ac","theorem first(b: Bool) { b or not b } by {\n if b {\n b\n } else {\n not b\n }\n}\ntheorem last { true }");
+    let module = p.expect_ok("main");
+    let env = p.get_env_by_id(module).unwrap();
+    let mut eager = vec![];
+    for i in 0..env.nodes.len() {
+        crate::block::NodeCursor::new(env, i).find_goals(&mut eager);
+    }
+    assert!(eager.len() >= 4);
+    let keys = |n: crate::block::NodeCursor| (n.path(), n.goal().unwrap().name);
+    assert_eq!(
+        env.iter_goals().map(keys).collect::<Vec<_>>(),
+        eager.into_iter().map(keys).collect::<Vec<_>>()
+    );
+}

@@ -494,12 +494,35 @@ impl Environment {
     /// The order is "proving order", ie the goals inside the block are listed before the
     /// root goal of a block.
     pub fn iter_goals(&self) -> impl Iterator<Item = NodeCursor<'_>> {
-        let mut answer = vec![];
-        for i in 0..self.nodes.len() {
-            let mut cursor = NodeCursor::new(self, i);
-            cursor.find_goals(&mut answer);
-        }
-        answer.into_iter()
+        // Advance one lexical path in postorder. A caller that needs
+        // just the next obligation never allocates paths for later ones.
+        let mut current = (!self.nodes.is_empty()).then(|| NodeCursor::new(self, 0));
+        let mut descend = true;
+        let mut next_terminal = 0;
+        std::iter::from_fn(move || loop {
+            let cursor = current.as_mut()?;
+            if descend {
+                while cursor.num_children() != 0 {
+                    cursor.descend(0);
+                }
+                descend = false;
+            }
+            if next_terminal < cursor.node().terminal_count() {
+                let goal = cursor.at_terminal(next_terminal);
+                next_terminal += 1;
+                return Some(goal);
+            }
+            next_terminal = 0;
+            if cursor.has_next() {
+                cursor.next();
+                descend = true;
+            } else if cursor.can_ascend() {
+                cursor.ascend();
+            } else {
+                current = None;
+                return None;
+            }
+        })
     }
 
     // Compatibility alias for test and editor callers.
