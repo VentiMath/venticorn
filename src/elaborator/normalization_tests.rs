@@ -2422,3 +2422,20 @@ fn explicit_negations_flip_a_whole_comparison_once_per_layer() {
     assert_eq!(read(negative.clone()), read(eq.clone().negate()));
     assert_eq!(read(AcornValue::Not(Box::new(negative))), read(eq));
 }
+
+#[test]
+fn exact_signed_disjunction_preserves_positions_and_repetition() {
+    let k = KernelContext::new();
+    let x = |i| AcornValue::Variable(i, AcornType::Bool);
+    let neg = |v| AcornValue::Not(Box::new(v));
+    let read = |body| k.value_to_exact_clause(&AcornValue::forall(vec![AcornType::Bool; 2], body));
+    let pair = AcornValue::and(x(1), x(0));
+    let expected = AcornValue::or(neg(x(1)), neg(x(0)));
+    assert_eq!(
+        read(neg(pair.clone())).unwrap(),
+        read(expected.clone()).unwrap()
+    );
+    let three = AcornValue::or(expected, neg(x(1)));
+    assert_eq!(read(neg(neg(three.clone()))).unwrap(), read(three).unwrap());
+    assert!(read(pair).is_err());
+}

@@ -533,17 +533,25 @@ impl KernelContext {
         while let AcornValue::ForAll(_, inner) = body {
             body = inner;
         }
-        let mut stack = vec![body];
+        let mut stack = vec![(body, false)];
         let mut literals = vec![];
-        while let Some(value) = stack.pop() {
-            if let AcornValue::Binary(BinaryOp::Or, left, right) = value {
-                stack.push(right);
-                stack.push(left);
-            } else {
-                let literal = self
-                    .try_bound_literal(value, None)?
-                    .ok_or("expected a literal in an exact clause")?;
-                literals.push(literal);
+        while let Some((value, negative)) = stack.pop() {
+            match value {
+                AcornValue::Not(inner) => stack.push((inner, !negative)),
+                AcornValue::Binary(BinaryOp::Or, left, right) if !negative => {
+                    stack.push((right, false));
+                    stack.push((left, false));
+                }
+                AcornValue::Binary(BinaryOp::And, left, right) if negative => {
+                    stack.push((right, true));
+                    stack.push((left, true));
+                }
+                _ => {
+                    let literal = self
+                        .try_bound_literal(value, None)?
+                        .ok_or("expected a literal in an exact clause")?;
+                    literals.push(if negative { literal.negate() } else { literal });
+                }
             }
         }
         Ok(Clause { literals })
