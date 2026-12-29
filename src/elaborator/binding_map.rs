@@ -793,8 +793,10 @@ impl BindingMap {
                 .name
                 .strip_prefix("$index.")
                 .expect("expected value binder");
-            self.index_binders
-                .insert(key.into(), (t.clone(), AcornType::Arbitrary(p.clone())));
+            self.index_binders.insert(
+                key.into(),
+                (t.to_arbitrary(), AcornType::Arbitrary(p.clone())),
+            );
         }
         actuals
     }
@@ -838,7 +840,7 @@ impl BindingMap {
         }
     }
 
-    fn add_type_variable(&mut self, name: &str, typeclass: Option<Typeclass>) {
+    pub(super) fn add_type_variable(&mut self, name: &str, typeclass: Option<Typeclass>) {
         assert!(
             !self.name_in_use(name),
             "type variable {} already bound",

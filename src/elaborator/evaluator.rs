@@ -145,13 +145,10 @@ impl<'ctx> Evaluator<'ctx> {
         let mut result = Vec::new();
         for (i, arg) in inner.flatten_comma_separated_list().into_iter().enumerate() {
             if let PotentialType::Unresolved(f) = head {
-                if let Some(expected) = i
-                    .checked_sub(f.params.len() - f.indices.len())
-                    .and_then(|j| f.indices.get(j))
-                {
+                if let Some(expected) = f.index_type(i, &result) {
                     if let Expression::Singleton(token) = arg {
                         if let Some((ty, key)) = self.bindings.index_binders.get(token.text()) {
-                            if ty != expected {
+                            if ty != &expected {
                                 return Err(token.error("family index has the wrong type"));
                             }
                             if stack.get(token.text()).is_none() {
@@ -160,7 +157,7 @@ impl<'ctx> Evaluator<'ctx> {
                             }
                         }
                     }
-                    let value = self.evaluate_value_with_stack(stack, arg, Some(expected))?;
+                    let value = self.evaluate_value_with_stack(stack, arg, Some(&expected))?;
                     result.push(AcornType::Index(Box::new(value)));
                     continue;
                 }
@@ -1654,6 +1651,7 @@ impl<'ctx> Evaluator<'ctx> {
         use crate::acorn_type::FamilyParam;
         let mut names = HashSet::new();
         let mut values = false;
+        let mut scope = None;
         let mut result = Vec::with_capacity(expressions.len());
         for expr in expressions {
             let name = expr.name.text();
@@ -1669,7 +1667,20 @@ impl<'ctx> Evaluator<'ctx> {
                     .typeclass
                     .as_ref()
                     .ok_or_else(|| expr.error("expected a value parameter type"))?;
-                let ty = self.evaluate_type(annotation)?;
+                let ty = if result.is_empty() {
+                    self.evaluate_type(annotation)?
+                } else {
+                    let local = scope.get_or_insert_with(|| {
+                        let mut bindings = self.bindings.clone();
+                        for param in &result {
+                            if let FamilyParam::Type(p) = param {
+                                bindings.add_type_variable(&p.name, p.typeclass.clone());
+                            }
+                        }
+                        bindings
+                    });
+                    Evaluator::new(local, self.project).evaluate_type(annotation)?
+                };
                 // The formal can shadow a value from the surrounding module.
                 if self.bindings.index_binders.contains_key(name) {
                     return Err(expr.error("duplicate index binder"));

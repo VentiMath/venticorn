@@ -3340,3 +3340,73 @@ theorem nested_box_unfold[A](items: MyList[A]) {
 "#,
     );
 }
+
+#[test]
+fn instance_laws_and_projections_preserve_the_dependent_value_parameter() {
+    check_fresh_replay(
+        "4303_1",
+        r#"
+type Set[T]: axiom
+
+typeclass T: Blah {
+    marker: T -> Bool
+}
+
+structure Subspace[T: Blah, a: Set[T]] {
+    value: T
+}
+
+theorem subspace_round_trip[T: Blah, a: Set[T]](x: T) {
+    Subspace[T, a].new(x).value = x
+}
+
+typeclass X: AlwaysTrue {
+    ok: X -> Bool
+
+    ok_true(x: X) {
+        x.ok
+    }
+}
+
+instance Subspace[T: Blah, a: Set[T]]: AlwaysTrue {
+    define ok(self) -> Bool {
+        true
+    }
+}
+
+theorem subspace_ok[T: Blah, a: Set[T]](x: Subspace[T, a]) {
+    x.ok
+}
+"#,
+    );
+}
+
+#[test]
+fn a_parameterized_instance_cannot_assume_its_own_law() {
+    let f = Fixture::new("invalid_scheme");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+        type Set[T]: axiom
+        structure Space[T, a: Set[T]] {
+            value: T
+        }
+        typeclass X: Always {
+            ok: X -> Bool
+            law(x: X) { x.ok }
+        }
+        instance Space[T, a: Set[T]]: Always {
+            define ok(self) -> Bool { false }
+        }
+    "#,
+    )
+    .unwrap();
+    let out = f.run(&["main", "--certs"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(
+        text(&out).contains("could not be verified"),
+        "{}",
+        text(&out)
+    );
+    assert!(!f.run(&["main", "--reverify"]).status.success());
+}
