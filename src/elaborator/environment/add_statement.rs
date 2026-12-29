@@ -81,10 +81,34 @@ impl Environment {
             })?;
             self.bindings.import_library_path(path, owner);
         }
+        // Bound the public surface of a source file. Imports, documentation
+        // and proof-local statements do not introduce top-level declarations.
+        const MAX_EXPORTS: usize = 500;
+        let mut exports = 0;
         let mut tokens = TokenIter::new(tokens);
         loop {
             match Statement::parse(&mut tokens, false) {
                 Ok((Some(statement), _)) => {
+                    if self.top_level
+                        && matches!(
+                            statement.statement,
+                            StatementInfo::Let(_)
+                                | StatementInfo::Define(_)
+                                | StatementInfo::Theorem(_)
+                                | StatementInfo::Type(_)
+                                | StatementInfo::Structure(_)
+                                | StatementInfo::Inductive(_)
+                                | StatementInfo::Typeclass(_)
+                                | StatementInfo::Instance(_)
+                        )
+                    {
+                        exports += 1;
+                        if exports > MAX_EXPORTS {
+                            return Err(statement.error(&format!(
+                                "module has more than {MAX_EXPORTS} exported declarations"
+                            )));
+                        }
+                    }
                     self.add_statement(project, &statement)?;
                 }
                 Ok((None, _)) => return Ok(()),
