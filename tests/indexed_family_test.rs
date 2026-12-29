@@ -148,3 +148,18 @@ fn partial_applications_rebase_only_the_remaining_formals() {
     env.bad("let wrong: Fin[k] = right(k)(j)(a,b)");
     env.bad("let wrong: Fin[j] = right(k)(j)(b,a)");
 }
+
+const CHECKED:&str="inductive Option[T] {\n none\n some(T)\n}\ntype Nat: axiom\nlet lt: (Nat,Nat) -> Bool = axiom\nstructure Fin[n: Nat] {\n value: Nat\n} constraint { lt(value,n) }\n";
+#[test]
+fn checked_projection_requires_a_successful_result() {
+    proof::verify_succeeds(&format!("{CHECKED}theorem goal(n: Nat, x: Nat, y: Fin[n]) {{ Fin[n].new(x) = Option.some(y) implies y.value = x }}"));
+    let mut env = Environment::new_test();
+    env.add(CHECKED);
+    env.bad("theorem wrong(m: Nat, n: Nat, x: Nat, y: Fin[n]) { Fin[m].new(x) = Option.some(y) implies y.value = x }");
+}
+#[test]
+fn the_index_is_the_actual_constraint_operand() {
+    proof::verify_succeeds(&format!(
+        "{CHECKED}theorem goal(n: Nat, y: Fin[n]) {{ lt(y.value,n) }}"
+    ));
+}
