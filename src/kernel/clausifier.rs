@@ -187,7 +187,36 @@ impl<'a> Clausifier<'a> {
     }
 
     pub(crate) fn cnf(&mut self, value: &AcornValue) -> Result<Cnf, String> {
+        if let Some(cnf) = self.shallow(value)? {
+            return Ok(cnf);
+        }
         self.term_cnf(value, false)
+    }
+
+    /// A propositional clause can bypass compound term conversion.
+    /// Bail out before mutating the stack or allocating names. Functional
+    /// comparisons must still emit pointwise facts on the full path.
+    fn shallow(&self, value: &AcornValue) -> Result<Option<Cnf>, String> {
+        use crate::acorn_value::BinaryOp;
+        let mut pending = vec![value];
+        let mut out = Cnf::false_value();
+        while let Some(x) = pending.pop() {
+            if let AcornValue::Binary(BinaryOp::Or, left, right) = x {
+                pending.push(right);
+                pending.push(left);
+                continue;
+            }
+            if let AcornValue::Binary(BinaryOp::Equals | BinaryOp::NotEquals, left, _) = x {
+                if left.get_type().is_functional() || x.contains_match() {
+                    return Ok(None);
+                }
+            }
+            let Some(literal) = self.symbols.get().try_bound_literal(x, Some(&self.stack))? else {
+                return Ok(None);
+            };
+            out = out.or(Cnf::from_literal(literal));
+        }
+        Ok(Some(out))
     }
     fn term_cnf(&mut self, value: &AcornValue, negate: bool) -> Result<Cnf, String> {
         use crate::elaborator::to_term::Formula;
@@ -1292,4 +1321,30 @@ fn fact_and_claim_terms_agree_on_negative_implication() {
     let fact = kernel.normalize_value(&formula, false).unwrap();
     assert_eq!(fact, kernel.proof_condition(&formula).unwrap());
     assert!(fact.is_empty());
+}
+
+#[test]
+fn shallow_clauses_match_signed_lowering_and_fall_back_before_binding() {
+    let mut k = KernelContext::new();
+    let a = AcornValue::constant(
+        crate::module::ModuleId(2),
+        "a".into(),
+        vec![],
+        AcornType::Bool,
+    );
+    k.register_value(&a, crate::symbol_table::NewConstantType::Local)
+        .unwrap();
+    let v = AcornValue::or(a.clone(), AcornValue::or(a.clone().negate(), a.clone()));
+    let mut c = Clausifier::new(&mut k);
+    assert_eq!(
+        c.shallow(&v).unwrap().unwrap(),
+        c.term_cnf(&v, false).unwrap()
+    );
+    let quantified = AcornValue::exists(
+        vec![AcornType::Bool],
+        AcornValue::Variable(0, AcornType::Bool),
+    );
+    assert!(c.shallow(&AcornValue::or(a, quantified)).unwrap().is_none());
+    assert!(c.stack.is_empty());
+    assert!(k.map.synthetic_types().is_empty());
 }
