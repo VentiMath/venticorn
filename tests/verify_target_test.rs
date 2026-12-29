@@ -3983,3 +3983,149 @@ theorem idlike_subspace_is_well_typed[T](a: Set[T], x: Subspace[T, a]) {
 "#,
     );
 }
+
+#[test]
+fn replay_higher_order_family_attributes() {
+    check_fresh_replay(
+        "4348_0",
+        r#"
+structure PredSet[T, p: T -> Bool] {
+    value: T
+} constraint {
+    p(value)
+}
+
+attributes PredSet[T, p: T -> Bool] {
+    let predicate: T -> Bool = p
+
+    define accepts(self) -> Bool {
+        p(self.value)
+    }
+}
+
+theorem predicate_attribute_tracks_hidden_function[T](p: T -> Bool, x: T) {
+    PredSet[T, p].predicate(x) = p(x)
+}
+
+theorem accepts_uses_hidden_function[T](p: T -> Bool, x: PredSet[T, p]) {
+    x.accepts
+}
+"#,
+    );
+}
+
+#[test]
+fn distinguish_equal_typed_family_values() {
+    check_fresh_replay(
+        "4348_1",
+        r#"
+type Nat: axiom
+
+structure Interval[lo: Nat, hi: Nat] {
+    value: Nat
+}
+
+attributes Interval[lo: Nat, hi: Nat] {
+    define lower(self) -> Nat {
+        lo
+    }
+
+    define upper(self) -> Nat {
+        hi
+    }
+}
+
+theorem interval_bounds_remain_distinct(lo: Nat, hi: Nat, x: Interval[lo, hi]) {
+    x.lower = lo and x.upper = hi
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_nested_function_with_ambient_index() {
+    check_fresh_replay(
+        "4348_2",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+attributes Subspace[T, a: Set[T]] {
+    let make_const: Subspace[T, a] -> T -> Subspace[T, a] = function(x: Subspace[T, a]) {
+        function(value: T) {
+            x
+        }
+    }
+}
+
+theorem nested_function_return_type[T](a: Set[T], x: Subspace[T, a], value: T) {
+    x.make_const(value) = x
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_top_level_function_with_ambient_index() {
+    check_fresh_replay(
+        "4348_3",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+define make_const[T](a: Set[T], x: Subspace[T, a], value: T) -> Subspace[T, a] {
+    x
+}
+
+theorem top_level_nested_function_return_type[T](a: Set[T], x: Subspace[T, a], value: T) {
+    make_const[T](a, x, value) = x
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_dependent_typeclass_method() {
+    check_fresh_replay(
+        "4348_4",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: IdLike {
+    id: T -> T
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+instance Subspace[T, a: Set[T]]: IdLike {
+    let id: Subspace[T, a] -> Subspace[T, a] = function(x: Subspace[T, a]) {
+        x
+    }
+}
+
+theorem idlike_subspace_is_well_typed[T](a: Set[T], x: Subspace[T, a]) {
+    x.id = x.id
+}
+"#,
+    );
+}
