@@ -4373,3 +4373,159 @@ theorem top_level_curried_return_type[T](a: Set[T], x: Subspace[T, a], value: T)
 "#,
     );
 }
+
+#[test]
+fn replay_constructors_with_function_indices() {
+    check_fresh_replay(
+        "4360_0",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+}
+
+structure RawFiber[T, U, a: Set[T], f: U -> Subspace[T, a]] {
+    key: U
+}
+
+theorem raw_fiber_new_projection[T, U](a: Set[T], f: U -> Subspace[T, a], key: U) {
+    RawFiber[T, U, a, f].new(key).key = key
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_attribute_constants_using_an_indexed_result() {
+    check_fresh_replay(
+        "4360_1",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+}
+
+structure RawFiber[T, U, a: Set[T], f: U -> Subspace[T, a]] {
+    key: U
+}
+
+attributes RawFiber[T, U, a: Set[T], f: U -> Subspace[T, a]] {
+    let image: RawFiber[T, U, a, f] -> Subspace[T, a] = function(fiber: RawFiber[T, U, a, f]) {
+        f(fiber.key)
+    }
+}
+
+theorem raw_fiber_image_attribute[T, U](
+    a: Set[T], f: U -> Subspace[T, a], x: RawFiber[T, U, a, f]) {
+    x.image = f(x.key)
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_curried_function_indices() {
+    check_fresh_replay(
+        "4360_2",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+}
+
+structure HigherFiber[T, U, a: Set[T], f: U -> T -> Subspace[T, a]] {
+    key: U
+    seed: T
+}
+
+attributes HigherFiber[T, U, a: Set[T], f: U -> T -> Subspace[T, a]] {
+    define image(self) -> Subspace[T, a] {
+        f(self.key, self.seed)
+    }
+}
+
+theorem higher_fiber_image_attribute[T, U](
+    a: Set[T], f: U -> T -> Subspace[T, a], x: HigherFiber[T, U, a, f]) {
+    x.image = f(x.key, x.seed)
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_function_domains_mentioning_prior_values() {
+    check_fresh_replay(
+        "4360_3",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+}
+
+structure FunctionalFiber[T, U, a: Set[T], h: (U -> Subspace[T, a]) -> Subspace[T, a]] {
+    f: U -> Subspace[T, a]
+}
+
+attributes FunctionalFiber[T, U, a: Set[T], h: (U -> Subspace[T, a]) -> Subspace[T, a]] {
+    define image(self) -> Subspace[T, a] {
+        h(self.f)
+    }
+}
+
+theorem functional_fiber_image_attribute[T, U](
+    a: Set[T], h: (U -> Subspace[T, a]) -> Subspace[T, a],
+    x: FunctionalFiber[T, U, a, h]) {
+    x.image = h(x.f)
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_function_domains_mentioning_prior_functions() {
+    check_fresh_replay(
+        "4360_4",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+}
+
+structure RawFiber[T, U, a: Set[T], f: U -> Subspace[T, a]] {
+    key: U
+}
+
+structure Mapper[T, U, a: Set[T], f: U -> Subspace[T, a], g: RawFiber[T, U, a, f] -> Subspace[T, a]] {
+    item: RawFiber[T, U, a, f]
+}
+
+attributes Mapper[T, U, a: Set[T], f: U -> Subspace[T, a], g: RawFiber[T, U, a, f] -> Subspace[T, a]] {
+    define image(self) -> Subspace[T, a] {
+        g(self.item)
+    }
+}
+
+theorem mapper_image_attribute[T, U](
+    a: Set[T], f: U -> Subspace[T, a],
+    g: RawFiber[T, U, a, f] -> Subspace[T, a],
+    x: Mapper[T, U, a, f, g]) {
+    x.image = g(x.item)
+}
+"#,
+    );
+}
