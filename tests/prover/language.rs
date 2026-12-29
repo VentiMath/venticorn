@@ -421,25 +421,6 @@ fn a_pattern_cannot_assume_its_own_existence() {
 }
 
 #[test]
-fn test_proving_with_destructuring() {
-    let text = r#"
-    inductive Nat {
-        zero
-        suc(Nat)
-    }
-
-    let one = Nat.suc(Nat.zero)
-    let two = Nat.suc(one)
-    let Nat.suc(one_again) = two
-
-    theorem goal {
-        one_again = one
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-#[test]
 fn destructuring_with_a_proof() {
     verify_succeeds("define id(b: Bool) -> Bool { b }\nlet id(a) = true by {\n id(true) = true\n}\ntheorem goal { a }");
 }

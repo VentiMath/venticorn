@@ -294,31 +294,6 @@ fn test_finding_mildly_nontrivial_inconsistency() {
 }
 
 #[test]
-fn test_proving_explicit_false_okay() {
-    verify_succeeds(
-        r#"
-            let b: Bool = axiom
-            if b != b {
-                false
-            }
-        "#,
-    );
-}
-
-#[test]
-fn test_subsequent_explicit_false_ok() {
-    verify_succeeds(
-        r#"
-            let b: Bool = axiom
-            if b != b {
-                b or not b
-                false
-            }
-        "#,
-    );
-}
-
-#[test]
 fn test_explicit_false_mandatory() {
     let text = r#"
             let b: Bool = axiom
@@ -330,66 +305,6 @@ fn test_explicit_false_mandatory() {
     assert_eq!(
         verify(text).expect("normalization failed"),
         Outcome::Inconsistent
-    );
-}
-
-#[test]
-fn test_verify_if_else_function() {
-    verify_succeeds(
-        r#"
-            type Nat: axiom
-            let zero: Nat = axiom
-            let one: Nat = axiom
-            define sign(a: Nat) -> Nat {
-                if a = zero {
-                    zero
-                } else {
-                    one
-                }
-            }
-            theorem goal(a: Nat) {
-                sign(a) = zero or sign(a) = one
-            }
-        "#,
-    );
-}
-
-#[test]
-fn test_verify_complicated_theorem_application() {
-    verify_succeeds(
-        r#"
-            type Nat: axiom
-            let a: Nat = axiom
-            let b: Nat = axiom
-            let c: Nat = axiom
-            let f: (Nat, Nat) -> Bool = axiom
-            axiom trans(x: Nat, y: Nat, z: Nat) {
-                f(x, y) and f(y, z) implies f(x, z)
-            }
-            axiom fab { f(a, b) }
-            axiom fbc { f(b, c) }
-            theorem goal {
-                f(a, c)
-            }
-            "#,
-    );
-}
-
-#[test]
-fn test_verify_existence_theorem() {
-    verify_succeeds(
-        r#"
-            type Nat: axiom
-            let a: Nat = axiom
-            let f: Nat -> Bool = axiom
-            let g: (Nat, Nat) -> Bool = axiom
-            axiom foo(x: Nat) {
-                f(x) implies exists(y: Nat) { g(x, y) and g(y, x) }
-            }
-            theorem goal {
-                f(a) implies exists(y: Nat) { g(a, y) and g(y, a) }
-            }
-            "#,
     );
 }
 
@@ -423,18 +338,6 @@ fn identity_lambda_as_an_argument() {
     );
 }
 
-#[test]
-fn test_functional_equality_definition() {
-    verify_succeeds(
-        r#"
-            type Nat: axiom
-            let f: Nat -> Nat = axiom
-            let g: Nat -> Nat = axiom
-            theorem goal { forall(x: Nat) { f(x) = g(x) } implies f = g }
-        "#,
-    );
-}
-
 // Functional definition and substitution regressions are active in source_provenance_test.
 // Keep this separate extensionality example for its own follow-up coverage.
 // #[test]
@@ -451,18 +354,6 @@ fn test_functional_equality_definition() {
 // }
 
 #[test]
-fn test_proving_with_partial_application() {
-    verify_succeeds(
-        r#"
-            type Nat: axiom
-            let zero: Nat = axiom
-            let addx: (Nat, Nat) -> Nat = axiom
-            theorem goal(f: Nat -> Nat) { f = addx(zero) implies f(zero) = addx(zero, zero) }
-        "#,
-    );
-}
-
-#[test]
 fn test_backward_nonbranching_reasoning() {
     verify_succeeds(
         r#"
@@ -474,19 +365,6 @@ fn test_backward_nonbranching_reasoning() {
             theorem goal { suc(suc(n)) != suc(n) }
         "#,
     )
-}
-
-#[test]
-fn test_basic_unification() {
-    verify_succeeds(
-        r#"
-            type Nat: axiom
-            let zero: Nat = axiom
-            let f: (Nat, Nat) -> Bool = axiom
-            axiom f_zero_right(x: Nat) { f(x, zero) }
-            theorem goal { exists(x: Nat) { f(zero, x) } }
-        "#,
-    );
 }
 
 #[test]
@@ -527,22 +405,6 @@ fn test_proof_generation_with_intermediate_existential() {
         theorem goal { b }
         "#;
     expect_proof(text, "goal", &[]);
-}
-
-#[test]
-fn test_assuming_lhs_of_implication() {
-    verify_succeeds(
-        r#"
-            let a: Bool = axiom
-            let b: Bool = axiom
-            let c: Bool = axiom
-            axiom aimpb { a implies b }
-            axiom bimpc { b implies c }
-            theorem goal { a implies c } by {
-                b
-            }
-        "#,
-    );
 }
 
 #[test]
@@ -657,21 +519,6 @@ fn test_resolution_trap() {
 }
 
 #[test]
-fn test_verify_or_contraction() {
-    let text = r#"
-        type Nat: axiom
-        let a: Nat = axiom
-        let f: Nat -> Bool = axiom
-        let g: Nat -> Bool = axiom
-        let h: Nat -> Bool = axiom
-        define some(x: Nat) -> Bool { f(x) or g(x) or h(x) }
-        axiom somea { f(a) or g(a) or h(a) }
-        theorem goal { some(a) }
-        "#;
-    verify_succeeds(text);
-}
-
-#[test]
 fn test_verify_fimp_expansion() {
     let text = r#"
         type Nat: axiom
@@ -682,21 +529,6 @@ fn test_verify_fimp_expansion() {
         define fimp(x: Nat) -> Bool { f(x) implies (g(x) and h(x)) }
         axiom fimpa { fimp(a) }
         theorem goal { f(a) implies (g(a) and h(a)) }
-        "#;
-    verify_succeeds(text);
-}
-
-#[test]
-fn test_verify_fimp_contraction() {
-    let text = r#"
-        type Nat: axiom
-        let a: Nat = axiom
-        let f: Nat -> Bool = axiom
-        let g: Nat -> Bool = axiom
-        let h: Nat -> Bool = axiom
-        define fimp(x: Nat) -> Bool { f(x) implies (g(x) and h(x)) }
-        axiom fimpa { f(a) implies (g(a) and h(a)) }
-        theorem goal { fimp(a) }
         "#;
     verify_succeeds(text);
 }
@@ -2647,30 +2479,6 @@ fn test_prove_constrained_new_option_equations() {
 }
 
 #[test]
-fn test_proving_with_polymorphic_destructuring() {
-    let text = r#"
-    type Int: axiom
-
-    structure Rat {
-        value: Int
-    }
-
-    inductive Option[T] {
-        some(T)
-        none
-    }
-
-    let i: Int = axiom
-    let Option.some(rat_zero) = Option.some(Rat.new(i))
-
-    theorem goal {
-        rat_zero = Rat.new(i)
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-#[test]
 fn test_destructuring_constrained_new_option_retains_the_witness() {
     let text = r#"
     type Int: axiom
@@ -2813,127 +2621,7 @@ fn subgroup_witness_uses_the_goals_rigid_type() {
     );
 }
 
-#[test]
-fn test_proving_with_let_satisfy_attribute() {
-    let text = r#"
-    inductive One {
-        one
-    }
-    attributes One {
-        let witness: One satisfy {
-            witness = One.one
-        }
-    }
-    theorem goal {
-        One.witness = One.one
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-#[test]
-fn test_proving_with_function_satisfy_attribute() {
-    let text = r#"
-    inductive One {
-        one
-    }
-    attributes One {
-        let identity(a: Bool) -> b: Bool satisfy {
-            b = a
-        }
-    }
-    theorem goal(a: Bool) {
-        One.identity(a) = a
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-#[test]
-fn test_semantics_of_let_satisfy_syntax() {
-    let text = r#"
-    type Nat: axiom
-    let zero: Nat = axiom
-    let one: Nat = axiom
-    axiom zero_neq_one {
-        zero != one
-    }
-
-    let witness: Nat satisfy {
-        witness != one
-    }
-
-    theorem goal {
-        witness != one
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-#[test]
-fn test_semantics_of_destructuring_unwrap_syntax() {
-    let text = r#"
-    type Nat: axiom
-
-    inductive Option[T] {
-        some(T)
-        none
-    }
-
-    let n: Nat = axiom
-    let wrapped = Option.some(n)
-    let Option.some(unwrapped) = wrapped
-
-    theorem goal {
-        unwrapped = n
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-#[test]
-fn test_semantics_of_function_satisfy_syntax() {
-    let text = r#"
-    type Nat: axiom
-    let zero: Nat = axiom
-    let one: Nat = axiom
-    axiom zero_neq_one {
-        zero != one
-    }
-
-    let flip(a: Nat) -> b: Nat satisfy {
-        a != b
-    }
-
-    theorem goal(a: Nat) {
-        a != flip(a)
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-#[test]
-fn test_semantics_of_multivar_let_satisfy_syntax() {
-    let text = r#"
-    type Nat: axiom
-    let zero: Nat = axiom
-    let one: Nat = axiom
-    axiom zero_neq_one {
-        zero != one
-    }
-
-    let (x: Nat, y: Nat) satisfy {
-        x != y
-    }
-
-    theorem goal {
-        x != y
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-fn check_disjunction(text: &str, expected: bool) {
+pub(super) fn check_disjunction(text: &str, expected: bool) {
     use venticorn::builder::BuildStatus;
     let mut project = Project::new_mock();
     project.use_certs = true;
@@ -2968,33 +2656,8 @@ fn test_complex_boolean() {
         (a and b) or (c and d)
     }
     "#;
-    check_disjunction(text, true);
     let altered = text.replacen("(a and b) or (c and d)", "(a and b) or c", 1);
     check_disjunction(&altered, false);
-}
-
-#[test]
-fn test_exists_disjunction_same_as_axiom() {
-    let text = r#"
-    type Nat: axiom
-    let f: Nat -> Bool = axiom
-    let g: Nat -> Bool = axiom
-    let h: Nat -> Bool = axiom
-    let i: Nat -> Bool = axiom
-
-    axiom ax {
-        exists(x: Nat) {
-            (f(x) and g(x)) or (h(x) and i(x))
-        }
-    }
-
-    theorem goal {
-        exists(x: Nat) {
-            (f(x) and g(x)) or (h(x) and i(x))
-        }
-    }
-    "#;
-    check_disjunction(text, true);
 }
 
 #[test]
@@ -3287,38 +2950,4 @@ fn test_nested_define_expansion() {
 fn named_predicates_still_require_evidence_for_their_bodies() {
     verify_succeeds("type Item: axiom\nlet p: Item -> Bool = axiom\naxiom all(x: Item) { p(x) }\ntheorem named(x: Item) { p(x) }");
     verify_fails("type Item: axiom\nlet p: Item -> Bool = axiom\ntheorem named(x: Item) { p(x) }");
-}
-
-#[test]
-fn test_replay_of_a_let_satisfy_cert_line() {
-    verify_succeeds(
-        r#"
-        type Thing: axiom
-        type Nat: axiom
-        let zero: Nat = axiom
-        let p: Nat -> Bool = axiom
-        let q: (Thing, Nat) -> Bool = axiom
-
-        axiom pos_implies_nonzero(n: Nat) {
-            p(n) implies n != zero
-        }
-
-        axiom exists_helper(t: Thing) {
-            exists(n: Nat) {
-                p(n) and q(t, n)
-            }
-        }
-
-        theorem goal(t: Thing) {
-            exists(n: Nat) {
-                n != zero and q(t, n)
-            }
-        } by {
-            let (n: Nat) satisfy {
-                p(n) and q(t, n)
-            }
-            n != zero
-        }
-    "#,
-    );
 }

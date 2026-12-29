@@ -74,7 +74,19 @@ fn mdtests() {
             }
             selected += 1;
             eprintln!("{key}");
-            verify_succeeds(&proof);
+            // These two examples need the project verifier's disjunction
+            // handling. Require a checked certificate, just as in the negative
+            // control in core.rs that weakens the available axiom.
+            if path.ends_with("normalization.md")
+                && matches!(
+                    heading,
+                    "Complex Boolean" | "Exists Disjunction Same As Axiom"
+                )
+            {
+                super::core::check_disjunction(&proof, true);
+            } else {
+                verify_succeeds(&proof);
+            }
         }
     }
     assert!(selected > 0, "no Markdown proofs matched {filter:?}");
