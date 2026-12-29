@@ -11,7 +11,13 @@ use std::path::Path;
 // Explicit examples change which witness declarations a reader accepts.
 // Binder-aware application decoding requires rechecking older proof text.
 // Choice expressions require readers to validate the selected predicate.
-const VERSION: u32 = 7;
+// A direct disequality and a pointwise witness have different premises.
+// An older manifest cannot authorize a cache hit in the experimental mode.
+const VERSION: u32 = if cfg!(feature = "direct_fn_neq") {
+    8
+} else {
+    7
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
