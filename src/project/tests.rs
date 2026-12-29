@@ -441,12 +441,20 @@ fn directory_entry_points_cannot_be_loaded_twice_by_name() {
 }
 
 #[test]
-fn library_qualification_requires_a_dependency_even_when_already_loaded() {
+fn library_qualification_records_dependencies_without_opening_the_namespace() {
     let mut p = Project::new_mock();
     p.mock("/mock/foo.ac", "type Foo: axiom\nlet bar: Foo = axiom");
-    p.expect_ok("foo");
-    p.mock("/mock/other.ac", "let bad: lib(foo).Foo = lib(foo).bar");
-    p.expect_module_err("other");
+    p.mock("/mock/other.ac", "let ok: lib(foo).Foo = lib(foo).bar");
+    let other = p.expect_ok("other");
+    let foo = p.expect_ok("foo");
+    assert!(p.all_dependencies(other).contains(&foo));
+    p.mock("/mock/bad.ac", "let x: lib(foo).Foo = foo.bar");
+    p.expect_module_err("bad");
+    p.mock(
+        "/mock/comment.ac",
+        "// lib(missing).ignored\nlet ok: Bool = true",
+    );
+    p.expect_ok("comment");
     p.mock("/mock/bridge.ac", "import foo");
     p.mock(
         "/mock/main.ac",
@@ -925,4 +933,19 @@ theorem goal { a = a } by {
     p.expect_ok("main");
     let citation = p.select_citation(&ModuleRef::named("main"), 3).unwrap();
     assert_eq!(citation.expansion, "a + a = a");
+}
+
+#[test]
+fn dotted_library_paths_are_demand_loaded_and_cycles_fail() {
+    let mut p = Project::new_mock();
+    p.mock("/mock/pkg/values.ac", "let ok: Bool = true");
+    p.mock("/mock/unused.ac", "let broken: Bool = false and");
+    p.mock("/mock/main.ac", "theorem goal { lib(pkg.values).ok }");
+    let main = p.expect_ok("main");
+    assert_eq!(p.all_dependencies(main).len(), 1);
+    p.mock("/mock/back.ac", "let x: Bool = lib(cycle).y");
+    p.mock("/mock/cycle.ac", "let y: Bool = lib(back).x");
+    if let Ok(id) = p.load_module_by_name("cycle") {
+        assert!(p.get_env_by_id(id).is_none());
+    }
 }
