@@ -803,3 +803,17 @@ fn reject_specialization_to_term_containing_bound_variable() {
 
     verify_fails(text);
 }
+
+#[test]
+fn a_parenthesized_negation_stays_under_the_function_witness() {
+    verify_succeeds(
+        r#"
+        theorem complement {
+            exists(f: Bool -> Bool) { forall(b: Bool) { f(b) = (not b) } }
+        } by {
+            let f = function(b: Bool) { (not b) }
+            forall(b: Bool) { f(b) = (not b) }
+        }
+    "#,
+    );
+}
