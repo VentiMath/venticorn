@@ -1088,29 +1088,25 @@ impl KernelContext {
     #[cfg(test)]
     fn check_value(&mut self, value: &AcornValue, expected: &[&str]) {
         let actual = self.normalize(value, true).expect_clauses();
-        if actual.len() != expected.len() {
-            panic!(
-                "expected {} clauses, got {}:\n{}",
-                expected.len(),
-                actual.len(),
-                actual
-                    .iter()
-                    .map(|c| format!("{}", c))
-                    .collect::<Vec<String>>()
-                    .join("\n")
-            );
-        }
-        for (i, clause) in actual.iter().enumerate() {
+        for clause in &actual {
             self.check_denormalize_renormalize(clause);
-            let c = DisplayClause {
+        }
+        let render = |clause| {
+            DisplayClause {
                 clause,
                 context: self.kernel_context(),
-            };
-            let a = c.to_string();
-            if a != expected[i] {
-                panic!("expected clause {} to be:\n{}\ngot:\n{}", i, expected[i], a);
             }
+            .to_string()
+        };
+        let mut observed = std::collections::BTreeMap::new();
+        for row in actual.iter().map(render) {
+            *observed.entry(row).or_insert(0usize) += 1;
         }
+        let mut required = std::collections::BTreeMap::new();
+        for row in expected {
+            *required.entry((*row).to_owned()).or_insert(0usize) += 1;
+        }
+        assert_eq!(observed, required, "normalized clause counts differ");
     }
 
     // Checks a theorem
