@@ -294,7 +294,7 @@ impl KernelContext {
         value
             .validate()
             .map_err(|error| format!("validation error: {} while normalizing: {}", error, value))?;
-        let (clauses, created) = scratch.lower_value(value, NewConstantType::Local)?;
+        let (clauses, created) = scratch.lower_with_witness_range(value, NewConstantType::Local)?;
         if !scratch.map.synthetic_types()[created.clone()]
             .iter()
             .map(|ty| scratch.map.get_type(*ty))
@@ -680,7 +680,7 @@ impl KernelContext {
 
     /// Normalize closed lambda applications before allocating clause symbols.
     /// Queries and facts must follow the same order for their witness keys.
-    fn lower_value(
+    fn lower_with_witness_range(
         &mut self,
         value: &AcornValue,
         policy: NewConstantType,
@@ -751,14 +751,14 @@ impl KernelContext {
         Ok(())
     }
 
-    /// Converts a value to CNF, then to clauses.
-    /// Does not handle the "definition" sorts of values.
-    pub(crate) fn convert_then_normalize(
+    /// Lower a proposition and publish its new witness groups atomically.
+    /// Definition facts use their own role and provenance.
+    pub(crate) fn lower_value_to_clauses(
         &mut self,
         value: &AcornValue,
         policy: NewConstantType,
     ) -> Result<Vec<Clause>, String> {
-        let (clauses, created) = self.lower_value(value, policy)?;
+        let (clauses, created) = self.lower_with_witness_range(value, policy)?;
         if !created.is_empty() {
             let start = created.start;
             if let Err(error) = self.define_synthetic_atoms(created, &clauses) {
@@ -796,7 +796,7 @@ impl KernelContext {
                 value.get_type()
             ));
         }
-        let mut clauses = self.convert_then_normalize(value, policy)?;
+        let mut clauses = self.lower_value_to_clauses(value, policy)?;
         if let AcornValue::Binary(BinaryOp::Equals, left, right) = value {
             // In f(a, x) = g(b, x), neither side records the residual type of
             // f(a) or g(b). Keep the typed equality for higher-order uses.

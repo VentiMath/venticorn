@@ -1333,7 +1333,7 @@ fn pointwise_expansion_and_function_equality_have_distinct_uses() {
     assert!(Clausifier::proof(&n).clauses(&value).is_err());
     n.register_value(&value, NewConstantType::Global).unwrap();
     let direct = Clausifier::proof(&n).clauses(&value).unwrap();
-    let expanded = n.convert_then_normalize(&value, false.into()).unwrap();
+    let expanded = n.lower_value_to_clauses(&value, false.into()).unwrap();
     assert_eq!((direct.len(), expanded.len()), (1, 1));
     assert!(!direct[0].has_any_variable());
     assert!(expanded[0].has_any_variable());
