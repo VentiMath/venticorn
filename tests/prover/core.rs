@@ -3191,7 +3191,10 @@ fn denying_an_inhabitant_of_an_abstract_type_does_not_prove_false() {
 
 #[test]
 fn chained_implication_into_exists_conjunction() {
-    let text = r#"
+    assert_eq!(prove_text(CHAINED_WITNESSES, "goal"), Outcome::Success);
+}
+
+const CHAINED_WITNESSES: &str = r#"
             type Foo: axiom
             let f: Foo -> Bool = axiom
             let g: Foo -> Bool = axiom
@@ -3210,5 +3213,10 @@ fn chained_implication_into_exists_conjunction() {
                 f(a) implies exists(y: Foo, z: Foo) { h1(a, y) and h2(y, z) }
             }
         "#;
-    assert_eq!(prove_text(text, "goal"), Outcome::Success);
+
+#[test]
+fn chained_witnesses_survive_concrete_and_serialized_replay() {
+    let mut p = Project::new_mock();
+    p.mock("/mock/main.ac", CHAINED_WITNESSES);
+    check_proof_and_certificate(&mut p, "main", "goal");
 }
