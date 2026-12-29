@@ -85,6 +85,9 @@ enum Command {
         /// Show activated clauses for one source line.
         #[arg(long)]
         verbose: bool,
+        /// Limit nonfactual activations in each full search.
+        #[arg(long,value_name="COUNT",value_parser=clap::value_parser!(i32).range(1..))]
+        activations: Option<i32>,
         /// Override the time allowed for each full proof search.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<f32>,
@@ -229,6 +232,7 @@ fn main() -> ExitCode {
             position,
             fail_fast,
             timeout,
+            activations,
             verbose,
             line,
         }) => {
@@ -240,6 +244,7 @@ fn main() -> ExitCode {
                 .with_range_end(end)
                 .with_fail_fast(fail_fast)
                 .with_activation_trace(verbose)
+                .with_activations(activations)
                 .with_timeout(timeout);
             return match line {
                 Some(line) => verifier.with_line(line).with_print_proof(true).run(),

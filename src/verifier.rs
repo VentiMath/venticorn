@@ -56,6 +56,7 @@ struct RunOptions {
     certificate: Option<crate::certificate::Certificate>,
     print_proof: bool,
     trace_steps: bool,
+    activations: Option<i32>,
     dataset: bool,
     fail_fast: bool,
     reprove: bool,
@@ -137,6 +138,12 @@ impl Verifier {
     /// Include activated clauses in output for a single selected line.
     pub fn with_activation_trace(mut self, enabled: bool) -> Self {
         self.options.trace_steps = enabled;
+        self
+    }
+
+    /// Bound nonfactual activations for a full search.
+    pub fn with_activations(mut self, count: Option<i32>) -> Self {
+        self.options.activations = count;
         self
     }
 
@@ -243,6 +250,13 @@ impl Verifier {
                 || self.config.verify)
         {
             return Err("--verbose requires a single line and an active proof search".into());
+        }
+        if self
+            .options
+            .activations
+            .is_some_and(|n| n <= 0 || self.config.verify)
+        {
+            return Err("--activations requires a positive count and an active search".into());
         }
         if let Some(t) = self.options.timeout {
             if !t.is_finite() || t <= 0.0 || self.config.verify {
@@ -387,6 +401,7 @@ impl PreparedVerification<'_> {
         builder.verbose = self.options.print_proof;
         builder.exit_on_warning = self.options.fail_fast;
         builder.timeout = self.options.timeout;
+        builder.activations = self.options.activations;
         builder.trace_steps = self.options.trace_steps;
         builder.fresh_certificates = self.options.reprove;
         builder.operation = if self.options.reprove {
@@ -498,6 +513,10 @@ pub struct VerificationArgs {
     /// Show activated clauses for one source line.
     #[clap(long)]
     verbose: bool,
+
+    /// Limit nonfactual activations in each full search.
+    #[clap(long,value_name="COUNT",value_parser=clap::value_parser!(i32).range(1..))]
+    activations: Option<i32>,
 
     /// Override the time allowed for each full proof search.
     #[clap(long, value_name = "SECONDS")]
@@ -666,6 +685,7 @@ impl VerificationArgs {
         verifier.options.strict = self.strict;
         verifier.options.fail_fast = self.fail_fast;
         verifier.options.timeout = self.timeout;
+        verifier.options.activations = self.activations;
         verifier.options.trace_steps = self.verbose;
         verifier.options.training_dir = self.generate_training;
         verifier.append_to = self.append_to;
