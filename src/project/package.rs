@@ -28,6 +28,14 @@ fn signature(s: &Statement) -> Option<(String, String)> {
 }
 
 fn signatures(s: &Statement) -> Vec<(String, String)> {
+    if let StatementInfo::Destructure(d) = &s.statement {
+        let text = s.declaration_text();
+        return d
+            .args
+            .iter()
+            .map(|t| (t.text().to_owned(), text.clone()))
+            .collect();
+    }
     if let StatementInfo::VariableSatisfy(d) = &s.statement {
         let text = s.declaration_text();
         return d
