@@ -67,7 +67,7 @@ impl<T> Pdt<T> {
         &mut self,
         mut id: usize,
         terms: impl Iterator<Item = &'a Term>,
-        update: impl FnOnce(Option<&mut T>) -> Option<T>,
+        update: impl FnOnce(Option<&mut T>, FxHashMap<AtomId, AtomId>) -> Option<T>,
     ) {
         fn encode<T>(
             tree: &mut Pdt<T>,
@@ -109,7 +109,7 @@ impl<T> Pdt<T> {
             id = encode(self, id, t, &mut slots);
         }
         let index = self.nodes[id].value;
-        if let Some(value) = update(index.map(|i| &mut self.values[i])) {
+        if let Some(value) = update(index.map(|i| &mut self.values[i]), slots) {
             if let Some(i) = index {
                 self.values[i] = value;
             } else {
@@ -119,10 +119,10 @@ impl<T> Pdt<T> {
         }
     }
     pub fn insert_term(&mut self, t: &Term, value: T) {
-        self.store(TERMS, std::iter::once(t), |_| Some(value));
+        self.store(TERMS, std::iter::once(t), |_, _| Some(value));
     }
     pub fn insert_pair(&mut self, a: &Term, b: &Term, value: T) {
-        self.store(PAIRS, [a, b].into_iter(), |_| Some(value));
+        self.store(PAIRS, [a, b].into_iter(), |_, _| Some(value));
     }
     pub fn find_term(&self, t: &Term) -> Option<&T> {
         self.find(TERMS, vec![Task::Term(t)])
@@ -287,7 +287,7 @@ impl<T> Pdt<T> {
         self.store(
             root,
             c.literals.iter().flat_map(|l| [&l.left, &l.right]),
-            |_| Some(value),
+            |_, _| Some(value),
         );
     }
     pub fn find_clause(&self, c: &crate::clause::Clause) -> Option<&T> {
@@ -354,7 +354,7 @@ fn ordered_lookup_respects_shared_slots_and_orientation() {
 impl<T> Pdt<Vec<T>> {
     /// Equivalent patterns share a leaf. Keep the original order of rules.
     pub fn insert_or_append(&mut self, t: &Term, value: T) {
-        self.store(TERMS, std::iter::once(t), |values| match values {
+        self.store(TERMS, std::iter::once(t), |values, _| match values {
             Some(v) => {
                 v.push(value);
                 None
@@ -465,8 +465,17 @@ pub use Pdt as ApplicationTree;
 /// the set contains a generalization for a new literal.
 #[derive(Clone)]
 pub struct LiteralSet {
-    // Sign, step ID and direction relative to the original literal.
-    tree: PatternTree<(bool, usize, bool)>,
+    tree: PatternTree<LiteralEntry>,
+}
+
+#[derive(Clone)]
+struct LiteralEntry {
+    positive: bool,
+    id: usize,
+    reversed: bool,
+    // Slot order in this direction of the index, mapped to source IDs.
+    // The common identity permutation needs no heap allocation.
+    source_slots: Box<[AtomId]>,
 }
 
 impl LiteralSet {
@@ -479,12 +488,27 @@ impl LiteralSet {
     /// Store the supplied direction and any reverse direction that could match
     /// after substitution. Inserting the opposite sign replaces the old entry.
     pub fn insert(&mut self, literal: &Literal, id: usize) {
-        self.tree
-            .insert_pair(&literal.left, &literal.right, (literal.positive, id, false));
+        let mut store = |a: &Term, b: &Term, reversed| {
+            self.tree.store(PAIRS, [a, b].into_iter(), |_, slots| {
+                let mut source_slots = vec![];
+                if slots.iter().any(|(source, index)| source != index) {
+                    source_slots.resize(slots.len(), 0);
+                    for (source, index) in slots {
+                        source_slots[usize::from(index)] = source;
+                    }
+                }
+                Some(LiteralEntry {
+                    positive: literal.positive,
+                    id,
+                    reversed,
+                    source_slots: source_slots.into_boxed_slice(),
+                })
+            });
+        };
+        store(&literal.left, &literal.right, false);
         if !literal.strict_kbo() {
-            let (right, left) = literal.normalized_reversed();
-            self.tree
-                .insert_pair(&right, &left, (literal.positive, id, true));
+            // The index itself already renumbers by first occurrence.
+            store(&literal.right, &literal.left, true);
         }
     }
 
@@ -495,8 +519,45 @@ impl LiteralSet {
     }
 
     pub fn find_with_direction(&self, literal: &Literal) -> Option<(bool, usize, bool)> {
-        let &(sign, id, reversed) = self.tree.find_pair(&literal.left, &literal.right)?;
-        Some((sign == literal.positive, id, reversed))
+        let entry = self.tree.find_pair(&literal.left, &literal.right)?;
+        Some((entry.positive == literal.positive, entry.id, entry.reversed))
+    }
+
+    /// Return the specializing terms in the source premise's numbering,
+    /// even when lookup visited the right operand first.
+    pub fn find_with_bindings(
+        &self,
+        literal: &Literal,
+    ) -> Option<(bool, usize, bool, crate::variable_map::VariableMap)> {
+        let mut result = None;
+        self.tree.walk(
+            PAIRS,
+            &mut vec![Task::Term(&literal.right), Task::Term(&literal.left)],
+            &mut vec![],
+            MAX_MATCH_EDGES,
+            &mut |entry, bindings| {
+                let mut map = crate::variable_map::VariableMap::new();
+                for (index, term) in bindings.iter().enumerate() {
+                    let source = if entry.source_slots.is_empty() {
+                        let Ok(id) = AtomId::try_from(index) else {
+                            return false;
+                        };
+                        id
+                    } else {
+                        entry.source_slots[index]
+                    };
+                    map.set(source, term.instantiate());
+                }
+                result = Some((
+                    entry.positive == literal.positive,
+                    entry.id,
+                    entry.reversed,
+                    map,
+                ));
+                true
+            },
+        );
+        result
     }
 }
 
@@ -867,4 +928,28 @@ fn a_curried_slot_captures_two_arguments_without_swallowing_the_last() {
     let full = parse("c0(c1, c2, c3)");
     assert_eq!(tree.find_pair(&full, &parse("c0(c1, c2)")), Some(&5));
     assert_eq!(tree.find_pair(&full, &parse("c0(c2, c1)")), None);
+}
+
+#[test]
+fn reversed_literal_matches_use_the_original_sparse_variable_numbers() {
+    let pattern = Literal::parse("c0(x7, c1, x2) = c0(c1, x2, x7)");
+    let mut index = LiteralSet::new();
+    index.insert(&pattern, 9);
+    let mut target = Literal::parse("c0(c4, c1, c5) = c0(c1, c5, c4)");
+    let mut directions = vec![];
+    for _ in 0..2 {
+        let (same, id, reverse, map) = index.find_with_bindings(&target).unwrap();
+        assert_eq!((same, id), (true, 9));
+        assert_eq!(map.get_mapping(7), Some(&Term::parse("c4")));
+        assert_eq!(map.get_mapping(2), Some(&Term::parse("c5")));
+        assert!(map.get_mapping(0).is_none());
+        let mut rebuilt = map.ground_literal(&pattern).unwrap();
+        if reverse {
+            rebuilt.flip();
+        }
+        assert_eq!(rebuilt, target);
+        directions.push(reverse);
+        target.flip();
+    }
+    assert_ne!(directions[0], directions[1]);
 }
