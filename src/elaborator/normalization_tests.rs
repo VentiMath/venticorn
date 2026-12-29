@@ -2280,3 +2280,20 @@ fn a_constant_function_argument_is_not_a_first_order_atom() {
     assert_eq!(claim.clone().expand_lambdas(0), AcornValue::Bool(true));
     assert_eq!(k.witness_counts(), (0, 0));
 }
+
+#[test]
+fn a_closed_equality_supplies_its_own_witness_in_either_order() {
+    let x = AcornValue::Variable(0, AcornType::Bool);
+    for (a, b) in [
+        (x.clone(), AcornValue::Bool(true)),
+        (AcornValue::Bool(true), x.clone()),
+    ] {
+        let value = AcornValue::exists(vec![AcornType::Bool], AcornValue::equals(a, b));
+        let mut k = KernelContext::new();
+        assert!(k.normalize_value(&value, true).unwrap().is_empty());
+        assert!(k.proof_condition(&value).unwrap().is_empty());
+        assert_eq!(k.witness_counts(), (0, 0));
+    }
+    let reflexive = AcornValue::exists(vec![AcornType::Bool], AcornValue::equals(x.clone(), x));
+    assert!(KernelContext::new().proof_condition(&reflexive).is_err());
+}

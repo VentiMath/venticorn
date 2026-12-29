@@ -800,6 +800,22 @@ impl<'a> Clausifier<'a> {
         negate: bool,
     ) -> Result<Cnf, String> {
         let start = self.stack.len();
+        // A concrete side of x = t already supplies the existential witness.
+        // Never drop an empty-domain obligation using x = x or t(x).
+        if !universal && !negate && types.len() == 1 {
+            if let AcornValue::Binary(crate::acorn_value::BinaryOp::Equals, a, b) = body {
+                for (bound, example) in [(a, b), (b, a)] {
+                    if matches!(bound.as_ref(),AcornValue::Variable(i,ty) if usize::from(*i)==start && ty==&types[0])
+                        && example.is_term()
+                        && example.is_type(&types[0])
+                        && example.validate().is_ok()
+                        && self.symbols.get().bound_term(example, Some(&[])).is_ok()
+                    {
+                        return Ok(Cnf::true_value());
+                    }
+                }
+            }
+        }
         let first = self.external_width + self.declared.len();
         // A universal is still useful as a pattern for a concrete term.
         // Discard only rows that would assume an unsupported domain has a
