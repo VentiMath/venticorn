@@ -156,8 +156,9 @@ type TermView<'a> = View<'a, Head<'a>>;
 /// Reconstruct a value from a closed term. Resolve relative indices
 /// against the domains encountered while descending into the body.
 pub fn quote(term: &ValueTerm<'_>) -> Result<Value, String> {
-    let value = read(term.view(), &mut vec![])?;
+    let mut value = read(term.view(), &mut vec![])?;
     value.validate()?;
+    normalize_boolean_terms(&mut value);
     Ok(value)
 }
 
@@ -480,4 +481,16 @@ fn quantified_predicates_keep_inner_and_outer_references_distinct() {
     }
     assert_ne!(to_term(&a).unwrap(), to_term(&b).unwrap());
     assert_ne!(to_term(&a).unwrap(), to_term(&c).unwrap());
+}
+
+#[test]
+fn quoting_a_negated_quantifier_does_not_move_its_binder() {
+    let x = Value::Variable(0, Type::Bool);
+    let expr = Value::forall(
+        vec![Type::Bool],
+        Value::Not(Box::new(Value::Not(Box::new(x.clone())))),
+    )
+    .negate();
+    let result = quote(&to_term(&expr).unwrap()).unwrap();
+    assert_eq!(result, Value::forall(vec![Type::Bool], x).negate());
 }
