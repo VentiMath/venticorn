@@ -1326,27 +1326,27 @@ fn member<'a>(a: &'a Arena<'a>, docs: Option<&'a String>, signature: Layout<'a>)
 
 impl Statement {
     pub(crate) fn layout<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
-        self.declaration_layout(a)
+        self.declaration_layout(a, true)
     }
 
     pub(crate) fn declaration_text(&self) -> String {
         let a = Arena::new();
         let mut out = String::new();
-        self.declaration_layout(&a)
+        self.declaration_layout(&a, false)
             .render_fmt(PRINT_WIDTH, &mut out)
             .expect("render to string");
         out
     }
 
-    fn declaration_layout<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
+    fn declaration_layout<'a>(&'a self, a: &'a Arena<'a>, show_proofs: bool) -> Layout<'a> {
         use StatementInfo::*;
         let args = |items: &[Declaration]| Declaration::arguments(a, items);
         let types = |items: &[TypeParamExpr]| params(a, items, "[", "]");
         let value = |x: &'a Expression| braced(a, [x.layout(a)]);
         let body = |b: &'a Body| braced(a, b.statements.iter().map(|s| s.layout(a)));
         let proof = |b: &'a Option<Body>| match b {
-            Some(b) => a.text(" by").append(body(b)),
-            None => a.nil(),
+            Some(b) if show_proofs => a.text(" by").append(body(b)),
+            _ => a.nil(),
         };
         match &self.statement {
             Let(s) => {

@@ -147,6 +147,7 @@ impl ProjectBuild<'_, '_, '_> {
         // The first phase is the "loading phase". We load modules and look for errors.
         // If there are errors, we won't try to do proving.
         let mut envs = vec![];
+        let mut interfaces = vec![];
         if project.reject_axioms {
             // A selected target may report only a secondary import error.
             // Include the primary source diagnostic from its dependency.
@@ -162,6 +163,12 @@ impl ProjectBuild<'_, '_, '_> {
             let module = project.get_module_by_ref(target);
             match module {
                 Module::Ok(env) => {
+                    // The contract was matched against the selected implementations.
+                    // Prove their obligations once, never a second time in the interface.
+                    if project.is_interface(target) {
+                        interfaces.push(*target);
+                        continue;
+                    }
                     if project.pending_targets.contains(*target) {
                         self.builder.pending_modules += 1;
                         self.builder.pending_goals += env.goal_count();
@@ -209,6 +216,10 @@ impl ProjectBuild<'_, '_, '_> {
 
         if project.use_certs {
             self.builder.start_certificates();
+            for interface in interfaces {
+                self.builder
+                    .finish_certificates(interface, CertificateStore::default());
+            }
         } else {
             project.seed_persistent_advice(self.builder);
         }

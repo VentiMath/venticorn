@@ -6945,3 +6945,36 @@ attributes Box {
         }
     }
 }
+
+#[test]
+fn package_function_witness_uses_implementation_proof() {
+    let f = Fixture::new("package_function_witness_uses_implementation_proof");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(
+        pkg.join("interface.ac"),
+        r#"
+let pick(flag: Bool) -> result: Bool satisfy {
+ result = result
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg.join("internal.ac"),
+        r#"
+let pick(flag: Bool) -> result: Bool satisfy {
+ result = result
+} by {
+}
+"#,
+    )
+    .unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let r = f.run(&[mode, "pkg"]);
+        assert!(r.status.success(), "{}", text(&r));
+        if mode == "--reverify" {
+            assert!(text(&r).contains("0 searches performed"));
+        }
+    }
+}
