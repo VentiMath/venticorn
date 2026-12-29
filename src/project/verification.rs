@@ -960,6 +960,7 @@ impl ProjectBuild<'_, '_, '_> {
         order.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
         let next = AtomicUsize::new(0);
         let operation = self.builder.operation;
+        let timed = self.builder.module_timings.is_some();
         let results: Vec<_> = (0..modules.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
@@ -974,6 +975,7 @@ impl ProjectBuild<'_, '_, '_> {
                         let mut events = vec![];
                         let mut worker = Builder::new(|e| events.push(e));
                         worker.reverify = true;
+                        worker.module_timings = timed.then(Vec::new);
                         worker.check_hashes = false;
                         worker.operation = operation;
                         worker.metrics.goals_total = goals as i32;
@@ -986,8 +988,11 @@ impl ProjectBuild<'_, '_, '_> {
                         worker.finish_build(done);
                         let certs = worker.take_selection_proofs();
                         let (metrics, status) = (worker.metrics, worker.status);
+                        let times = worker.module_timings.take();
                         drop(worker);
-                        assert!(results[i].set((metrics, status, certs, events)).is_ok());
+                        assert!(results[i]
+                            .set((metrics, status, certs, events, times))
+                            .is_ok());
                     }
                 });
             }
@@ -996,7 +1001,11 @@ impl ProjectBuild<'_, '_, '_> {
             if self.builder.stop_if_requested(&project.build_stopped) {
                 return;
             }
-            let (metrics, status, certs, events) = slot.into_inner().expect("worker completed");
+            let (metrics, status, certs, events, times) =
+                slot.into_inner().expect("worker completed");
+            if let (Some(out), Some(mut times)) = (&mut self.builder.module_timings, times) {
+                out.append(&mut times);
+            }
             self.builder.accept_replay(metrics, status, certs, events);
             if self.builder.failed_or_stopped_on_warning() {
                 return;
@@ -1005,6 +1014,33 @@ impl ProjectBuild<'_, '_, '_> {
     }
 
     fn verify_target(
+        &mut self,
+        target: &ModuleRef,
+        env: &Environment,
+        manifest: Option<&crate::manifest::Manifest>,
+    ) -> Result<(), BuildError> {
+        if self.builder.module_timings.is_none() {
+            return self.verify_target_inner(target, env, manifest);
+        }
+        let before = self.builder.metrics;
+        let start = std::time::Instant::now();
+        let result = self.verify_target_inner(target, env, manifest);
+        let current = self.builder.metrics;
+        self.builder
+            .module_timings
+            .as_mut()
+            .unwrap()
+            .push(crate::builder::ModuleTiming {
+                module: target.to_string(),
+                elapsed: start.elapsed(),
+                goals: current.goals_done - before.goals_done,
+                checked: current.cached_certs - before.cached_certs,
+                searches: current.searches_total - before.searches_total,
+            });
+        result
+    }
+
+    fn verify_target_inner(
         &mut self,
         target: &ModuleRef,
         env: &Environment,
