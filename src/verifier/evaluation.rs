@@ -8,7 +8,7 @@ use std::time::Instant;
 #[derive(clap::Args)]
 pub struct Evaluation {
     target: Option<String>,
-    /// Record activated clauses from successful searches as JSONL.
+    /// Record activated clauses from successful searches as JSONL. Use .gz for gzip output.
     #[arg(long)]
     trace_out: Option<std::path::PathBuf>,
     /// Choose the activation ordering for this experiment.
@@ -379,10 +379,22 @@ const TRACE_FEATURE_VECTOR: [&str; 9] = [
     "proof_size",
     "depth",
 ];
-struct TraceOutput(std::sync::Mutex<BufWriter<File>>);
+enum TraceStream {
+    Plain(BufWriter<File>),
+    Gzip(flate2::write::GzEncoder<BufWriter<File>>),
+}
+struct TraceOutput(std::sync::Mutex<TraceStream>);
 impl TraceOutput {
     fn create(path: &Path) -> io::Result<Self> {
-        let meta_path = path.with_extension("meta.json");
+        let gzip = path.extension().is_some_and(|ext| ext == "gz");
+        let meta_path = match path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_suffix(".jsonl.gz"))
+        {
+            Some(base) => path.with_file_name(format!("{base}.meta.json")),
+            None => path.with_extension("meta.json"),
+        };
         let file = File::create_new(path)?;
         let save_metadata = || -> io::Result<()> {
             let mut meta = File::create_new(meta_path)?;
@@ -396,13 +408,25 @@ impl TraceOutput {
             let _ = std::fs::remove_file(path);
             return Err(e);
         }
-        Ok(Self(std::sync::Mutex::new(BufWriter::new(file))))
+        let file = BufWriter::new(file);
+        Ok(Self(std::sync::Mutex::new(if gzip {
+            TraceStream::Gzip(flate2::write::GzEncoder::new(
+                file,
+                flate2::Compression::fast(),
+            ))
+        } else {
+            TraceStream::Plain(file)
+        })))
     }
     fn write(&self, search: &TraceSearch<'_>, processor: &Processor) -> io::Result<()> {
         let mut out = self
             .0
             .lock()
             .map_err(|_| io::Error::other("trace interrupted"))?;
+        let out: &mut dyn Write = match &mut *out {
+            TraceStream::Plain(w) => w,
+            TraceStream::Gzip(w) => w,
+        };
         for (activation_index, (step, used_in_final_proof)) in
             processor.labeled_activations().enumerate()
         {
@@ -421,9 +445,13 @@ impl TraceOutput {
         Ok(())
     }
     fn finish(self) -> io::Result<()> {
-        self.0
+        match self
+            .0
             .into_inner()
             .map_err(|_| io::Error::other("trace interrupted"))?
-            .flush()
+        {
+            TraceStream::Plain(mut file) => file.flush(),
+            TraceStream::Gzip(writer) => writer.finish()?.flush(),
+        }
     }
 }

@@ -1762,6 +1762,7 @@ dependencies = [
  "chrono",
  "clap",
  "dashmap",
+ "flate2",
  "fxhash",
  "indoc",
  "mimalloc",

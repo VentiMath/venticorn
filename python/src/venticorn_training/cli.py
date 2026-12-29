@@ -16,7 +16,7 @@ def _parser() -> argparse.ArgumentParser:
         "trace",
         nargs="+",
         type=Path,
-        help="Trace JSONL file from `venticorn eval --trace-out`.",
+        help="Trace JSONL or JSONL.GZ file from `venticorn eval --trace-out`.",
     )
     parser.add_argument(
         "--out",
