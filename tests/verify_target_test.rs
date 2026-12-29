@@ -1722,10 +1722,18 @@ fn strict_verification_checks_sources_before_reusing_cached_proofs() {
         "import assumed\ntheorem fine { true }",
     )
     .unwrap();
-    assert!(fixture.run(&["--strict", "honest"]).status.success());
+    assert!(fixture.run(&["--certs", "honest"]).status.success());
+    assert!(fixture.check_strict("honest").status.success());
+    let unsupported = fixture.run(&["--strict", "honest"]);
+    assert!(!unsupported.status.success());
+    assert!(
+        text(&unsupported).contains("unexpected argument '--strict'"),
+        "{}",
+        text(&unsupported)
+    );
     assert!(fixture.run(&["--cache", "consumer"]).status.success());
     for module in ["assumed", "consumer"] {
-        let result = fixture.run(&["--strict", "--cache", module]);
+        let result = fixture.check_strict(module);
         assert!(!result.status.success(), "{}", text(&result));
         assert!(
             text(&result).contains("axiom keyword is not allowed"),
@@ -1783,7 +1791,8 @@ fn strict_verification_accepts_generated_inductive_rules() {
         "inductive Nat {\n    zero\n    suc(Nat)\n}\ntheorem reflexive(x: Nat) { x = x }",
     )
     .unwrap();
-    let result = fixture.run(&["--strict", "natural"]);
+    assert!(fixture.run(&["--certs", "natural"]).status.success());
+    let result = fixture.check_strict("natural");
     assert!(result.status.success(), "{}", text(&result));
 }
 
@@ -1796,7 +1805,7 @@ fn strict_verification_covers_type_and_value_declarations() {
         "attributes Bool {\n    let extra: Bool = axiom\n}",
     ] {
         fs::write(fixture.0.join("library/decl.ac"), declaration).unwrap();
-        let result = fixture.run(&["--strict", "decl"]);
+        let result = fixture.check_strict("decl");
         assert!(!result.status.success());
         assert!(
             text(&result).contains("axiom keyword is not allowed"),
