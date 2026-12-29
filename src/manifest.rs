@@ -23,7 +23,8 @@ use std::path::Path;
 // Checked constructor names are now canonical.
 // Ordered dependent annotations and proof import scope must be rechecked.
 // Empty-domain discharge and Boolean elimination now use scoped evidence.
-const VERSION: u32 = 34;
+// Local obligations and explicit implication grouping require fresh checks.
+const VERSION: u32 = 35;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
