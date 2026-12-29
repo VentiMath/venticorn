@@ -1572,6 +1572,22 @@ mod checked_instance_alias_tests {
     }
 
     #[test]
+    fn existing_instance_alias_survives_a_nonempty_term_stack() {
+        let (definition, scope, _, _) = fixture();
+        let mut n = KernelContext::with_scope(scope);
+        let mut steps = Vec::new();
+        n.append_search_fact(Fact::Definition(definition.clone()), &mut steps)
+            .unwrap();
+        assert!(steps.is_empty());
+        let generic = definition.potential().clone().to_generic_value();
+        let slots = [Term::new_true()];
+        let expected = n.bound_term(definition.definition(), Some(&slots)).unwrap();
+        let actual = n.bound_term(&generic, Some(&slots)).unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(n.bound_term(&generic, None).unwrap(), actual);
+    }
+
+    #[test]
     fn checked_instances_keep_the_explicit_member_equation() {
         let (definition, scope, _, _) = fixture();
         explicit(
