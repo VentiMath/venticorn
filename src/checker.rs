@@ -325,6 +325,7 @@ impl Checker {
             if !self.disjunctions.contains(clause)
                 && !self.graph.contains_disjunction(clause)
                 && !self.reduced_disjunct(clause)
+                && !self.justified_boolean_pair(clause)
             {
                 tracing::trace!(%clause, "missing evidence");
                 let why = describe(clause);
@@ -368,6 +369,23 @@ impl Checker {
                         || self.units.contains(&lit.negate())
                 })
         })
+    }
+
+    // Each direction is a separate obligation. Never feed the first
+    // direction back into the graph to help prove the other.
+    fn justified_boolean_pair(&self, clause: &Clause) -> bool {
+        clause.len() == 1
+            && [true, false].into_iter().all(|sign| {
+                let Some(row) = clause.boolean_reduction(0, sign) else {
+                    return false;
+                };
+                let part = Clause::new(row);
+                self.graph.evaluate_clause(&part) == Some(true)
+                    || self.generalization(&part).is_some()
+                    || self.disjunctions.contains(&part)
+                    || self.graph.contains_disjunction(&part)
+                    || self.reduced_disjunct(&part)
+            })
     }
 
     fn prepare_terms(&mut self, clause: &Clause) {
@@ -1284,6 +1302,22 @@ mod tests {
         assert!(!checker.check_clause(&conclusion));
         checker.insert_clause(&Clause::new(vec![Literal::positive(pred(1))]));
         assert!(checker.check_clause(&conclusion));
+    }
+    #[test]
+    fn both_boolean_rows_are_required_before_admitting_a_comparison() {
+        use crate::atom::{Atom, Symbol};
+        use crate::literal::Literal;
+        use crate::term::{Term, BOOL};
+        let atom = |id| Term::atom(BOOL, Atom::Symbol(Symbol::GlobalConstant(id)));
+        let comparison = Clause::new(vec![Literal::equals(atom(0), atom(1))]);
+        let mut checker = Checker::new();
+        for sign in [true, false] {
+            assert!(checker
+                .check_line(std::slice::from_ref(&comparison))
+                .is_err());
+            checker.insert_clause(&Clause::new(comparison.boolean_reduction(0, sign).unwrap()));
+        }
+        checker.check_line(&[comparison]).unwrap();
     }
     #[test]
     fn boolean_reductions_stop_at_existing_evidence() {
