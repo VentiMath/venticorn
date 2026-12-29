@@ -152,3 +152,138 @@ fn duplicated_constructor_identity_is_rejected() {
     let case = (vec![], c.clone(), Value::Bool(true));
     assert!(to_term(&Value::Match(Box::new(c), vec![case.clone(), case])).is_err());
 }
+
+use crate::kernel::expression::View;
+type TermView<'a> = View<'a, Head<'a>>;
+
+/// Reconstruct a value from a closed term. Resolve relative indices
+/// against the domains encountered while descending into the body.
+pub fn quote(term: &ValueTerm<'_>) -> Result<Value, String> {
+    let value = read(term.view(), &mut vec![])?;
+    value.validate()?;
+    Ok(value)
+}
+
+fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
+    if let Some((ty, body)) = t
+        .split_lambda()
+        .or_else(|| t.split_forall())
+        .or_else(|| t.split_exists())
+    {
+        let Some(Head::Domain(ty)) = ty.atom() else {
+            return Err("missing domain".into());
+        };
+        scope.push(ty.clone());
+        let x = read(body, scope)?;
+        scope.pop();
+        if t.split_lambda().is_some() {
+            return Ok(Value::lambda(vec![ty.clone()], x));
+        }
+        if !x.is_bool_type() {
+            return Err("expected a proposition".into());
+        }
+        return Ok(if t.split_forall().is_some() {
+            Value::forall(vec![ty.clone()], x)
+        } else {
+            Value::exists(vec![ty.clone()], x)
+        });
+    }
+    let (head, args) = t.spine();
+    let mut args = args.into_iter();
+    let mut next = || {
+        args.next()
+            .ok_or_else(|| String::from("missing argument"))
+            .and_then(|arg| read(arg, scope))
+    };
+    let f = match head.atom() {
+        Some(Head::Bound(i, ty)) => {
+            let level = scope
+                .len()
+                .checked_sub(i as usize + 1)
+                .ok_or("escaping binder")?;
+            if &scope[level] != ty {
+                return Err("bound variable type mismatch".into());
+            }
+            Value::Variable(level.try_into().map_err(|_| "scope too large")?, ty.clone())
+        }
+        Some(Head::Constant(c)) => Value::Constant(c.clone()),
+        Some(Head::Boolean(b)) => Value::Bool(b),
+        Some(Head::Domain(_)) => return Err("domain in value position".into()),
+        Some(Head::Operator(op)) => {
+            let x = next()?;
+            if op != Logic::Eq && !x.is_bool_type() {
+                return Err("expected a boolean operand".into());
+            }
+            match op {
+                Logic::Not => Value::Not(Box::new(x)),
+                Logic::Ite => {
+                    let y = next()?;
+                    let z = next()?;
+                    if !z.is_type(&y.get_type()) {
+                        return Err("incompatible branches".into());
+                    }
+                    Value::IfThenElse(Box::new(x), Box::new(y), Box::new(z))
+                }
+                _ => {
+                    let y = next()?;
+                    if !y.is_type(&x.get_type()) {
+                        return Err("incompatible operands".into());
+                    }
+                    let kind = match op {
+                        Logic::And => BinaryOp::And,
+                        Logic::Or => BinaryOp::Or,
+                        _ => BinaryOp::Equals,
+                    };
+                    Value::Binary(kind, Box::new(x), Box::new(y))
+                }
+            }
+        }
+        Some(Head::Eliminator(cases)) => {
+            if cases.is_empty() {
+                return Err("empty match".into());
+            }
+            let x = next()?;
+            let mut rebuilt = Vec::with_capacity(cases.len());
+            for (types, pattern, _) in cases {
+                let mut handler = next()?;
+                for ty in types {
+                    let Value::Lambda(domain, body) = handler else {
+                        return Err("missing handler binder".into());
+                    };
+                    if domain.as_slice() != std::slice::from_ref(ty) {
+                        return Err("wrong handler domain".into());
+                    }
+                    handler = *body;
+                }
+                rebuilt.push((types.clone(), pattern.clone(), handler));
+            }
+            Value::Match(Box::new(x), rebuilt)
+        }
+        None if head.split_pi().is_some() => return Err("type in value position".into()),
+        None => read(head, scope)?,
+    };
+    let rest = args
+        .map(|a| read(a, scope))
+        .collect::<Result<Vec<_>, _>>()?;
+    let value = Value::apply(f, rest);
+    if let Value::Application(app) = &value {
+        app.typecheck()?;
+    }
+    Ok(value)
+}
+#[test]
+fn logical_terms_round_trip_and_reject_escaping_variables() {
+    use Type::Bool;
+    let p = Value::Variable(0, Bool);
+    let t = Value::IfThenElse(
+        Box::new(p.clone()),
+        Box::new(Value::Bool(false)),
+        Box::new(p.clone()),
+    );
+    let v = Value::lambda(vec![Bool], Value::equals(p, t));
+    assert_eq!(quote(&to_term(&v).unwrap()).unwrap(), v);
+    assert!(quote(&Expression::atom(Head::Bound(0, &Bool))).is_err());
+    let a = Expression::atom(Head::Boolean(true));
+    assert!(quote(&a.clone().pi(a.clone()).unwrap()).is_err());
+    assert!(quote(&a.clone().apply(a).unwrap()).is_err());
+}
