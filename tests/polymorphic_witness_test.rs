@@ -701,3 +701,25 @@ fn both_quantified_types_have_values_in_the_current_scope() {
         BuildStatus::Good
     );
 }
+
+#[test]
+fn generic_witness_obligations_are_concrete_before_search() {
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        r#"
+ typeclass G: GroupLike {
+     unit: G
+ }
+ let identity[G: GroupLike]: G satisfy { identity = G.unit }
+ "#,
+    );
+    let id = project.expect_ok("main");
+    let env = project.get_env_by_id(id).unwrap();
+    let goals = env.iter_goals().collect::<Vec<_>>();
+    assert_eq!(goals.len(), 1);
+    let goal = goals[0].goal_context().unwrap();
+    assert!(!goal.has_generic());
+    assert!(goal.proposition.params.is_empty());
+    assert_eq!(project.sync_build_report().status, BuildStatus::Good);
+}
