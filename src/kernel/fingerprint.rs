@@ -155,8 +155,15 @@ impl<T> FingerprintUnifier<T> {
 
     // Find all T with a fingerprint that this term could unify with.
     pub fn find_unifying(&self, term: &Term) -> Vec<&T> {
-        let fingerprint = TermFingerprint::new(term);
         let mut result = vec![];
+        self.visit_unifying(term, |entry| result.push(entry));
+        result
+    }
+
+    /// Visit borrowed candidates in fingerprint order, preserving insertion
+    /// order within each bucket. A caller can consume them without a vector.
+    pub(crate) fn visit_unifying<'a>(&'a self, term: &Term, mut visit: impl FnMut(&'a T)) {
+        let fingerprint = TermFingerprint::new(term);
 
         // A variable can unify with any head. A fixed head can only
         // unify with itself or a variable of the same result type.
@@ -167,7 +174,9 @@ impl<T> FingerprintUnifier<T> {
                     break;
                 }
                 if fingerprint.could_unify(f) {
-                    result.extend(values.iter());
+                    for value in values {
+                        visit(value);
+                    }
                 }
             }
         };
@@ -182,7 +191,9 @@ impl<T> FingerprintUnifier<T> {
                     break;
                 }
                 if fingerprint.could_unify(f) {
-                    result.extend(values.iter());
+                    for value in values {
+                        visit(value);
+                    }
                 }
             }
         } else {
@@ -190,7 +201,6 @@ impl<T> FingerprintUnifier<T> {
             scan(variable.min(term.head()));
             scan(variable.max(term.head()));
         }
-        result
     }
 }
 
@@ -307,6 +317,9 @@ mod tests {
                 .filter(|(k, _)| key.could_unify(k))
                 .flat_map(|(_, v)| v)
                 .collect();
+            let mut visited = Vec::new();
+            all.visit_unifying(t, |value| visited.push(value));
+            assert_eq!(visited, expected);
             assert_eq!(all.find_unifying(t), expected);
         }
         for lit in inputs {
