@@ -687,6 +687,39 @@ fn parse_define_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Stat
     }
     let (return_type, _) = Expression::parse_type(tokens, Terminator::Is(TokenType::LeftBrace))?;
     let (return_value, last_token) = Expression::parse_block_value(tokens)?;
+    // A proof-backed pattern returning its sole witness specifies a
+    // function by its graph. Reuse the ordinary existence proof path:
+    // no projection from an arbitrary constructor is assumed total.
+    if matches!(&return_value, Expression::Local(steps,result)
+        if matches!(steps.as_slice(),[Statement{statement: StatementInfo::Destructure(d),..}]
+            if d.body.is_some() && d.args.len()==1 && matches!(result.as_ref(),Expression::Singleton(t) if t.text()==d.args[0].text())))
+    {
+        let Expression::Local(mut steps, _) = return_value else {
+            unreachable!()
+        };
+        let binding = steps.pop().unwrap();
+        let StatementInfo::Destructure(mut d) = binding.statement else {
+            unreachable!()
+        };
+        let variable = d.args.pop().unwrap();
+        let mut declarations = args;
+        declarations.push(Declaration::Typed(variable.clone(), return_type));
+        let group = Expression::generate_grouping(vec![Expression::Singleton(variable)]);
+        let lhs = Expression::Apply(Box::new(d.function), Box::new(group));
+        let condition = Expression::generate_binary(lhs, TokenType::Equals, d.value);
+        return Ok(Statement {
+            first_token: keyword,
+            last_token,
+            statement: StatementInfo::FunctionSatisfy(FunctionSatisfyStatement {
+                type_params,
+                name_token,
+                declarations,
+                satisfy_token: binding.first_token,
+                condition,
+                body: d.body,
+            }),
+        });
+    }
     let ds = DefineStatement {
         name_token,
         type_params,
