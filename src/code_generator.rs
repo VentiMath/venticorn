@@ -1183,3 +1183,21 @@ fn checked_witness_alias_requires_matching_identity_and_type() {
         .value_to_code(&forged)
         .is_err());
 }
+
+#[test]
+fn parenthesize_conditional_operands_and_read_them_back() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("let a: Bool = axiom\nlet b: Bool = axiom");
+    let project = crate::project::Project::new_mock();
+    let read =
+        |s: &str| crate::checker::Checker::evaluate_source(s, &project, &env.bindings).unwrap();
+    for text in [
+        "(if a { b } else { b }) != b",
+        "b != (if a { b } else { a })",
+    ] {
+        let value = read(text);
+        let code = env.bindings.value_to_code(&value).unwrap();
+        assert!(code.contains("(if "), "{code}");
+        assert_eq!(read(&code), value);
+    }
+}

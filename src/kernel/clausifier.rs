@@ -271,6 +271,9 @@ impl<'a> Clausifier<'a> {
                 self.quantified(types, body, all ^ negate, negate)
             }
             Formula::Conditional(c, x, y) => {
+                if let Some(arm) = Self::selected_arm(c, x, y) {
+                    return self.term_cnf(arm, negate);
+                }
                 let guard = self.guard(c)?;
                 let a = self.term_cnf(x, negate)?;
                 let b = self.term_cnf(y, negate)?;
@@ -319,6 +322,21 @@ impl<'a> Clausifier<'a> {
             return Ok(self.apply_terms(app)?.predicate(negate));
         }
         Err(format!("Cannot convert {value} to literal"))
+    }
+
+    // Collapse before allocating witnesses or expanding the other operands.
+    // Callers have already checked the types of the complete input.
+    fn selected_arm<'arm>(
+        c: &AcornValue,
+        yes: &'arm AcornValue,
+        no: &'arm AcornValue,
+    ) -> Option<&'arm AcornValue> {
+        match c {
+            AcornValue::Bool(true) => Some(yes),
+            AcornValue::Bool(false) => Some(no),
+            _ if yes == no => Some(yes),
+            _ => None,
+        }
     }
 
     fn guard(&mut self, value: &AcornValue) -> Result<Guard, String> {
@@ -727,6 +745,9 @@ impl<'a> Clausifier<'a> {
         };
         if !yes.is_type(&no.get_type()) {
             return Err("conditional branches have different types".into());
+        }
+        if let Some(arm) = Self::selected_arm(test, yes, no) {
+            return self.branching_term(arm);
         }
         Ok(Branching::If(Box::new((
             self.guard(test)?,

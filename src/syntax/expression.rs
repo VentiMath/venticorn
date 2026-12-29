@@ -577,14 +577,18 @@ impl Expression {
         op: TokenType,
         mut right: Expression,
     ) -> Expression {
-        if left.top_level_precedence() < op.binary_precedence() {
+        if matches!(left, Expression::IfThenElse(..))
+            || left.top_level_precedence() < op.binary_precedence()
+        {
             left = Expression::Grouping(
                 TokenType::LeftParen.generate(),
                 Box::new(left),
                 TokenType::RightParen.generate(),
             );
         }
-        if right.top_level_precedence() <= op.binary_precedence() {
+        if matches!(right, Expression::IfThenElse(..))
+            || right.top_level_precedence() <= op.binary_precedence()
+        {
             right = Expression::Grouping(
                 TokenType::LeftParen.generate(),
                 Box::new(right),
