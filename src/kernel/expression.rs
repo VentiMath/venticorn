@@ -5,6 +5,7 @@ pub enum Component<A> {
     Atom(A),
     Apply { right_offset: u16 },
     Pi { right_offset: u16 },
+    Lambda { right_offset: u16 },
 }
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Expression<A>(Vec<Component<A>>);
@@ -62,9 +63,9 @@ impl<'a, A: Copy> View<'a, A> {
     fn children(self) -> (Self, Self) {
         let n = match self.0[0] {
             Component::Atom(_) => unreachable!("expected binary expression"),
-            Component::Apply { right_offset } | Component::Pi { right_offset } => {
-                usize::from(right_offset)
-            }
+            Component::Apply { right_offset }
+            | Component::Pi { right_offset }
+            | Component::Lambda { right_offset } => usize::from(right_offset),
         };
         let (l, r) = self.0[1..].split_at(n - 1);
         (Self(l), Self(r))
@@ -90,7 +91,9 @@ impl<A: Copy> Expression<A> {
         for c in data.iter().rev() {
             let size = match *c {
                 Component::Atom(_) => 1usize,
-                Component::Apply { right_offset } | Component::Pi { right_offset } => {
+                Component::Apply { right_offset }
+                | Component::Pi { right_offset }
+                | Component::Lambda { right_offset } => {
                     let left = sizes.pop().ok_or("missing function")?;
                     let right = sizes.pop().ok_or("missing argument")?;
                     let total = 1 + left + right;
@@ -176,4 +179,34 @@ fn right_offsets_do_not_count_the_argument() {
             .atom(),
         Some(2)
     );
+}
+
+impl<A: Copy> Expression<A> {
+    pub fn lambda(self, body: Self) -> Result<Self, &'static str> {
+        self.join(body, |right_offset| Component::Lambda { right_offset })
+    }
+}
+impl<'a, A: Copy> View<'a, A> {
+    pub fn split_lambda(self) -> Option<(Self, Self)> {
+        matches!(self.0[0], Component::Lambda { .. }).then(|| self.children())
+    }
+}
+#[test]
+fn lambda_preserves_domain_and_scope() {
+    let leaf = Expression::atom;
+    let body = leaf(1).apply(leaf(2)).unwrap();
+    let term = leaf(0).lambda(body.clone()).unwrap();
+    let copy = Expression::from_components(term.view().components().to_vec()).unwrap();
+    assert_eq!(
+        copy.view().split_lambda(),
+        Some((leaf(0).view(), body.view()))
+    );
+    assert!(copy.view().split_pi().is_none());
+    assert!(copy.view().split_application().is_none());
+    assert!(Expression::from_components(vec![
+        Component::Lambda { right_offset: 3 },
+        Component::Atom(0),
+        Component::Atom(1)
+    ])
+    .is_err());
 }
