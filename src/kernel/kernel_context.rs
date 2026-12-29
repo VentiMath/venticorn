@@ -3,7 +3,6 @@ use super::symbol_table::SymbolTable;
 use super::type_store::TypeStore;
 use std::sync::Arc;
 
-use super::synthetic::WitnessIndex;
 use crate::{acorn_value::AcornValue, elaborator::premises::PremiseIndex, term::Term};
 
 #[derive(Clone)]
@@ -26,7 +25,6 @@ impl std::ops::DerefMut for Symbols {
 pub struct KernelContext {
     pub(crate) map: Symbols,
     pub(crate) premises: PremiseIndex,
-    pub(crate) witnesses: WitnessIndex,
     pub(crate) closed_lambdas: Vec<(AcornValue, Term)>,
     pub(crate) lifted_lambdas: Vec<(AcornValue, Term)>,
 }
@@ -120,7 +118,6 @@ impl KernelContext {
         Self {
             map: Symbols(Arc::new(table)),
             premises: PremiseIndex::with_scope(scope),
-            witnesses: WitnessIndex::default(),
             closed_lambdas: vec![],
             lifted_lambdas: vec![],
         }

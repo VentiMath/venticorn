@@ -4,7 +4,7 @@ use crate::{
     atom::{Atom, AtomId},
     clause::Clause,
 };
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 /// Exact normalized shape of a witness group within one normalizer.
 /// Types matter even if simplification removed every use of a witness.
@@ -74,12 +74,6 @@ impl SyntheticDefinition {
     pub fn clauses(&self) -> &[Clause] {
         &self.clauses
     }
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct WitnessIndex {
-    pub(crate) by_id: HashMap<AtomId, Arc<SyntheticDefinition>>,
-    pub(crate) by_shape: HashMap<SyntheticKey, Arc<SyntheticDefinition>>,
 }
 
 pub(crate) fn generalize_witnesses(

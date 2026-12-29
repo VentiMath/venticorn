@@ -126,7 +126,11 @@ impl<'a> Clausifier<'a> {
             // Two computed functions may be known equal only after
             // applying their definitions to a common argument. Retain the
             // shared witness for those comparisons, including composition.
+            // An abstract domain may have no registered point. Keep the
+            // input scoped to the disagreement so definitions of polymorphic
+            // functions can be applied without assuming a global inhabitant.
             if different
+                && !signature.arg_types.iter().any(AcornType::has_arbitrary)
                 && !(matches!(left, AcornValue::Application(_))
                     && matches!(right, AcornValue::Application(_)))
             {
