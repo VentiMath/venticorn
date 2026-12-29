@@ -513,3 +513,13 @@ fn selectively_imported_calls_infer_only_after_the_determining_argument() {
     p.mock("/mock/overridden.ac", "from source import Choices\ninductive Item {\n one\n}\nattributes Item {\n let choose: (Bool, Item) -> Item = axiom\n let flag: Bool -> Bool = axiom\n}\ninstance Item: Choices");
     p.check_code("overridden", "Choices.choose[Item](true, Item.one)");
 }
+
+#[test]
+fn typed_application_round_trips_a_logical_argument() {
+    let mut p = Project::new_mock();
+    p.mock("/mock/main.ac", "type Item: axiom");
+    p.check_code(
+        "main",
+        "function(x0: (Bool, Bool) -> Bool) { x0(true, false) }((=))",
+    );
+}

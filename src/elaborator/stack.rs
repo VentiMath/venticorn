@@ -15,6 +15,10 @@ impl Stack {
         }
     }
 
+    pub(crate) fn depth(&self) -> Option<AtomId> {
+        self.vars.len().try_into().ok()
+    }
+
     pub fn names(&self) -> Vec<&str> {
         let mut answer: Vec<&str> = vec![""; self.vars.len()];
         for (name, (i, _)) in &self.vars {

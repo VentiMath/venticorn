@@ -1051,6 +1051,68 @@ impl<'ctx> Evaluator<'ctx> {
         self.inference()
             .resolve_call(unresolved, args, &arg_exprs, expected_type, source)
     }
+    fn equality_operands(
+        &self,
+        stack: &mut Stack,
+        left: &Expression,
+        right: &Expression,
+    ) -> elaboration::Result<(AcornValue, AcornValue)> {
+        // Delay a bare generic name until the other operand can
+        // supply its type. Two unresolved names remain ambiguous.
+        let lhs = self.evaluate_potential_value(stack, left, None)?;
+        let (lhs, rhs) = match lhs {
+            PotentialValue::Resolved(value) => {
+                let rhs = self.evaluate_value_with_stack(stack, right, Some(&value.get_type()))?;
+                (value, rhs)
+            }
+            PotentialValue::Unresolved(_) => {
+                let rhs = self.evaluate_value_with_stack(stack, right, None)?;
+                let ty = rhs.get_type();
+                let value = self.inference().complete_value(lhs, Some(&ty), left)?;
+                (value, rhs)
+            }
+        };
+        Ok((lhs, rhs))
+    }
+
+    fn operator_value(
+        &self,
+        stack: &Stack,
+        op: &Token,
+        expected: Option<&AcornType>,
+    ) -> elaboration::Result<AcornValue> {
+        let overflow = || op.error("too many variables in operator reference");
+        let i = stack.depth().ok_or_else(overflow)?;
+        let ty = if op.token_type == TokenType::Equals {
+            let Some(AcornType::Function(f)) = expected else {
+                return Err(op.error("equality needs two operands or an expected function type"));
+            };
+            let [left, right] = f.arg_types.as_slice() else {
+                return Err(op.error("equality expects two inputs"));
+            };
+            left.check_eq(Some(right), op)?;
+            left.clone()
+        } else {
+            AcornType::Bool
+        };
+        let left = AcornValue::Variable(i, ty.clone());
+        let value = if op.token_type == TokenType::Not {
+            AcornValue::lambda(vec![ty], AcornValue::Not(Box::new(left)))
+        } else {
+            let right = AcornValue::Variable(i.checked_add(1).ok_or_else(overflow)?, ty.clone());
+            let body = match op.token_type {
+                TokenType::And => AcornValue::and(left, right),
+                TokenType::Or => AcornValue::or(left, right),
+                TokenType::Equals => AcornValue::equals(left, right),
+                _ => return Err(op.error("invalid operator reference")),
+            };
+            AcornValue::lambda(vec![ty.clone(), ty], body)
+        };
+        value.check_type(expected, op)?;
+        self.track_token(op, || NamedEntity::Value(value.clone()));
+        Ok(value)
+    }
+
     /// Evaluate a completed value; unresolved declarations cannot enter nested proof expressions.
     pub fn evaluate_value_with_stack(
         &self,
@@ -1073,6 +1135,7 @@ impl<'ctx> Evaluator<'ctx> {
     ) -> elaboration::Result<PotentialValue> {
         let value = match expression {
             Expression::Singleton(token) => match token.token_type {
+                op if op.is_logical_reference() => self.operator_value(stack, token, expected_type),
                 TokenType::Lib => Err(token.error("use lib(module) followed by a member")),
                 TokenType::Axiom => {
                     Err(token.error("axiom is only allowed as a complete declaration value"))
@@ -1165,27 +1228,7 @@ impl<'ctx> Evaluator<'ctx> {
                 }
                 TokenType::Equals | TokenType::NotEquals => {
                     AcornType::Bool.check_eq(expected_type, expression)?;
-                    // Delay a bare generic name until the other operand can
-                    // supply its type. Two unresolved names remain ambiguous.
-                    let lhs = self.evaluate_potential_value(stack, left, None)?;
-                    let (lhs, rhs) = match lhs {
-                        PotentialValue::Resolved(value) => {
-                            let rhs = self.evaluate_value_with_stack(
-                                stack,
-                                right,
-                                Some(&value.get_type()),
-                            )?;
-                            (value, rhs)
-                        }
-                        PotentialValue::Unresolved(_) => {
-                            let rhs = self.evaluate_value_with_stack(stack, right, None)?;
-                            let ty = rhs.get_type();
-                            let value =
-                                self.inference()
-                                    .complete_value(lhs, Some(&ty), left.as_ref())?;
-                            (value, rhs)
-                        }
-                    };
+                    let (lhs, rhs) = self.equality_operands(stack, left, right)?;
                     let op = if token.token_type == TokenType::Equals {
                         BinaryOp::Equals
                     } else {
@@ -1246,6 +1289,35 @@ impl<'ctx> Evaluator<'ctx> {
                         break;
                     }
                     callee = inner;
+                }
+                if let Expression::Singleton(op) = callee {
+                    if op.token_type == TokenType::Equals && !args_expr.is_type_argument_list() {
+                        let Expression::Grouping(_, args, _) = args_expr.as_ref() else {
+                            return Err(args_expr.error("expected equality operands"));
+                        };
+                        let value = match args.flatten_comma_separated_list().as_slice() {
+                            [x] => {
+                                let left = self.evaluate_value_with_stack(stack, x, None)?;
+                                let ty = left.get_type();
+                                let i = stack
+                                    .depth()
+                                    .ok_or_else(|| op.error("too many variables"))?;
+                                AcornValue::lambda(
+                                    vec![ty.clone()],
+                                    AcornValue::equals(left, AcornValue::Variable(i, ty)),
+                                )
+                            }
+                            [x, y] => {
+                                let (left, right) = self.equality_operands(stack, x, y)?;
+                                AcornValue::equals(left, right)
+                            }
+                            _ => {
+                                return Err(args_expr.error("expected one or two equality operands"))
+                            }
+                        };
+                        value.check_type(expected_type, expression)?;
+                        return Ok(PotentialValue::Resolved(value));
+                    }
                 }
                 if let Expression::GenericBinder(token, formals, args, body, _) = callee {
                     let Expression::Grouping(_, arguments, _) = args_expr.as_ref() else {
