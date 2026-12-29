@@ -3252,3 +3252,22 @@ fn test_finding_implied_exists() {
     );
     check_proof_and_certificate(&mut p, "main", "goal");
 }
+
+#[test]
+fn a_constant_function_with_an_explicit_example_replays() {
+    let text = r#"
+    define is_constant[T, U](f: T -> U) -> Bool {
+        exists(y: U) { forall(x: T) { f(x) = y } }
+    }
+    type Foo: axiom
+    type Bar: axiom
+    let g: Foo -> Bar = axiom
+    let y: Bar = axiom
+    axiom g_is_y(x: Foo) { g(x) = y }
+    theorem goal { is_constant(g) } by {
+        forall(x: Foo) { g(x) = y }
+        exists(y0: Bar) { forall(x: Foo) { g(x) = y0 } }
+    }
+    "#;
+    verify_succeeds(text);
+}
