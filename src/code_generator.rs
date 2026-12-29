@@ -1469,3 +1469,28 @@ fn function_witness_declaration_is_checked_before_its_application() {
     check("p(s0)").unwrap();
     assert!(check("not p(s0)").is_err());
 }
+
+#[test]
+fn replay_function_witness_with_the_exact_open_condition() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("let p: Bool -> Bool = axiom");
+    let (line, kernel) = rendered_choice(
+        &env,
+        "exists(f: Bool -> Bool) { forall(x: Bool) { f(x) = p(x) } }",
+    );
+    assert!(line.contains("forall") && line.contains("s0("), "{line}");
+    let info = kernel.get_synthetic_info(0).unwrap();
+    assert_eq!(info.clauses().len(), 1);
+    assert!(info.clauses()[0].has_any_variable());
+    let project = crate::project::Project::new_mock();
+    let stronger = crate::checker::Checker::evaluate_source(
+        "exists(f: Bool -> Bool) { forall(x: Bool) { not f(x) = p(x) } }",
+        &project,
+        &env.bindings,
+    )
+    .unwrap();
+    assert!(kernel
+        .find_exact_synthetic_info(&stronger)
+        .unwrap()
+        .is_none());
+}
