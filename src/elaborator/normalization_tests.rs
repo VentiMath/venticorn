@@ -2348,3 +2348,28 @@ fn a_negative_existential_keeps_its_outer_disjunct_and_fresh_inner_slot() {
     assert_eq!(k.witness_counts(), (0, 0));
     assert_eq!(k.proof_condition(&clause).unwrap(), rows);
 }
+
+#[test]
+fn negating_a_universal_keeps_the_bound_counterexample_under_disjunction() {
+    let outer = AcornValue::Variable(0, AcornType::Bool);
+    let inner = AcornValue::Variable(1, AcornType::Bool);
+    let all = AcornValue::forall(vec![AcornType::Bool], inner.clone());
+    let expected = AcornValue::exists(vec![AcornType::Bool], inner.negate());
+    assert_eq!(all.clone().pretty_negate(), expected);
+    let lower = |branch| {
+        KernelContext::new()
+            .normalize_value(
+                &AcornValue::forall(vec![AcornType::Bool], AcornValue::or(outer.clone(), branch)),
+                true,
+            )
+            .unwrap()
+    };
+    let rows = lower(all.negate());
+    assert_eq!(rows, lower(expected));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].literals.len(), 2);
+    assert!(rows[0]
+        .literals
+        .iter()
+        .any(|l| !l.positive && l.left.has_synthetic()));
+}
