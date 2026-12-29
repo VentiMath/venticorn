@@ -3801,3 +3801,89 @@ theorem subspace_open_empty_helper[T: TopologicalSpace](a: Set[T]) {
 "#,
     );
 }
+
+#[test]
+fn order_dependent_value_parameters() {
+    check_fresh_replay(
+        "4343_0",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+structure Nested[T, a: Set[T], u: Set[Subspace[T, a]]] {
+    point: Subspace[T, a]
+} constraint {
+    u.contains(point)
+}
+
+theorem nested_constraint[T](a: Set[T], u: Set[Subspace[T, a]], x: Nested[T, a, u]) {
+    u.contains(x.point)
+}
+"#,
+    );
+}
+
+#[test]
+fn specialize_nullary_class_attributes_at_dependent_indices() {
+    check_fresh_replay(
+        "4343_1",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: Marker {
+    marked: Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+instance Subspace[T, a: Set[T]]: Marker {
+    let marked: Bool = true
+}
+
+theorem subspace_marked[T](a: Set[T]) {
+    Subspace[T, a].marked
+}
+"#,
+    );
+}
+
+#[test]
+fn bind_dependent_attribute_receivers() {
+    check_fresh_replay(
+        "4343_2",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+attributes Subspace[T, a: Set[T]] {
+    let carrier: Subspace[T, a] -> T = function(x: Subspace[T, a]) {
+        x.value
+    }
+}
+
+theorem subspace_carrier[T](a: Set[T], x: Subspace[T, a]) {
+    x.carrier = x.value
+}
+"#,
+    );
+}
