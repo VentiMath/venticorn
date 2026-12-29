@@ -765,7 +765,12 @@ impl KernelContext {
             signatures: key.types.clone(),
             clauses: clauses.to_vec(),
         });
-        self.witnesses.register(key, info);
+        // Distinct allocations retain their identities. Equivalent declarations
+        // may use the earliest premise without redirecting the new symbols.
+        for &id in info.ids() {
+            self.witnesses.by_id.insert(id, Arc::clone(&info));
+        }
+        self.witnesses.by_shape.entry(key).or_insert(info);
         Ok(())
     }
 
