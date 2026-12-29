@@ -756,7 +756,9 @@ impl PremiseIndex {
         let AcornValue::ForAll(types, body) = &applied.value else {
             return None;
         };
-        if types.len() != args.len() {
+        // A partially applied indexed function can occur as a structure
+        // field. Only its supplied prefix may be instantiated here.
+        if args.len() > types.len() {
             return None;
         }
         // A call under a quantifier can still have a closed prefix.
@@ -788,7 +790,8 @@ impl PremiseIndex {
         if rest.iter().any(AcornType::has_open_index) {
             return None;
         }
-        let value = AcornValue::forall(rest, bind((**body).clone()));
+        let body = bind((**body).clone());
+        let value = AcornValue::forall(rest, body);
         value.validate().ok()?;
         let mut p = applied.with_value(value);
         p.arg_count = types.len() - count;
@@ -929,6 +932,11 @@ impl PremiseIndex {
             self.specialize_law_indices(value);
         }
 
+        self.demand_indexed_calls(value, 0);
+        self.expand(value, 0);
+    }
+
+    fn demand_indexed_calls(&mut self, value: &AcornValue, depth: u8) {
         if !self.indexed_definitions.is_empty() {
             value.visit_until(&mut |term| {
                 if let AcornValue::Application(call) = term {
@@ -947,6 +955,12 @@ impl PremiseIndex {
                                         term
                                     };
                                     if self.requested_calls.insert(key.clone()) {
+                                        // An instantiated definition can introduce a
+                                        // second indexed call absent from the query.
+                                        // Bound unfolding even for recursive definitions.
+                                        if depth<2 {
+                                            self.demand_indexed_calls(fact.value(),depth+1);
+                                        }
                                         self.output.push(fact);
                                     }
                                 }
@@ -957,7 +971,6 @@ impl PremiseIndex {
                 false
             });
         }
-        self.expand(value, 0);
     }
 
     fn expand(&mut self, value: &AcornValue, generation: u8) {
