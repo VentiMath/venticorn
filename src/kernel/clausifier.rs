@@ -126,7 +126,6 @@ impl<'a> Clausifier<'a> {
             // Two computed functions may be known equal only after
             // applying their definitions to a common argument. Retain the
             // shared witness for those comparisons, including composition.
-            #[cfg(feature = "direct_fn_neq")]
             if different
                 && !(matches!(left, AcornValue::Application(_))
                     && matches!(right, AcornValue::Application(_)))
@@ -1245,7 +1244,7 @@ fn predicate_comparison_matches_explicit_expansion() {
             let expected = reference
                 .convert_then_normalize(&expanded, false.into())
                 .unwrap();
-            if different && cfg!(feature = "direct_fn_neq") {
+            if different {
                 assert!(direct.map.synthetic_types().is_empty());
                 assert_eq!(reference.map.synthetic_types().len(), arity);
                 assert_eq!(actual.len(), 1);
@@ -1291,7 +1290,7 @@ fn invalid_application_shapes_return_errors_before_lowering() {
 
 #[cfg(test)]
 #[test]
-fn predicate_inequality_and_negated_equality_share_one_witness_tuple() {
+fn predicate_inequality_and_negated_equality_stay_direct() {
     let b = AcornType::Bool;
     let ty = AcornType::functional(vec![b.clone(), b.clone()], b);
     let f = |name: &str| AcornValue::constant(ModuleId(2), name.into(), vec![], ty.clone());
@@ -1302,22 +1301,14 @@ fn predicate_inequality_and_negated_equality_share_one_witness_tuple() {
     let direct = a.normalize_value(&neq, false).unwrap();
     assert_eq!(direct, b.normalize_value(&negated, false).unwrap());
     assert_eq!(a.map.synthetic_types(), b.map.synthetic_types());
-    if cfg!(feature = "direct_fn_neq") {
-        assert!(a.map.synthetic_types().is_empty());
-        assert_eq!(direct.len(), 1);
-        let [lit] = direct[0].literals.as_slice() else {
-            panic!()
-        };
-        assert!(!lit.positive && lit.left.args().is_empty() && lit.right.args().is_empty());
-        return;
-    }
-    assert_eq!(a.map.synthetic_types().len(), 2);
-    assert_eq!(direct.len(), 1);
-    let lit = &direct[0].literals[0];
-    assert!(!lit.positive);
-    assert_eq!(lit.left.args(), lit.right.args());
-    assert_eq!(lit.left.args().len(), 2);
-    assert_ne!(lit.left.args()[0], lit.left.args()[1]);
+    assert!(a.map.synthetic_types().is_empty());
+    let [clause] = direct.as_slice() else {
+        panic!()
+    };
+    let [lit] = clause.literals.as_slice() else {
+        panic!()
+    };
+    assert!(!lit.positive && lit.left.args().is_empty() && lit.right.args().is_empty());
 }
 
 #[cfg(test)]
