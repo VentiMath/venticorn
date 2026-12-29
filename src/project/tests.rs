@@ -949,3 +949,24 @@ fn dotted_library_paths_are_demand_loaded_and_cycles_fail() {
         assert!(p.get_env_by_id(id).is_none());
     }
 }
+
+#[test]
+fn qualified_proof_names_follow_only_the_current_dependency_closure() {
+    let mut p = Project::new_mock();
+    p.mock("/mock/root.ac", "axiom fact { true }");
+    p.mock("/mock/middle.ac", "import root");
+    p.mock("/mock/hidden.ac", "axiom secret { false }");
+    p.mock("/mock/client.ac", "import middle");
+    let hidden = p.expect_ok("hidden");
+    let root = p.expect_ok("root");
+    let middle = p.expect_ok("middle");
+    let client = p.expect_ok("client");
+    let scope = p.get_bindings(client).unwrap().proof_scope();
+    assert_eq!(p.library_module("middle", scope), Some(middle));
+    assert_eq!(p.library_module("root", scope), Some(root));
+    assert_eq!(p.library_module("hidden", scope), None);
+    assert_eq!(
+        p.library_module("root", p.get_bindings(hidden).unwrap().proof_scope()),
+        None
+    );
+}
