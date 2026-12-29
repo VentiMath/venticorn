@@ -617,3 +617,15 @@ fn inherited_members_link_to_the_public_base_page() {
     assert!(base.contains("## flag\n"));
     assert!(!base.contains("Inherited from"));
 }
+
+#[test]
+fn generated_eliminator_is_not_a_source_member() {
+    let mut project = Project::new_mock();
+    project.mock("/mock/unit.ac", "inductive Unit {\n only\n}");
+    project.expect_ok("unit");
+    let mut page = Vec::new();
+    DocGenerator::new(&project)
+        .document_type("unit", "Unit", &mut page)
+        .unwrap();
+    assert_eq!(prose(page), "# Unit\n\n## only\n");
+}

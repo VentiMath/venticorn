@@ -402,7 +402,9 @@ impl<'a> DocGenerator<'a> {
         let members: BTreeSet<_> = owner
             .declared_members(&data.name)
             .chain(scope.extension_names(data))
-            .filter(|name| public_member(name))
+            // Every inductive type has a compiler-generated match
+            // eliminator. It has no source declaration to document.
+            .filter(|name| *name != "match" && public_member(name))
             .collect();
         for member in members {
             self.section(&mut output, scope, scope.datatype_member_name(data, member))?;
