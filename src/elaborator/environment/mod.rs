@@ -57,6 +57,8 @@ pub struct Environment {
     /// The nodes structure is fundamentally linear.
     /// Each node depends only on the nodes before it.
     pub nodes: Vec<Node>,
+    // Written citations only. Structural facts may also be generated internally.
+    citations: Vec<(u32, String)>,
 
     // Source locations belong to this scope and must not follow cloned bindings.
     module_docs: String,
@@ -91,6 +93,7 @@ impl Environment {
             module_id,
             bindings: BindingMap::new(module_id),
             nodes: Vec::new(),
+            citations: Vec::new(),
             token_map: TokenMap::default(),
             module_docs: String::new(),
             in_preamble: true,
@@ -110,6 +113,7 @@ impl Environment {
             module_id: self.module_id,
             bindings: self.bindings.clone(),
             nodes: Vec::new(),
+            citations: Vec::new(),
             token_map: TokenMap::default(),
             module_docs: String::new(),
             in_preamble: false,
@@ -213,6 +217,24 @@ impl Environment {
     ) -> usize {
         let node = Node::new(project, self, structural, proposition, block);
         self.push_node(node)
+    }
+
+    fn record_citation(&mut self, statement: &Statement) {
+        let text = statement
+            .to_string()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.citations.push((statement.first_line() + 1, text));
+    }
+
+    pub(crate) fn visit_citations(&self, visit: &mut impl FnMut(u32, &str)) {
+        for (line, text) in &self.citations {
+            visit(*line, text);
+        }
+        for block in self.nodes.iter().filter_map(Node::block) {
+            block.env.visit_citations(visit);
+        }
     }
 
     /// Insert a node after its construction and admission checks are complete.

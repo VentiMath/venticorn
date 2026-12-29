@@ -803,6 +803,9 @@ impl Environment {
         }
         let index = self.push_node(node);
         self.add_node_lines(index, &statement.range());
+        if is_citation {
+            self.record_citation(statement);
+        }
         if let Some(name) = theorem {
             self.bindings.mark_as_theorem_named(&name);
         }
@@ -3162,6 +3165,7 @@ impl Environment {
         self.includes_explicit_false = proposition.value == AcornValue::Bool(false);
         if citation {
             let proposition = self.bindings.expand_citation(proposition, project);
+            self.record_citation(statement);
             self.push_node(Node::structural(project, self, proposition));
             self.add_other_lines(statement);
         } else {

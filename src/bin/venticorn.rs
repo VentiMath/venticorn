@@ -47,6 +47,8 @@ struct Args {
 enum Command {
     /// List library modules in import order without verifying them.
     List,
+    /// List citation statements in source order without running proof search.
+    Citations,
     /// Remove redundant proof steps in a module, or the whole library if omitted.
     Clean { module: Option<String> },
     /// Start the language server.
@@ -136,6 +138,15 @@ fn main() -> ExitCode {
     let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
     let mut supplied = None;
     match args.command {
+        Some(Command::Citations) => {
+            return match list_citations(args.verification.library()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("Could not list citations. {message}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Some(Command::List) => {
             let result = std::env::current_dir()
                 .map_err(|e| e.to_string())
@@ -337,6 +348,39 @@ fn main() -> ExitCode {
         return verifier.with_line(line).with_print_proof(true).run();
     }
     verifier.run()
+}
+
+fn list_citations(library: Option<&std::path::Path>) -> Result<(), String> {
+    use std::io::{self, Write};
+    let start = std::env::current_dir().map_err(|e| e.to_string())?;
+    let mut project = match library {
+        Some(path) => Project::from_library_root(start.join(path)),
+        None => Project::new_from_directory_search(&start),
+    }
+    .map_err(|e| e.to_string())?;
+    project.set_cache_policy(venticorn::persistent_cache::CachePolicy::Disabled);
+    project.add_src_targets().map_err(|e| e.to_string())?;
+    let errors = project.errors();
+    if !errors.is_empty() {
+        return Err(errors
+            .into_iter()
+            .map(|(id, error)| {
+                let path = project.path_from_module_id(id).unwrap_or_default();
+                format!("{}: {error}", path.display())
+            })
+            .collect::<Vec<_>>()
+            .join("\n"));
+    }
+    let mut out = io::stdout().lock();
+    for c in project.citation_statements() {
+        if let Err(e) = writeln!(out, "{}:{}: {}", c.path, c.line, c.text) {
+            if e.kind() == io::ErrorKind::BrokenPipe {
+                break;
+            }
+            return Err(e.to_string());
+        }
+    }
+    Ok(())
 }
 
 fn generate_docs(
