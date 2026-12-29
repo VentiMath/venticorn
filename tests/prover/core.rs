@@ -924,15 +924,10 @@ fn generate_a_ground_implication() {
     );
 
     let proof = checked_concrete_proof(&mut p, "main", "goal");
-    // In single-conclusion mode the hypotheses are projections of a
-    // defined conjunction. Both projections and the rule must replay.
-    if cfg!(feature = "nocnf") {
-        let mut lines = proof.direct.clone();
-        lines.sort();
-        assert_eq!(lines, ["f(y)", "g(y)", "not g(y) or not f(y) or h(y)"]);
-    } else {
-        assert_eq!(proof.direct, ["not g(y) or not f(y) or h(y)"]);
-    }
+    // Both projections of the defined conjunction and the rule must replay.
+    let mut lines = proof.direct.clone();
+    lines.sort();
+    assert_eq!(lines, ["f(y)", "g(y)", "not g(y) or not f(y) or h(y)"]);
     assert!(proof.indirect.is_empty());
 }
 
