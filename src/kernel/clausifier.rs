@@ -108,7 +108,7 @@ impl<'a> Clausifier<'a> {
     /// its definition and the assertion to the prover. Nested connectives
     /// still use both implications when another clause needs that head.
     fn single_conclusion(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
-        if let Some(row) = self.shallow(value)? {
+        if let Some(row) = self.try_inline_literal_body(value)? {
             return Ok(row.into_clauses());
         }
         self.clauses(value)
@@ -224,7 +224,7 @@ impl<'a> Clausifier<'a> {
     /// A propositional clause can bypass compound term conversion.
     /// Bail out before mutating the stack or allocating names. Functional
     /// comparisons must still emit pointwise facts on the full path.
-    fn shallow(&self, value: &AcornValue) -> Result<Option<Cnf>, String> {
+    fn try_inline_literal_body(&self, value: &AcornValue) -> Result<Option<Cnf>, String> {
         use crate::acorn_value::BinaryOp;
         let mut pending = vec![value];
         let mut out = Cnf::false_value();
@@ -325,7 +325,7 @@ impl<'a> Clausifier<'a> {
                             return Ok(branch(x, left)?.or(branch(y, right)?));
                         }
                     }
-                    if let Some(row) = self.shallow(value)? {
+                    if let Some(row) = self.try_inline_literal_body(value)? {
                         return Ok(row);
                     }
                 }
@@ -1551,14 +1551,17 @@ fn shallow_clauses_match_signed_lowering_and_fall_back_before_binding() {
     let v = AcornValue::or(a.clone(), AcornValue::or(a.clone().negate(), a.clone()));
     let mut c = Clausifier::new(&mut k);
     assert_eq!(
-        c.shallow(&v).unwrap().unwrap(),
+        c.try_inline_literal_body(&v).unwrap().unwrap(),
         c.term_cnf(&v, false).unwrap()
     );
     let quantified = AcornValue::exists(
         vec![AcornType::Bool],
         AcornValue::Variable(0, AcornType::Bool),
     );
-    assert!(c.shallow(&AcornValue::or(a, quantified)).unwrap().is_none());
+    assert!(c
+        .try_inline_literal_body(&AcornValue::or(a, quantified))
+        .unwrap()
+        .is_none());
     assert!(c.stack.is_empty());
     assert!(k.map.synthetic_types().is_empty());
 }
