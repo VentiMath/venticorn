@@ -1419,8 +1419,26 @@ impl Project {
         scope: &crate::proof_scope::ProofScope,
     ) -> Option<ModuleId> {
         let id = *self.module_map.get(&ModuleRef::named(name))?;
-        (scope.imports().contains(&id) || self.dependencies_in_scope(scope).contains(&id))
-            .then_some(id)
+        if scope.imports().contains(&id) {
+            return Some(id);
+        }
+        // This is a visibility query, not a request for facts in load
+        // order. Only traverse imports reachable from this lexical scope.
+        let mut pending = scope.imports().to_vec();
+        let mut seen = HashSet::new();
+        while let Some(next) = pending.pop() {
+            if !seen.insert(next) {
+                continue;
+            }
+            if let Some(env) = self.get_env_by_id(next) {
+                let imports = env.bindings.proof_scope().imports();
+                if imports.contains(&id) {
+                    return Some(id);
+                }
+                pending.extend_from_slice(imports);
+            }
+        }
+        None
     }
 
     pub fn get_module_by_ref(&self, module_ref: &ModuleRef) -> &Module {
