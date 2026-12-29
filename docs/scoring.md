@@ -71,3 +71,8 @@ Evaluation counts inconsistent assumptions as a decisive search outcome
 and prints their count separately. Subtract that count from the solved
 total to compare successful proofs alone. Ordinary verification continues
 to flag unexpected inconsistencies.
+
+Use `--trace-out run.jsonl` to record the activated clauses of successful
+searches. The v2 trace stores the ordered feature names once in
+`run.meta.json`. Each row records a numeric vector and whether the step
+participated in the final proof. Choose a fresh name for each run.

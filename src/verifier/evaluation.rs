@@ -367,10 +367,35 @@ struct TraceRow<'a> {
 }
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
+const TRACE_SCHEMA: &str = "acorn-activated-step-trace-v2";
+const TRACE_FEATURE_VECTOR: [&str; 9] = [
+    "is_contradiction",
+    "atom_count",
+    "is_counterfactual",
+    "is_hypothetical",
+    "is_factual",
+    "is_assumption",
+    "is_negated_goal",
+    "proof_size",
+    "depth",
+];
 struct TraceOutput(std::sync::Mutex<BufWriter<File>>);
 impl TraceOutput {
     fn create(path: &Path) -> io::Result<Self> {
+        let meta_path = path.with_extension("meta.json");
         let file = File::create_new(path)?;
+        let save_metadata = || -> io::Result<()> {
+            let mut meta = File::create_new(meta_path)?;
+            let data =
+                serde_json::json!({"schema": TRACE_SCHEMA, "feature_vector":TRACE_FEATURE_VECTOR});
+            serde_json::to_writer(&mut meta, &data)?;
+            meta.flush()
+        };
+        if let Err(e) = save_metadata() {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(e);
+        }
         Ok(Self(std::sync::Mutex::new(BufWriter::new(file))))
     }
     fn write(&self, search: &TraceSearch<'_>, processor: &Processor) -> io::Result<()> {
@@ -384,7 +409,7 @@ impl TraceOutput {
             serde_json::to_writer(
                 &mut *out,
                 &TraceRow {
-                    schema: "acorn-activated-step-trace-v1",
+                    schema: TRACE_SCHEMA,
                     search,
                     activation_index,
                     used_in_final_proof,

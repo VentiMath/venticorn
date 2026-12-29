@@ -600,7 +600,6 @@ impl SearchState {
                 rule: step.rule.name().to_string(),
                 truthiness: format!("{:?}", step.truthiness).to_ascii_lowercase(),
                 feature_vector: features.to_floats(),
-                features,
             });
         }
         if step.clause.is_impossible() {
@@ -2373,7 +2372,6 @@ pub(crate) struct Activation {
     rule: String,
     truthiness: String,
     feature_vector: [f32; 9],
-    features: super::features::Features,
 }
 impl Processor {
     pub(crate) fn enable_trace(&mut self) {
