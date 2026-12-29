@@ -54,7 +54,7 @@ struct RunOptions {
     line: Option<u32>,
     range_end: Option<u32>,
     certificate: Option<crate::certificate::Certificate>,
-    verbose: bool,
+    print_proof: bool,
     dataset: bool,
     fail_fast: bool,
     reprove: bool,
@@ -123,9 +123,14 @@ impl Verifier {
     }
 
     /// Deliver proof output through the same handler as other build messages.
-    pub fn with_verbose(mut self, enabled: bool) -> Self {
-        self.options.verbose = enabled;
+    pub fn with_print_proof(mut self, enabled: bool) -> Self {
+        self.options.print_proof = enabled;
         self
+    }
+
+    /// Compatibility spelling for final proof output.
+    pub fn with_verbose(self, enabled: bool) -> Self {
+        self.with_print_proof(enabled)
     }
 
     /// Supply proof lines for one selected obligation in strict replay mode.
@@ -365,7 +370,7 @@ impl PreparedVerification<'_> {
             crate::builder::Builder::for_project(project, |event| handler(project, event));
         builder.include_declarations = !print_stats;
         builder.log_when_slow = self.filtered;
-        builder.verbose = self.options.verbose;
+        builder.verbose = self.options.print_proof;
         builder.exit_on_warning = self.options.fail_fast;
         builder.timeout = self.options.timeout;
         builder.fresh_certificates = self.options.reprove;
