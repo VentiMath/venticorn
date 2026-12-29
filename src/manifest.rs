@@ -14,7 +14,8 @@ use std::path::Path;
 // A direct disequality and a pointwise witness have different premises.
 // Only explicit witness declarations can bind names in a certificate.
 // Direct forwarders now share a normal form with the function they call.
-const VERSION: u32 = 22 + cfg!(feature = "nocnf") as u32;
+// Compound facts now use the same checked definition in every build.
+const VERSION: u32 = 24;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

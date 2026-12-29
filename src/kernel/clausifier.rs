@@ -94,11 +94,7 @@ impl<'a> Clausifier<'a> {
     /// Only facts expand function equality. Proof claims retain the
     /// original typed literal and cannot allocate new witnesses.
     pub(crate) fn fact_clauses(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
-        let mode = if cfg!(feature = "nocnf") {
-            TermLoweringMode::SingleConclusion
-        } else {
-            TermLoweringMode::Distribute
-        };
+        let mode = TermLoweringMode::SingleConclusion;
         self.lower_fact(value, mode)
     }
 
