@@ -75,14 +75,14 @@ enum Command {
         #[arg(long)]
         line: Option<u32>,
     },
-    /// Search for fresh proofs. Saving the results requires --write-cache.
+    /// Search for fresh proofs. Saving the results requires --save-results.
     Reprove {
         /// Restrict one selected line to the given one-based obligation.
         #[arg(long)]
         goal: Option<std::num::NonZeroUsize>,
         /// Save checked certificates for whole modules after successful search.
-        #[arg(long)]
-        write_cache: bool,
+        #[arg(long = "save-results", alias = "write-cache")]
+        save_results: bool,
         target: Option<String>,
         position: Option<u32>,
         /// Stop after the first unsuccessful goal.
@@ -251,7 +251,7 @@ fn main() -> ExitCode {
         }
         Some(Command::Reprove {
             goal,
-            write_cache,
+            save_results,
             mut target,
             position,
             fail_fast,
@@ -264,7 +264,7 @@ fn main() -> ExitCode {
             let verifier = args
                 .verification
                 .reprove(target)
-                .with_reprove_output(write_cache)
+                .with_reprove_output(save_results)
                 .with_goal_index(goal)
                 .with_range_end(end)
                 .with_fail_fast(fail_fast)
