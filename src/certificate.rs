@@ -589,8 +589,17 @@ impl Certificate {
                     .map_err(CheckError::Normalization)?;
             }
         }
+        Self::reconstruct_claim(symbols, &value, code)
+    }
+
+    /// Reconstruct an evaluated claim without adding declarations to the proof scope.
+    fn reconstruct_claim(
+        symbols: &crate::kernel::kernel_context::KernelContext,
+        value: &AcornValue,
+        code: &str,
+    ) -> Result<ParsedStep, CheckError> {
         if let Some((premise, instance)) = symbols
-            .applied_premise(&value)
+            .applied_premise(value)
             .map_err(CheckError::Normalization)?
         {
             return Ok(ParsedStep::Application { premise, instance });
@@ -599,10 +608,10 @@ impl Certificate {
         // lifter still handles closures nested in ground arguments, and a
         // literal true is a no-op rather than a new piece of evidence.
         let clauses = if value.contains_lambda() || matches!(value, AcornValue::Bool(_)) {
-            symbols.proof_clauses(&value)
+            symbols.proof_clauses(value)
         } else {
             symbols
-                .value_to_exact_clauses(&value)
+                .value_to_exact_clauses(value)
                 .map_err(|why| format!("invalid explicit claim {code:?}: {why}"))
         }
         .map_err(CheckError::Normalization)?;
