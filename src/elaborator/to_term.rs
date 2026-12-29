@@ -50,16 +50,13 @@ fn lower<'a>(value: &'a Value, depth: usize) -> Result<ValueTerm<'a>, &'static s
         }
         Not(x) => op(Logic::Not).apply(sub(x)?)?,
         Binary(kind, x, y) => {
-            let (sym, mut left) = match kind {
-                BinaryOp::And => (Logic::And, sub(x)?),
-                BinaryOp::Or | BinaryOp::Implies => (Logic::Or, sub(x)?),
-                BinaryOp::Equals | BinaryOp::NotEquals => (Logic::Eq, sub(x)?),
-            };
-            if *kind == BinaryOp::Implies {
+            let (sym, negative) = binary_head(*kind);
+            let mut left = sub(x)?;
+            if negative && sym == Logic::Or {
                 left = op(Logic::Not).apply(left)?;
             }
             let pair = op(sym).apply(left)?.apply(sub(y)?)?;
-            if *kind == BinaryOp::NotEquals {
+            if negative && sym == Logic::Eq {
                 op(Logic::Not).apply(pair)?
             } else {
                 pair
@@ -312,4 +309,40 @@ fn lambda_arguments_after_conditionals_are_values() {
     assert_eq!(quote(&to_term(&value).unwrap()).unwrap(), value);
     let malformed = Expression::atom(Head::Boolean(false));
     assert!(quote(&malformed.clone().apply(malformed).unwrap()).is_err());
+}
+
+/// A lazy view of the logical term at a normalization boundary. Keep
+/// operand values borrowed for typed applications and witness capture.
+/// An implication is a disjunction with a negative first operand.
+#[derive(Clone, Copy)]
+pub(crate) enum Formula<'a> {
+    Connective(Logic, &'a Value, bool, &'a Value),
+    Conditional(&'a Value, &'a Value, &'a Value),
+    Negative(&'a Value),
+    Quantified(bool, &'a [Type], &'a Value),
+    Leaf(&'a Value),
+}
+impl<'a> Formula<'a> {
+    pub(crate) fn view(value: &'a Value) -> Self {
+        match value {
+            Value::Binary(op, x, y) => {
+                let (logic, negative) = binary_head(*op);
+                Self::Connective(logic, x, negative, y)
+            }
+            Value::Not(body) => Self::Negative(body),
+            Value::IfThenElse(c, x, y) => Self::Conditional(c, x, y),
+            Value::ForAll(types, body) => Self::Quantified(true, types, body),
+            Value::Exists(types, body) => Self::Quantified(false, types, body),
+            _ => Self::Leaf(value),
+        }
+    }
+}
+fn binary_head(op: BinaryOp) -> (Logic, bool) {
+    match op {
+        BinaryOp::And => (Logic::And, false),
+        BinaryOp::Or => (Logic::Or, false),
+        BinaryOp::Implies => (Logic::Or, true),
+        BinaryOp::Equals => (Logic::Eq, false),
+        BinaryOp::NotEquals => (Logic::Eq, true),
+    }
 }
