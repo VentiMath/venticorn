@@ -5001,3 +5001,32 @@ theorem let_satisfy_subspace_witness[T: TopologicalSpace](
 "#,
     );
 }
+
+#[test]
+fn a_class_restricted_equality_cannot_be_used_at_an_arbitrary_type() {
+    let f = Fixture::new("reject_4374");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+typeclass T: Small {
+    marker: Bool
+}
+
+let f[T]: Bool = axiom
+let g[T]: Bool = axiom
+
+axiom same_on_small[T: Small] {
+    f[T] = g[T]
+}
+
+theorem bad {
+    f[Bool] = g[Bool]
+}
+"#,
+    )
+    .unwrap();
+    let output = f.run(&["--no-cache", "main"]);
+    let report = text(&output);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(report.contains("bad could not be verified"), "{report}");
+}
