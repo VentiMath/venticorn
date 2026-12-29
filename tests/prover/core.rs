@@ -924,10 +924,9 @@ fn generate_a_ground_implication() {
     );
 
     let proof = checked_concrete_proof(&mut p, "main", "goal");
-    // Both projections of the defined conjunction and the rule must replay.
-    let mut lines = proof.direct.clone();
-    lines.sort();
-    assert_eq!(lines, ["f(y)", "g(y)", "not g(y) or not f(y) or h(y)"]);
+    // Both projections are already premises. Replay needs only the rule
+    // specialized to y, with no redundant copies of either projection.
+    assert_eq!(proof.direct, ["not g(y) or not f(y) or h(y)"]);
     assert!(proof.indirect.is_empty());
 }
 

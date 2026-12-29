@@ -1047,13 +1047,38 @@ fn sibling_binders_keep_distinct_variables_when_distributed() {
         )
     };
     let mut n = KernelContext::new();
-    let clauses = n
-        .normalize_value(&AcornValue::or(each(), each()), false)
-        .unwrap();
-    assert_eq!(clauses.len(), 1);
-    let literals = &clauses[0].literals;
+    let value = AcornValue::or(each(), each());
+    // Proofs always distribute, including when facts use closed predicates.
+    let distributed = n.proof_condition(&value).unwrap();
+    assert_eq!(distributed.len(), 1);
+    let literals = &distributed[0].literals;
     assert_eq!(literals.len(), 2);
     assert_ne!(literals[0].left.head(), literals[1].left.head());
+
+    let facts = n.normalize_value(&value, false).unwrap();
+    if cfg!(feature = "kfc") {
+        // Each binder has its own predicate and both defining implications.
+        assert_eq!(facts.len(), 5);
+        let conclusion = &facts[4];
+        assert!(!conclusion.has_any_variable());
+        assert_eq!(conclusion.literals.len(), 2);
+        for literal in &conclusion.literals {
+            let definitions: Vec<_> = facts[..4]
+                .iter()
+                .filter(|row| row.literals.iter().any(|l| l.left == literal.left))
+                .collect();
+            assert_eq!(definitions.len(), 2);
+            assert_eq!(
+                definitions
+                    .iter()
+                    .filter(|row| row.has_any_variable())
+                    .count(),
+                1
+            );
+        }
+    } else {
+        assert_eq!(facts, distributed);
+    }
 }
 #[test]
 fn monomorphs_are_reserved_before_term_decoding() {

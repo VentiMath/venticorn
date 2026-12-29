@@ -16,7 +16,8 @@ use std::path::Path;
 // Direct forwarders now share a normal form with the function they call.
 // Compound facts now use the same checked definition in every build.
 // A reader must recheck certificates when switching quantifier policies.
-const VERSION: u32 = if cfg!(feature = "kfc") { 26 } else { 25 };
+// Inline projections eliminate a private symbol from asserted pairs.
+const VERSION: u32 = if cfg!(feature = "kfc") { 28 } else { 27 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
