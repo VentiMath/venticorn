@@ -206,6 +206,14 @@ impl Term {
         self.head == Atom::True
     }
 
+    pub(crate) fn boolean_data(value: bool) -> Self {
+        if value {
+            Self::new_true()
+        } else {
+            Self::atom(BOOL, Atom::Symbol(crate::atom::Symbol::False))
+        }
+    }
+
     pub fn new_true() -> Term {
         Term::atom(BOOL, Atom::True)
     }

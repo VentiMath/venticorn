@@ -44,7 +44,11 @@ impl KernelContext {
         let term_type = self.map.get_closed_type(&application_type)?;
         let parts = application
             .iter_spine()
-            .map(|part| self.bound_term(part, bindings))
+            .enumerate()
+            .map(|(i, part)| match part {
+                AcornValue::Bool(b) if i > 0 => Ok(Term::boolean_data(*b)),
+                _ => self.bound_term(part, bindings),
+            })
             .collect::<Result<Vec<_>, _>>()?;
         Term::from_spine(parts, term_type)
     }

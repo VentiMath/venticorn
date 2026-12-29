@@ -2114,3 +2114,21 @@ fn witness_keys_sort_tied_literals_after_restoring_witness_slots() {
     assert_eq!(key("c0(s0) or c0(s1)"), key("c0(s1) or c0(s0)"));
     assert_ne!(key("c0(s0) or c1(s1)"), key("c0(s1) or c1(s0)"));
 }
+
+#[test]
+fn false_as_data_round_trips_without_a_witness() {
+    let f = AcornValue::constant(
+        ModuleId(2),
+        "f".into(),
+        vec![],
+        AcornType::functional(vec![AcornType::Bool], AcornType::Bool),
+    );
+    let v = AcornValue::apply(f, vec![AcornValue::Bool(false)]);
+    let mut k = KernelContext::new();
+    let cs = k.normalize_value(&v, true).unwrap();
+    assert_eq!(cs.len(), 1);
+    assert_eq!(k.witness_counts(), (0, 0));
+    assert_eq!(k.denormalize(&cs[0]), v);
+    assert_eq!(k.proof_condition(&v).unwrap(), cs);
+    assert_eq!(k.value_to_exact_term(&v).unwrap(), cs[0].literals[0].left);
+}
