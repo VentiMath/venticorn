@@ -74,6 +74,7 @@ fn theorem_parameter_collisions_are_errors_instead_of_panics() {
     for source in [
         "theorem f(f: Bool) { f or not f }",
         "theorem f<f>(value: f) { value = value }",
+        "theorem f[f: Bool] { f or not f }",
     ] {
         let mut env = Environment::new_test();
         let statement = Statement::parse_str(source).unwrap();
