@@ -911,7 +911,7 @@ impl VerificationArgs {
         verifier.options.force_search = self.force_search;
         verifier.options.update_version = self.update_version;
         verifier.options.check_jobs = self.jobs.or_else(|| {
-            if replay {
+            if replay || verifier.target.is_none() {
                 std::thread::available_parallelism().ok()
             } else {
                 None
@@ -950,4 +950,16 @@ fn throughput_uses_only_verification_time_and_omits_empty_samples() {
     assert_eq!(times.certificates_per_second(0), None);
     assert_eq!(times.certificates_per_second(12), Some(4.0));
     assert_eq!(times.total(), Duration::from_secs(6));
+}
+
+#[test]
+fn bare_verification_prepares_modules_in_parallel() {
+    let v = VerificationArgs::default().verifier();
+    assert_eq!(
+        v.options.check_jobs,
+        std::thread::available_parallelism().ok()
+    );
+    let jobs = std::num::NonZeroUsize::new(2);
+    let v = VerificationArgs::default().replay_jobs(jobs).verifier();
+    assert_eq!(v.options.check_jobs, jobs);
 }
