@@ -588,7 +588,9 @@ impl ProjectBuild<'_, '_, '_> {
             })?;
         }
         self.builder.log_certificate(&cert);
-        proofs.output.certs.push(cert);
+        if !self.reverify || !self.builder.discard_replayed_proofs {
+            proofs.output.certs.push(cert);
+        }
         self.builder.certificate_finished(goal);
         Ok(true)
     }
@@ -946,6 +948,7 @@ impl ProjectBuild<'_, '_, '_> {
         let operation = self.builder.operation;
         let timed = self.builder.module_timings.is_some();
         let declarations = self.builder.include_declarations;
+        let discard = self.builder.discard_replayed_proofs;
         let results: Vec<_> = (0..modules.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
@@ -960,6 +963,7 @@ impl ProjectBuild<'_, '_, '_> {
                         let mut events = vec![];
                         let mut worker = Builder::new(|e| events.push(e));
                         worker.reverify = true;
+                        worker.discard_replayed_proofs = discard;
                         worker.include_declarations = declarations;
                         worker.module_timings = timed.then(Vec::new);
                         worker.check_hashes = false;
@@ -1154,7 +1158,9 @@ impl ProjectBuild<'_, '_, '_> {
             let proofs = certificates
                 .as_mut()
                 .expect("certificate mode checked at build start");
-            proofs.output.certs.reserve(count);
+            if !self.builder.discard_replayed_proofs {
+                proofs.output.certs.reserve(count);
+            }
             for node in env.iter_goals() {
                 if self.builder.stop_if_requested(&project.build_stopped) {
                     break;

@@ -93,6 +93,9 @@ pub struct Builder<'a> {
     /// Require saved certificates for this run, even on a writable project.
     pub reverify: bool,
     pub(crate) check_jobs: usize,
+    // The CLI reports strict replay results without exporting a proof store.
+    // Library builders and certificate generation retain their outputs.
+    pub(crate) discard_replayed_proofs: bool,
     pub(crate) cert_override: Option<crate::certificate::Certificate>,
     /// Stop a speculative build when a proof fails. Never publish partial results.
     pub(crate) exit_on_warning: bool,
@@ -277,6 +280,7 @@ impl<'a> Builder<'a> {
             verbose: false,
             reverify: false,
             check_jobs: 1,
+            discard_replayed_proofs: false,
             cert_override: None,
             exit_on_warning: false,
             fresh_certificates: false,
