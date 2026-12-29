@@ -138,17 +138,15 @@ impl Environment {
                         return Err(op.error("transport requires an ordinary let binding"));
                     }
                     let evaluator = self.evaluator(project);
-                    let input = evaluator.evaluate_value(operand, None)?;
+                    let mut stack = Stack::new();
+                    stack.collect_goals(goals.clone());
+                    let input = evaluator.evaluate_value_with_stack(&mut stack, operand, None)?;
+                    input.validate().map_err(|e| op.error(&e))?;
                     let mut requirements = Vec::new();
                     let value = evaluator.transport(input, &ty, op, 0, &mut requirements, 0)?;
                     value.validate().map_err(|e| op.error(&e))?;
                     if let Some(check) = requirements.into_iter().reduce(AcornValue::and) {
-                        let claim = Proposition::monomorphic(
-                            check,
-                            Source::anonymous(self.module_id, range, self.depth),
-                        )
-                        .map_err(|e| op.error(&e))?;
-                        self.push_node(Node::claim(project, self, claim));
+                        goals.borrow_mut().push((range, check));
                     }
                     Some(value)
                 } else {
