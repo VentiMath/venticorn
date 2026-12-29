@@ -206,6 +206,9 @@ impl PassiveSet {
     /// On a sampling turn, look up the best deep step in the same tree.
     /// Keep the default order on a tie, or if the queue has a contradiction.
     pub(super) fn pop_next(&mut self, sample_deep: bool) -> Option<ProofStep> {
+        self.pop_scored(sample_deep).map(|(step, _)| step)
+    }
+    pub(super) fn pop_scored(&mut self, sample_deep: bool) -> Option<(ProofStep, bool)> {
         let alternative = if sample_deep {
             let (best, _) = self.queue.last()?;
             if best.is_shallow() {
@@ -231,7 +234,7 @@ impl PassiveSet {
             self.all_shallow = false;
         }
         match self.clauses[id].take() {
-            Some((step, _)) => Some(step),
+            Some((step, _)) => Some((step, score.is_shallow())),
             None => panic!("Queue and clauses are out of sync"),
         }
     }
@@ -392,10 +395,15 @@ mod tests {
         let mut ordinary = queue.clone();
         assert_eq!(ordinary.pop().unwrap().depth, 0);
         assert!(ordinary.all_shallow);
-        assert_eq!(queue.pop_next(true).unwrap().depth, 3);
+        let (step, shallow) = queue.pop_scored(true).unwrap();
+        assert_eq!(step.depth, 3);
+        assert!(!shallow);
         assert!(!queue.all_shallow);
         assert!(!queue.can_pop_shallow());
-        assert_eq!(queue.pop().unwrap().depth, 0);
+        let (step, shallow) = queue.pop_scored(false).unwrap();
+        assert_eq!(step.depth, 0);
+        assert!(shallow);
+        assert!(!queue.all_shallow);
         assert_eq!(queue.pop_next(true).unwrap().depth, 2);
         assert!(queue.is_empty());
 
