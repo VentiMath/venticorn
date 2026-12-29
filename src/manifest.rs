@@ -15,7 +15,8 @@ use std::path::Path;
 // Only explicit witness declarations can bind names in a certificate.
 // Direct forwarders now share a normal form with the function they call.
 // Compound facts now use the same checked definition in every build.
-const VERSION: u32 = 24;
+// A reader must recheck certificates when switching quantifier policies.
+const VERSION: u32 = if cfg!(feature = "kfc") { 26 } else { 25 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

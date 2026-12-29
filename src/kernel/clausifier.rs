@@ -253,6 +253,30 @@ impl<'a> Clausifier<'a> {
         }
         Ok(Some(out))
     }
+    // Use a closed predicate for a positive universal below a connective.
+    // Its checked definition supplies both polarities. Never introduce an
+    // inhabitant of an uncertain domain or allocate names while reading claims.
+    fn branch_cnf(&mut self, value: &AcornValue, negative: bool) -> Result<Cnf, String> {
+        #[cfg(feature = "kfc")]
+        if !negative
+            && self.stack.is_empty()
+            && self.external_vars.is_empty()
+            && matches!(self.symbols, Symbols::Facts(_))
+        {
+            if let AcornValue::ForAll(types, body) = value {
+                if body.is_term()
+                    && types
+                        .iter()
+                        .all(|t| self.symbols.get().proof_scope().inhabited(t))
+                {
+                    let term = self.define_boolean(value)?;
+                    return Ok(Cnf::from_literal(Literal::positive(term)));
+                }
+            }
+        }
+        self.term_cnf(value, negative)
+    }
+
     fn term_cnf(&mut self, value: &AcornValue, negate: bool) -> Result<Cnf, String> {
         use crate::elaborator::to_term::Formula;
         use crate::kernel::logic::Logic;
@@ -299,8 +323,8 @@ impl<'a> Clausifier<'a> {
                         return Ok(row);
                     }
                 }
-                let a = self.term_cnf(x, negate ^ negative)?;
-                let b = self.term_cnf(y, negate)?;
+                let a = self.branch_cnf(x, negate ^ negative)?;
+                let b = self.branch_cnf(y, negate)?;
                 Ok(if (op == Logic::And) ^ negate {
                     a.and(b)
                 } else {
@@ -1665,4 +1689,32 @@ fn mixed_function_comparisons_use_one_point_in_either_order() {
         assert_eq!(a, b);
         assert!(a.has_synthetic());
     }
+}
+
+#[test]
+fn a_leading_universal_still_supplies_a_clause_variable() {
+    let value = AcornValue::forall(
+        vec![AcornType::Bool],
+        AcornValue::Variable(0, AcornType::Bool),
+    );
+    let mut kernel = KernelContext::new();
+    let rows = Clausifier::new(&mut kernel).fact_clauses(&value).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].has_any_variable());
+    assert!(!rows[0].has_synthetic());
+}
+
+#[test]
+fn only_facts_may_define_a_closed_universal_in_a_branch() {
+    let value = AcornValue::forall(
+        vec![AcornType::Bool],
+        AcornValue::Variable(0, AcornType::Bool),
+    );
+    let mut kernel = KernelContext::new();
+    let mut c = Clausifier::new(&mut kernel);
+    let row = c.branch_cnf(&value, false).unwrap().into_clauses();
+    assert_eq!(row[0].has_synthetic(), cfg!(feature = "kfc"));
+    assert_eq!(c.definitions.is_empty(), !cfg!(feature = "kfc"));
+    let mut proof = Clausifier::proof(&kernel);
+    assert!(proof.branch_cnf(&value, false).unwrap().into_clauses()[0].has_any_variable());
 }
