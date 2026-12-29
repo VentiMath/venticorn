@@ -4529,3 +4529,43 @@ theorem mapper_image_attribute[T, U](
 "#,
     );
 }
+
+#[test]
+fn preserve_the_scrutinee_index_in_a_generic_match() {
+    check_fresh_replay(
+        "4366_0",
+        r#"
+type Nat: axiom
+let lt: (Nat, Nat) -> Bool = axiom
+let zero: Nat = axiom
+
+structure Fin[n: Nat] {
+    value: Nat
+} constraint {
+    lt(value, n)
+}
+
+inductive Maybe[T] {
+    none
+    some(T)
+}
+
+define maybe_fin(n: Nat) -> Maybe[Fin[n]] {
+    Maybe.none
+}
+
+define value_or_zero(n: Nat) -> Nat {
+    match maybe_fin(n) {
+        Maybe.none {
+            zero
+        }
+        Maybe.some(t) {
+            t.value
+        }
+    }
+}
+
+theorem match_type(n: Nat) { value_or_zero(n) = value_or_zero(n) }
+"#,
+    );
+}

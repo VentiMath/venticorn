@@ -361,3 +361,11 @@ fn returning_a_curried_function_cannot_exchange_outer_indices() {
     env.add("type Nat: axiom\ntype Fin[n: Nat]: axiom");
     env.bad("define wrong(n: Nat, m: Nat) -> Fin[n] -> Bool -> Fin[m] { function(x: Fin[n]) { function(y: Bool) { x } } }");
 }
+
+#[test]
+fn a_match_payload_retains_the_scrutinees_index() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom\ntype Fin[n: Nat]: axiom\ninductive Maybe[T] {\n none\n some(T)\n}");
+    env.add("define unwrap(n: Nat, x: Maybe[Fin[n]], fallback: Fin[n]) -> Fin[n] { match x { Maybe.none { fallback } Maybe.some(t) { t } } }");
+    env.bad("define bad(n: Nat, m: Nat, x: Maybe[Fin[n]], fallback: Fin[m]) -> Fin[m] { match x { Maybe.none { fallback } Maybe.some(t) { t } } }");
+}
