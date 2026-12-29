@@ -634,3 +634,28 @@ instance Item: Marked
     project.expect_ok("main");
     assert_eq!(project.sync_build_report().status, BuildStatus::Warning);
 }
+
+#[test]
+fn a_specialized_boolean_argument_keeps_its_own_typeclass_parameter() {
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        r#"
+        typeclass F: Marked {
+            flag: Bool
+        }
+        define marked[F: Marked](b: Bool) -> Bool { F.flag or b }
+        let accepted[T]: T -> Bool = axiom
+        axiom all[T](x: T) { accepted[T](x) }
+        theorem goal[F: Marked] { accepted[Bool](marked[F](false)) }
+    "#,
+    );
+    project.expect_ok("main");
+    project.set_cache_policy(CachePolicy::Disabled);
+    let report = project.sync_build_report();
+    assert_eq!(report.status, BuildStatus::Good);
+    assert_eq!(
+        (report.goals_done, report.num_success, report.num_cached),
+        (1, 1, 0)
+    );
+}
