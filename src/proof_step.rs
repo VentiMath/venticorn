@@ -379,7 +379,7 @@ impl ProofStep {
         }
         if target.truthiness != Truthiness::Counterfactual {
             if simplifying {
-                return Fresh;
+                return if cfg!(feature = "dsr") { Deep } else { Fresh };
             }
             if pattern.truthiness == Truthiness::Factual
                 && target.truthiness == Truthiness::Hypothetical
@@ -1088,5 +1088,21 @@ fn expanding_a_hypothesis_consumes_one_opening() {
     assert_eq!(
         ProofStep::rewrite_status(1, &pattern, 2, &hypothesis, false),
         Shallow::Deep
+    );
+}
+
+#[test]
+fn reducing_a_premise_respects_the_rewrite_policy() {
+    let fact = ProofStep::mock("c0");
+    let mut target = ProofStep::mock("c1");
+    target.truthiness = Truthiness::Hypothetical;
+    let status = ProofStep::rewrite_status(1, &fact, 2, &target, true);
+    assert_eq!(
+        status,
+        if cfg!(feature = "dsr") {
+            Shallow::Deep
+        } else {
+            Shallow::Fresh
+        }
     );
 }
