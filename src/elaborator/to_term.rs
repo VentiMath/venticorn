@@ -190,6 +190,7 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
     }
     let (head, args) = t.spine();
     let mut args = args.into_iter();
+    let supplied = args.len();
     let mut next = || {
         args.next()
             .ok_or_else(|| String::from("missing argument"))
@@ -213,7 +214,17 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
             if op == Logic::Choose {
                 return Err("a choice requires an existential premise".into());
             }
+            // Equality without a domain cannot be reconstructed. A
+            // single typed argument determines the missing operand.
             let x = next()?;
+            if op == Logic::Eq && supplied == 1 {
+                let ty = x.get_type();
+                let index = scope.len().try_into().map_err(|_| "scope too large")?;
+                return Ok(Value::lambda(
+                    vec![ty.clone()],
+                    Value::equals(x, Value::Variable(index, ty)),
+                ));
+            }
             if op != Logic::Eq && !x.is_bool_type() {
                 return Err("expected a boolean operand".into());
             }
@@ -493,4 +504,24 @@ fn quoting_a_negated_quantifier_does_not_move_its_binder() {
     .negate();
     let result = quote(&to_term(&expr).unwrap()).unwrap();
     assert_eq!(result, Value::forall(vec![Type::Bool], x).negate());
+}
+
+#[test]
+fn partially_applied_equality_closes_over_the_first_argument() {
+    let op = Expression::atom(Head::Operator(Logic::Eq));
+    assert!(quote(&op).is_err());
+    let partial = op
+        .apply(Expression::atom(Head::Bound(0, &Type::Bool)))
+        .unwrap();
+    let term = Expression::atom(Head::Domain(&Type::Bool))
+        .lambda(partial)
+        .unwrap();
+    let var = |i| Value::Variable(i, Type::Bool);
+    assert_eq!(
+        quote(&term).unwrap(),
+        Value::lambda(
+            vec![Type::Bool],
+            Value::lambda(vec![Type::Bool], Value::equals(var(0), var(1)))
+        )
+    );
 }
