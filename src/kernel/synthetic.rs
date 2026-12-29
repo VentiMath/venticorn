@@ -1,13 +1,17 @@
 // Modified for Venticorn.
-use super::{AcornType, AtomId, Clause, Normalizer};
+use crate::{
+    acorn_type::AcornType,
+    atom::{Atom, AtomId},
+    clause::Clause,
+};
 use std::{collections::HashMap, sync::Arc};
 
 /// Exact normalized shape of a witness group within one normalizer.
 /// Types matter even if simplification removed every use of a witness.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SyntheticKey {
-    pub(super) types: Arc<[AcornType]>,
-    pub(super) clauses: Vec<Clause>,
+    pub(crate) types: Arc<[AcornType]>,
+    pub(crate) clauses: Vec<Clause>,
 }
 
 impl SyntheticKey {
@@ -17,7 +21,7 @@ impl SyntheticKey {
         }
         // Keep the shared binder slots fixed when sorting conjuncts. Never
         // reorder the original clauses, which carry proof-step positions.
-        let mut clauses: Vec<_> = Normalizer::generalize_witnesses(clauses, ids)?
+        let mut clauses: Vec<_> = generalize_witnesses(clauses, ids)?
             .into_iter()
             .map(|c| c.canonical_with_prefix(ids.len()))
             .collect();
@@ -34,11 +38,11 @@ impl SyntheticKey {
 /// symbols of any later normalization, including an identical statement.
 #[derive(Debug)]
 pub struct SyntheticDefinition {
-    pub(super) ids: Vec<AtomId>,
+    pub(crate) ids: Vec<AtomId>,
     // Share the exact declaration order with the lookup key, including
     // parameters absent from the normalized clauses.
-    pub(super) signatures: Arc<[AcornType]>,
-    pub(super) clauses: Vec<Clause>,
+    pub(crate) signatures: Arc<[AcornType]>,
+    pub(crate) clauses: Vec<Clause>,
 }
 
 impl std::fmt::Display for SyntheticDefinition {
@@ -73,18 +77,34 @@ impl SyntheticDefinition {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct WitnessIndex {
-    pub(super) by_id: HashMap<AtomId, Arc<SyntheticDefinition>>,
-    pub(super) by_shape: HashMap<SyntheticKey, Arc<SyntheticDefinition>>,
+pub(crate) struct WitnessIndex {
+    pub(crate) by_id: HashMap<AtomId, Arc<SyntheticDefinition>>,
+    pub(crate) by_shape: HashMap<SyntheticKey, Arc<SyntheticDefinition>>,
 }
 
 impl WitnessIndex {
     // Preserve each identity for replay. Structural lookup can reuse the
     // first definition without redirecting later allocations to that owner.
-    pub(super) fn register(&mut self, key: SyntheticKey, info: Arc<SyntheticDefinition>) {
+    pub(crate) fn register(&mut self, key: SyntheticKey, info: Arc<SyntheticDefinition>) {
         for id in info.ids() {
             self.by_id.insert(*id, Arc::clone(&info));
         }
         self.by_shape.entry(key).or_insert(info);
     }
+}
+
+pub(crate) fn generalize_witnesses(
+    clauses: &[Clause],
+    ids: &[AtomId],
+) -> Result<Vec<Clause>, String> {
+    let symbols: Vec<_> = ids
+        .iter()
+        .copied()
+        .map(|id| Atom::Symbol(crate::atom::Symbol::Synthetic(id)))
+        .collect();
+    let prefix = crate::atom::VariablePrefix::new(&symbols)?;
+    clauses
+        .iter()
+        .map(|clause| clause.with_variable_prefix(&prefix).map_err(str::to_owned))
+        .collect()
 }

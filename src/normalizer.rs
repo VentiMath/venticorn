@@ -116,7 +116,7 @@ fn combine_clauses(
     Ok(clauses)
 }
 
-mod synthetic;
+use crate::kernel::synthetic;
 use synthetic::WitnessIndex;
 pub use synthetic::{SyntheticDefinition, SyntheticKey};
 
@@ -824,16 +824,7 @@ impl Normalizer {
     /// Reserve the existential prefix in allocation order. The remaining
     /// variables are universal within their respective clauses.
     pub fn generalize_witnesses(clauses: &[Clause], ids: &[AtomId]) -> Result<Vec<Clause>, String> {
-        let symbols: Vec<_> = ids
-            .iter()
-            .copied()
-            .map(|id| Atom::Symbol(crate::atom::Symbol::Synthetic(id)))
-            .collect();
-        let prefix = crate::atom::VariablePrefix::new(&symbols)?;
-        clauses
-            .iter()
-            .map(|clause| clause.with_variable_prefix(&prefix).map_err(str::to_owned))
-            .collect()
+        synthetic::generalize_witnesses(clauses, ids)
     }
 
     fn rollback_synthetics(&mut self, start: usize) {
