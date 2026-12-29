@@ -68,8 +68,33 @@ fn substituting_outer_values_preserves_match_case_scope() {
 }
 
 #[test]
-fn match_normalization_completes_while_codegen_reports_unsupported() {
+fn a_variable_pattern_cannot_supply_a_constructor_symbol() {
     let value = bound_match(AcornType::Bool).bind_values(0, 0, &[AcornValue::Bool(true)]);
+    assert!(
+        matches!(Normalizer::new().normalize(&value,false),Normalization::Error(message) if message.contains("constructor head"))
+    );
+}
+
+#[test]
+fn match_normalization_completes_while_codegen_reports_unsupported() {
+    let item = AcornType::Data(Datatype::new(FIRST_NORMAL, "Item".into()), vec![]);
+    let wrap = |arg| {
+        AcornValue::apply(
+            AcornValue::constant(
+                FIRST_NORMAL,
+                "Item.wrap".into(),
+                vec![],
+                AcornType::functional(vec![AcornType::Bool], item.clone()),
+            ),
+            vec![arg],
+        )
+    };
+    let payload = AcornValue::Variable(0, AcornType::Bool);
+    let value = AcornValue::Match(
+        Box::new(wrap(AcornValue::Bool(true))),
+        vec![(vec![AcornType::Bool], wrap(payload.clone()), payload)],
+    );
+    value.validate().unwrap();
     let boolean = AcornValue::Binary(
         BinaryOp::Equals,
         Box::new(AcornValue::Bool(false)),
