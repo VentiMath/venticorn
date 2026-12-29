@@ -56,6 +56,7 @@ struct RunOptions {
     certificate: Option<crate::certificate::Certificate>,
     print_proof: bool,
     trace_steps: bool,
+    goal_index: Option<std::num::NonZeroUsize>,
     activations: Option<i32>,
     dataset: bool,
     fail_fast: bool,
@@ -144,6 +145,12 @@ impl Verifier {
     /// Bound nonfactual activations for a full search.
     pub fn with_activations(mut self, count: Option<i32>) -> Self {
         self.options.activations = count;
+        self
+    }
+
+    /// Select an obligation within a single line, retaining sibling order.
+    pub fn with_goal_index(mut self, goal: Option<std::num::NonZeroUsize>) -> Self {
+        self.options.goal_index = goal;
         self
     }
 
@@ -244,6 +251,11 @@ impl Verifier {
 
     /// Validate input policy before discovery or any reads from standard input.
     fn prepare(&self, start: &Path) -> Result<PreparedVerification<'static>, String> {
+        if self.options.goal_index.is_some()
+            && (self.options.line.is_none() || self.options.range_end.is_some())
+        {
+            return Err("--goal requires a single line".into());
+        }
         if self.options.trace_steps
             && (self.options.line.is_none()
                 || self.options.range_end.is_some()
@@ -403,6 +415,7 @@ impl PreparedVerification<'_> {
         builder.timeout = self.options.timeout;
         builder.activations = self.options.activations;
         builder.trace_steps = self.options.trace_steps;
+        builder.goal_index = self.options.goal_index;
         builder.fresh_certificates = self.options.reprove;
         builder.operation = if self.options.reprove {
             "reproved"
