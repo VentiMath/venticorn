@@ -2614,3 +2614,37 @@ theorem goal(s: Nat -> Container, h: Bool) {
         "{out}"
     );
 }
+
+#[test]
+fn export_only_the_selected_module_and_write_a_stable_index() {
+    let fixture = Fixture::new("export");
+    fs::write(fixture.0.join("library/main.ac"),"import base\n/// A reflexive equality.\ntheorem identical(a: base.Item) { a = a } by {\n    a = a\n}\n").unwrap();
+    let run = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&fixture.0)
+            .env("VENTICORN_LIBRARY", fixture.0.join("library"))
+            .args(["export", "--module", name, "--pretty"])
+            .output()
+            .unwrap()
+    };
+    let out = run("main");
+    assert!(out.status.success(), "{}", text(&out));
+    let dir = fixture.0.join("export");
+    let index = fs::read(dir.join("index.json")).unwrap();
+    let summary: serde_json::Value = serde_json::from_slice(&index).unwrap();
+    assert_eq!(summary["total_theorems"], 1);
+    assert!(!dir.join("base.jsonl").exists());
+    let rows = fs::read_to_string(dir.join("main.jsonl")).unwrap();
+    let thm: serde_json::Value = serde_json::from_str(&rows).unwrap();
+    assert_eq!(thm["line"], 3);
+    assert_eq!(thm["qualified_name"], "main.identical");
+    assert_eq!(thm["params"][0]["name"], "a");
+    assert_eq!(thm["doc_comments"][0], "A reflexive equality.");
+    assert_eq!(thm["source_proof"], "a = a");
+    assert!(thm["proof"].is_null());
+    assert!(thm.get("elaborated_proof").is_none());
+    assert!(!run("absent").status.success());
+    assert_eq!(fs::read(dir.join("index.json")).unwrap(), index);
+    assert!(run("main").status.success());
+    assert_eq!(fs::read_to_string(dir.join("main.jsonl")).unwrap(), rows);
+}
