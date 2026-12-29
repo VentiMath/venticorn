@@ -100,6 +100,16 @@ impl Stack {
             }
             value = AcornValue::implies(premise, value);
         }
+        self.close_local_goal(value, statement, proof)
+    }
+
+    fn close_local_goal(
+        &self,
+        mut value: AcornValue,
+        statement: &crate::statement::Statement,
+        proof: &ProofScope,
+    ) -> crate::elaboration::Result<()> {
+        use crate::elaboration::ErrorSource;
         let mut args: Vec<_> = self
             .names()
             .into_iter()
