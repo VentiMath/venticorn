@@ -985,3 +985,20 @@ fn replay_is_an_explicit_project_use_and_never_grants_write_access() {
     assert_eq!(p.usage, UsageMode::Check);
     assert_eq!(p.cache_policy, CachePolicy::ReadOnly);
 }
+
+#[test]
+fn the_export_limit_ignores_documentation_and_local_steps() {
+    let mut p = Project::new_mock();
+    let mut src = (0..499)
+        .map(|i| format!("/// A declaration.\nlet x{i}: Bool = true\n"))
+        .collect::<String>();
+    src.push_str("theorem goal { true } by {\n let local = true\n true\n}\n");
+    p.mock("/mock/full.ac", &src);
+    p.expect_ok("full");
+    src.push_str("let overflow: Bool = true\n");
+    p.mock("/mock/extra.ac", &src);
+    p.expect_module_err("extra");
+    assert!(p.errors().iter().any(|(_, e)| e
+        .to_string()
+        .contains("more than 500 exported declarations")));
+}
