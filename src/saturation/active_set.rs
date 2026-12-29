@@ -56,6 +56,7 @@ pub struct ActiveSet {
     // unification after other activations could change its dependencies.
     pending_resolutions: Vec<ProofStep>,
     delay_expansions: bool,
+    witness_units_checked: usize,
 }
 
 /// A ResolutionTarget represents a literal that we could do resolution with.
@@ -125,6 +126,7 @@ impl ActiveSet {
             pending_expansions: Vec::new(),
             pending_resolutions: vec![],
             delay_expansions: false,
+            witness_units_checked: 0,
         }
     }
 
@@ -186,6 +188,54 @@ impl ActiveSet {
                 .iter()
                 .zip(b.args())
                 .any(|(x, y)| Self::binds_prefix(x, y))
+    }
+
+    /// Ordinary search avoids resolving two library facts. Once the
+    /// queue drains, a supplied ground premise can still unlock a
+    /// conditional witness. Resolve only original assumptions and only
+    /// keep ground units, using the original active IDs for replay.
+    pub(super) fn instantiate_witnesses(&mut self) -> Vec<ProofStep> {
+        let from = self.witness_units_checked;
+        self.witness_units_checked = self.steps.len();
+        let mut out = Vec::new();
+        for (id, unit) in self.steps.iter().enumerate().skip(from) {
+            if unit.truthiness != Truthiness::Factual || !unit.rule.is_assumption() {
+                continue;
+            }
+            let [fact] = unit.clause.literals.as_slice() else {
+                continue;
+            };
+            if !fact.positive || fact.has_any_variable() || !fact.is_boolean() {
+                continue;
+            }
+            for target in self.negative_res_targets.find_unifying(&fact.left) {
+                if !target.left {
+                    continue;
+                }
+                let other = self.get_step(target.step_index);
+                if other.truthiness != Truthiness::Factual
+                    || !other.rule.is_assumption()
+                    || other.clause.len() != 2
+                    || !other.clause.literals[1 - target.literal_index].has_synthetic()
+                {
+                    continue;
+                }
+                if let Some(result) = self.try_resolution(
+                    id,
+                    unit,
+                    0,
+                    target.step_index,
+                    other,
+                    target.literal_index,
+                    false,
+                ) {
+                    if !result.clause.has_any_variable() {
+                        out.push(result);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Finds all resolutions that can be done with a given proof step.

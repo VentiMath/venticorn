@@ -438,6 +438,12 @@ impl SearchState {
                 return true;
             }
         }
+        if self.passive_set.is_empty() {
+            let instances = self.active_set.instantiate_witnesses();
+            if !instances.is_empty() && self.process_generated(instances) {
+                return true;
+            }
+        }
         let n = self.nonfactual_activations;
         if n == 1250
             && self.active_set.expansions_pending()

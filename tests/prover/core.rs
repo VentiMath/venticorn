@@ -3220,3 +3220,35 @@ fn chained_witnesses_survive_concrete_and_serialized_replay() {
     p.mock("/mock/main.ac", CHAINED_WITNESSES);
     check_proof_and_certificate(&mut p, "main", "goal");
 }
+
+#[test]
+fn test_finding_implied_exists() {
+    let mut p = Project::new_mock();
+    p.mock(
+        "/mock/main.ac",
+        r#"
+            type Foo: axiom
+            let b: Foo = axiom
+            let foo: Foo -> Bool = axiom
+            let bar: (Foo, Foo) -> Bool = axiom
+            let qux: Foo -> Foo = axiom
+
+            axiom foo_implies_exists(a: Foo) {
+                foo(a) implies exists(i: Foo, j: Foo) {
+                    bar(i, j) and bar(j, a) and qux(i) = qux(j)
+                }
+            }
+
+            axiom foo_b {
+                foo(b)
+            }
+
+            theorem goal {
+                exists (i: Foo, j: Foo) {
+                    bar(i, j) and bar(j, b) and qux(i) = qux(j)
+                }
+            }
+            "#,
+    );
+    check_proof_and_certificate(&mut p, "main", "goal");
+}
