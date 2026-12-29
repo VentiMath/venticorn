@@ -57,6 +57,60 @@ impl Project {
         Some((dir.join("certs"), source.file_stem()?.to_str()?.to_owned()))
     }
 
+    // Compare public dependency digests separately from replay. A match
+    // never skips certificate checks or establishes an implementation.
+    pub(super) fn check_package_dependencies(&self) -> io::Result<()> {
+        let mut expected: BTreeMap<PathBuf, BTreeMap<String, String>> = BTreeMap::new();
+        for module in &self.targets {
+            let ModuleRef::Name(_) = module else { continue };
+            let Some(id) = self.module_map.get(module) else {
+                continue;
+            };
+            let Some(_) = self.local_proof_location(module) else {
+                return Err(io::Error::other("invalid package source"));
+            };
+            let source = self.path_from_module_ref(module).unwrap();
+            let root = self.package_root(&source).unwrap_or(&self.src_dir);
+            let dependencies = expected.entry(root.join("certs")).or_default();
+            self.record_external_dependencies(root, *id, dependencies);
+        }
+        for (dir, required) in expected {
+            if dir.symlink_metadata().is_ok_and(|info| !info.is_dir()) {
+                return Err(io::Error::other("invalid certificate directory"));
+            }
+            let file = dir.join("manifest.json");
+            let stored = Inventory::load(&file)?.dependencies;
+            if (self.scanned_library && required.len() != stored.len())
+                || required
+                    .iter()
+                    .any(|(name, digest)| stored.get(name) != Some(digest))
+            {
+                return Err(io::Error::other(format!("dependency hashes in package manifests are out of date at {}. Run venticorn verify to refresh them.",file.display())));
+            }
+        }
+        Ok(())
+    }
+    fn record_external_dependencies(
+        &self,
+        package: &Path,
+        id: ModuleId,
+        dependencies: &mut BTreeMap<String, String>,
+    ) {
+        for dep in self.all_proof_dependencies(id) {
+            let Some(path) = self.path_from_module_id(dep) else {
+                continue;
+            };
+            if self.package_root(&path).unwrap_or(&self.src_dir) == package {
+                continue;
+            }
+            if let (ModuleRef::Name(name), Some(digest)) = (
+                &self.modules[dep.index()].descriptor,
+                self.get_module_content_hash(dep),
+            ) {
+                dependencies.insert(name.clone(), digest.to_hex().to_string());
+            }
+        }
+    }
     pub(super) fn save_local_proofs(
         &self,
         cache: &CertificateCache,
@@ -79,7 +133,10 @@ impl Project {
             let inventory = match inventories.entry(file) {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::btree_map::Entry::Vacant(e) => {
-                    let prior = Inventory::load(e.key())?;
+                    let mut prior = Inventory::load(e.key())?;
+                    if self.scanned_library && self.open_files.is_empty() {
+                        prior.dependencies.clear();
+                    }
                     e.insert(prior)
                 }
             };
@@ -101,23 +158,11 @@ impl Project {
                     CertificateCache::save_module(&dir, &key, store)?;
                 }
             }
-            let id = self.module_map[module];
-            for dep in self.all_proof_dependencies(id) {
-                let Some(path) = self.path_from_module_id(dep) else {
-                    continue;
-                };
-                if self.package_root(&path).unwrap_or(&self.src_dir) == package {
-                    continue;
-                }
-                if let (ModuleRef::Name(name), Some(digest)) = (
-                    &self.modules[dep.index()].descriptor,
-                    self.get_module_content_hash(dep),
-                ) {
-                    inventory
-                        .dependencies
-                        .insert(name.clone(), digest.to_hex().to_string());
-                }
-            }
+            self.record_external_dependencies(
+                package,
+                self.module_map[module],
+                &mut inventory.dependencies,
+            );
         }
         for (file, contents) in inventories {
             contents.store(&file)?;

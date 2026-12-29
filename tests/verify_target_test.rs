@@ -7196,3 +7196,41 @@ theorem product(f: Item -> Item,g: Item -> Item,a: Item,b: Item) {
     let r = f.run(&["--reverify", "main"]);
     assert!(r.status.success(), "{}", text(&r));
 }
+
+#[test]
+fn strict_replay_rejects_stale_package_dependencies() {
+    let f = Fixture::new("strict_replay_rejects_stale_package_dependencies");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(
+        pkg.join("interface.ac"),
+        r#"
+from base import enabled
+theorem public { enabled }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg.join("internal.ac"),
+        r#"
+from base import enabled
+theorem public { enabled }
+"#,
+    )
+    .unwrap();
+    let root = f.0.join("library");
+    fs::write(root.join("acorn.toml"), "project_format_version = 24").unwrap();
+    fs::write(root.join("base.ac"), "let enabled: Bool = true").unwrap();
+    let r = f.run(&["--certs", "pkg"]);
+    assert!(r.status.success(), "{}", text(&r));
+    let r = f.check_strict("pkg");
+    assert!(r.status.success(), "{}", text(&r));
+    fs::write(
+        pkg.join("certs/manifest.json"),
+        r#"{"dependencies":{"base":"wrong"}}"#,
+    )
+    .unwrap();
+    let r = f.check_strict("pkg");
+    assert_eq!(r.status.code(), Some(1), "{}", text(&r));
+    assert!(text(&r).contains("out of date"), "{}", text(&r));
+}
