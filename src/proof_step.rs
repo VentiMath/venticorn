@@ -377,30 +377,18 @@ impl ProofStep {
         if pattern.shallow != Fresh || target.shallow != Fresh {
             return Deep;
         }
-        if target.truthiness != Truthiness::Counterfactual {
-            if simplifying {
-                return Deep;
-            }
-            if pattern.truthiness == Truthiness::Factual
-                && target.truthiness == Truthiness::Hypothetical
-            {
-                return Rewrite(
-                    pattern.opening_root(pattern_id),
-                    target.opening_root(target_id),
-                );
-            }
-            return Deep;
-        }
-        if !simplifying
-            && target.rule.is_negated_goal()
-            && matches!(&pattern.rule,
-            Rule::Assumption(info) if matches!(info.source.source_type,
+        // Reserve shallow rewrites for opening a definition in the
+        // counterfactual. Expanding an arbitrary hypothesis can branch
+        // without bringing the refutation closer to the goal.
+        if target.truthiness != Truthiness::Counterfactual
+            || pattern.truthiness == Truthiness::Counterfactual
+            || !matches!(&pattern.rule, Rule::Assumption(info) if matches!(info.source.source_type,
                 SourceType::TypeDefinition(..) | SourceType::ConstantDefinition(..)))
         {
-            return Fresh;
-        }
-        if pattern.truthiness == Truthiness::Counterfactual {
             return Deep;
+        }
+        if !simplifying && target.rule.is_negated_goal() {
+            return Fresh;
         }
         Rewrite(
             pattern.opening_root(pattern_id),
@@ -1074,6 +1062,14 @@ fn shallow_reductions_share_only_the_same_opening() {
     assert_eq!(a.combine(a), a);
     assert_eq!(a.combine(Shallow::Fresh), a);
     assert_eq!(a.combine(Shallow::Resolution(1, 3)), Shallow::Deep);
+    assert_eq!(
+        ProofStep::rewrite_status(1, &fact, 2, &goal, false),
+        Shallow::Deep
+    );
+    let mut fact = fact;
+    if let Rule::Assumption(info) = &mut fact.rule {
+        info.source.source_type = SourceType::TypeDefinition("T".into(), "member".into());
+    }
     let b = ProofStep::rewrite_status(1, &fact, 2, &goal, false);
     assert_eq!(b, Shallow::Rewrite(1, 2));
     assert_eq!(a.combine(b), Shallow::Deep);
@@ -1085,14 +1081,16 @@ fn shallow_reductions_share_only_the_same_opening() {
 }
 
 #[test]
-fn expanding_a_hypothesis_consumes_one_opening() {
+fn expanding_a_hypothesis_is_deep_even_for_a_definition() {
     let mut pattern = ProofStep::mock("c0");
     pattern.truthiness = Truthiness::Factual;
     let mut hypothesis = ProofStep::mock("c1");
     hypothesis.truthiness = Truthiness::Hypothetical;
     let opening = ProofStep::rewrite_status(1, &pattern, 2, &hypothesis, false);
-    assert_eq!(opening, Shallow::Rewrite(1, 2));
-    hypothesis.shallow = opening;
+    assert_eq!(opening, Shallow::Deep);
+    if let Rule::Assumption(info) = &mut pattern.rule {
+        info.source.source_type = SourceType::TypeDefinition("T".into(), "member".into());
+    }
     assert_eq!(
         ProofStep::rewrite_status(1, &pattern, 2, &hypothesis, false),
         Shallow::Deep
