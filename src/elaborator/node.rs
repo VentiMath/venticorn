@@ -581,8 +581,18 @@ impl<'a> NodeCursor<'a> {
     }
 
     pub(crate) fn local_nodes(&self, include_children: bool) -> Vec<(&Node, Truthiness)> {
+        self.nodes_from_frame(0, include_children)
+    }
+
+    /// The replay cache has consumed frame zero through module_position().
+    /// Include proof children in the same order as the uncached walk.
+    pub(crate) fn replay_tail(&self) -> Vec<(&Node, Truthiness)> {
+        self.nodes_from_frame(1, true)
+    }
+
+    fn nodes_from_frame(&self, first: usize, include_children: bool) -> Vec<(&Node, Truthiness)> {
         let mut nodes = vec![];
-        for (env, index) in &self.annotated_path {
+        for (env, index) in &self.annotated_path[first..] {
             let truthiness = if env.top_level {
                 Truthiness::Factual
             } else {

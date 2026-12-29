@@ -61,7 +61,7 @@ impl<'p> ReplayCache<'p> {
         node: &NodeCursor<'_>,
         scope: &ProofScope,
         goal: &Source,
-    ) -> Result<Option<(KernelContext, Checker, usize)>, CheckError> {
+    ) -> Result<Option<(KernelContext, Checker, Vec<crate::fact::Fact>)>, CheckError> {
         let (env, end) = node.module_position();
         if !std::ptr::eq(project, self.project)
             || !project
@@ -167,8 +167,8 @@ impl<'p> ReplayCache<'p> {
             .checker
             .seed_more(&steps, Some(prefix.symbols.kernel_context().type_store()));
         prefix.end = end;
-        let nodes = node.local_nodes(true);
-        let tail = &nodes[end..];
+        let nodes = node.replay_tail();
+        let tail = nodes.as_slice();
         let continuing = prior_local.as_ref().is_some_and(|l| {
             l.nodes.len() <= tail.len()
                 && l.nodes.iter().zip(tail).all(|(&(id, role), (node, r))| {
@@ -195,12 +195,19 @@ impl<'p> ReplayCache<'p> {
             if let Some(l) = local {
                 self.specialized = specialized;
                 self.prefix = Some(prefix);
-                return Ok(Some((l.symbols, l.checker, nodes.len())));
+                return Ok(Some((l.symbols, l.checker, Vec::new())));
             }
         }
         let prepared = match &local {
-            Some(l) => (l.symbols.clone(), l.checker.clone(), nodes.len()),
-            None => (start.symbols.clone(), start.checker.fork_for_goal(), end),
+            Some(l) => (l.symbols.clone(), l.checker.clone(), Vec::new()),
+            None => (
+                start.symbols.clone(),
+                start.checker.fork_for_goal(),
+                nodes
+                    .into_iter()
+                    .filter_map(|(node, role)| node.get_fact_with_truthiness(role))
+                    .collect(),
+            ),
         };
         if local.is_some() {
             self.ancestor = ancestor;
