@@ -991,9 +991,6 @@ impl Environment {
             let field_type = self.evaluator(project).evaluate_type(&field_type_expr)?;
             field_types.push(field_type);
             if field_name_token.text() == "new"
-                || (field_name_token.text() == "new_option"
-                    && ss.constraint.is_some()
-                    && self.bindings.has_type_name("Option"))
                 || TokenType::from_magic_method_name(field_name_token.text()).is_some()
             {
                 return Err(field_name_token.error(&format!(
@@ -1303,18 +1300,13 @@ impl Environment {
                 .bindings
                 .add_datatype_attribute(
                     owner,
-                    "new_option",
+                    "new",
                     formals.clone(),
                     signature.genericize(&formals),
                     None,
                     None,
                 )
                 .clone();
-            self.bindings.add_alias_named(
-                &LocalName::attribute(&owner.name, "new"),
-                GlobalName::datatype_attribute(self.module_id, owner, "new_option"),
-                checked.clone(),
-            );
             let checked =
                 checked.resolve_constant(site, arbitrary_params, self.bindings.proof_scope())?;
             let round_trip = AcornValue::forall(
@@ -1382,7 +1374,7 @@ impl Environment {
                     range,
                     self.depth,
                     site.text().to_owned(),
-                    format!("new_option.{suffix}"),
+                    format!("new.{suffix}"),
                 );
                 self.push_node(Node::structural(
                     project,

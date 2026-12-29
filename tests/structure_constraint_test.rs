@@ -216,7 +216,7 @@ fn checked_construction_has_no_total_fallback() {
     let mut env = Environment::new_test();
     env.add(OPTION);
     env.add("structure Checked {\n flag: Bool\n} constraint { flag }");
-    env.add("let result: Option[Checked] = Checked.new_option(false)");
+    env.bad("let result: Option[Checked] = Checked.new_option(false)");
     env.add("let checked: Option[Checked] = Checked.new(false)");
     env.bad("let invalid: Checked = Checked.new(false)");
 }
