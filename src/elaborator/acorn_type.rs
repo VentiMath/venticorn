@@ -326,6 +326,19 @@ impl AcornType {
         !self.all_type_variables(&|param| param.name != name)
     }
 
+    /// The legacy empty slot is reserved for incomplete inference.
+    /// It must never enter a checked proof, including as a nested argument.
+    pub(crate) fn has_empty_slot(&self) -> bool {
+        match self {
+            Self::Empty => true,
+            Self::Data(_, args) => args.iter().any(Self::has_empty_slot),
+            Self::Function(f) => {
+                f.arg_types.iter().any(Self::has_empty_slot) || f.return_type.has_empty_slot()
+            }
+            _ => false,
+        }
+    }
+
     /// Whether this type refers to the other type.
     /// For example, `(Nat, Int) -> Rat` refers to all three types.
     pub fn refers_to(&self, module_id: ModuleId, name: &str) -> bool {
