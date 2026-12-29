@@ -753,10 +753,13 @@ impl<'a> NodeCursor<'a> {
     /// Select each obligation at this path after its children. The index is
     /// local to the declaration, distinct from its position in the module.
     pub fn terminal_goals(&self) -> impl Iterator<Item = Self> + '_ {
-        (0..self.node().terminal_count()).map(move |terminal_index| Self {
+        (0..self.node().terminal_count()).map(|i| self.at_terminal(i))
+    }
+    pub(crate) fn at_terminal(&self, terminal_index: usize) -> Self {
+        Self {
             annotated_path: self.annotated_path.clone(),
             terminal_index,
-        })
+        }
     }
 
     // Does a postorder traversal of everything with a goal, at and below this node
