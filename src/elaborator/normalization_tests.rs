@@ -2490,3 +2490,30 @@ fn a_closed_function_example_reuses_only_its_own_definition() {
     );
     assert!(k.closed_lambda(provisional).is_none());
 }
+
+#[test]
+fn lower_theorems_and_axioms_without_promoting_premises() {
+    use crate::{proposition::Proposition, source::Source};
+    let make = |source| {
+        Proposition::new(AcornValue::Bool(false), source)
+            .into_monomorphic()
+            .ok()
+            .unwrap()
+    };
+    let mut kernel = KernelContext::new();
+    for axiom in [true, false] {
+        let p = make(Source::theorem(
+            axiom,
+            ModuleId(2),
+            Default::default(),
+            0,
+            None,
+        ));
+        assert_eq!(
+            kernel.lower_theorem_to_clauses(&p).unwrap(),
+            [Clause::impossible()]
+        );
+    }
+    let p = make(Source::premise(ModuleId(2), Default::default(), 0));
+    assert!(kernel.lower_theorem_to_clauses(&p).is_err());
+}
