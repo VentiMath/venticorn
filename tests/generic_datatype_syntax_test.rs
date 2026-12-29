@@ -120,3 +120,14 @@ fn parameterized_aliases_preserve_the_binder_list() {
         assert_eq!(printed, text);
     }
 }
+
+#[test]
+fn multiline_parameters_may_start_after_the_opening_parenthesis() {
+    let source = "theorem compose[A, B](\n x: A,\n f: A -> B\n) { f(x) = f(x) }";
+    let formatted = Statement::parse_str(source).unwrap().to_string();
+    assert_eq!(
+        Statement::parse_str(&formatted).unwrap().to_string(),
+        formatted
+    );
+    assert!(Statement::parse_str("theorem missing(\n) { true }").is_err());
+}

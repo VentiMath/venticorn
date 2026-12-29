@@ -284,6 +284,7 @@ impl Declaration {
     // Returns the declarations.
     pub fn parse_list(tokens: &mut TokenIter) -> Result<Vec<Declaration>> {
         let mut declarations = Vec::new();
+        tokens.skip_newlines();
         loop {
             let (declaration, last_token) = Declaration::parse(
                 tokens,

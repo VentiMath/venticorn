@@ -3039,6 +3039,11 @@ impl BindingMap {
             .position(|p| p.name.text().starts_with(char::is_lowercase))
             .unwrap_or(type_params.len());
         let (types, values) = type_params.split_at(split);
+        if let Some(LocalName::Unqualified(name)) = function_name.as_ref().map(|f| &f.local_name) {
+            if values.iter().any(|p| p.name.text() == name) {
+                return Err(value_expr.error("function name conflicts with a type parameter"));
+            }
+        }
         let type_param_names = Evaluator::for_scope(project, self, tokens.as_deref_mut())
             .evaluate_type_params(types)?;
         for param in &type_param_names {
