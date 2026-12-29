@@ -1740,3 +1740,23 @@ fn universal_branches_retain_the_bound_argument_in_both_policies() {
     assert_eq!(main.has_any_variable(), !cfg!(feature = "kfc"));
     assert!(rows.iter().any(Clause::has_any_variable));
 }
+
+#[test]
+fn mixed_universal_clauses_keep_the_guard_on_the_conclusion() {
+    use AcornType::Bool;
+    let guard = AcornValue::constant(ModuleId(2), "guard".into(), vec![], Bool);
+    let all = AcornValue::forall(vec![Bool], AcornValue::Variable(0, Bool));
+    let mixed = AcornValue::or(guard, all);
+    let mut k = KernelContext::new();
+    k.register_value(&mixed, crate::symbol_table::NewConstantType::Local)
+        .unwrap();
+    let rows = Clausifier::new(&mut k).fact_clauses(&mixed).unwrap();
+    let conclusion = rows.last().unwrap();
+    assert_eq!(conclusion.literals.len(), 2);
+    assert_eq!(conclusion.has_any_variable(), !cfg!(feature = "kfc"));
+    if cfg!(feature = "kfc") {
+        assert_eq!(rows.len(), 3);
+        assert!(rows[..2].iter().any(Clause::has_any_variable));
+        assert!(rows[..2].iter().all(Clause::has_synthetic));
+    }
+}
