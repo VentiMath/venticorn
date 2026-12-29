@@ -139,9 +139,14 @@ impl Block {
             &params,
             BlockParams::Theorem(..) | BlockParams::FunctionSatisfy(..)
         );
+        let needs_internal_args = needs_internal_args || args.iter().any(|(_, t)| t.has_indices());
         let mut internal_args = Vec::new();
         for (arg_name, generic_arg_type) in &args {
-            let specific_arg_type = generic_arg_type.instantiate(&param_pairs);
+            let mut specific_arg_type = generic_arg_type.instantiate(&param_pairs);
+            if specific_arg_type.has_indices() {
+                specific_arg_type =
+                    specific_arg_type.map_indices(&|v| v.bind_values(0, 0, &internal_args));
+            }
             let value = subenv.bindings.bind_parameter(arg_name, specific_arg_type);
             if needs_internal_args {
                 internal_args.push(
@@ -204,7 +209,9 @@ impl Block {
                 // Keep the local spelling available as a specialization hint.
                 // A label does not establish the proposition it names.
                 if let Some(name) = theorem_name {
-                    if !internal_args.is_empty() {
+                    // A dependent theorem is already available in its fully bound
+                    // form above. Its unbound signature is not a first-order hint.
+                    if !internal_args.is_empty() && !args.iter().any(|(_, t)| t.has_indices()) {
                         if let Some((crate::potential_value::PotentialValue::Resolved(value), _)) =
                             subenv
                                 .bindings

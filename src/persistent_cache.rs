@@ -562,6 +562,10 @@ impl<F: Fn(ModuleId) -> Option<ModuleRef>> PolicyHasher<'_, F> {
     }
     fn ty(&mut self, ty: &AcornType) -> Option<()> {
         match ty {
+            AcornType::Index(v) => {
+                self.tag(6);
+                self.value(v)?;
+            }
             AcornType::Empty => self.tag(0),
             AcornType::Bool => self.tag(1),
             AcornType::Data(

@@ -111,7 +111,15 @@ impl<'ctx> Evaluator<'ctx> {
 
     /// Evaluates an expression that represents a type.
     pub fn evaluate_type(&self, expression: &Expression) -> elaboration::Result<AcornType> {
-        match self.evaluate_potential_type(expression)? {
+        self.type_in_stack(&mut Stack::new(), expression)
+    }
+
+    pub(crate) fn type_in_stack(
+        &self,
+        stack: &mut Stack,
+        expression: &Expression,
+    ) -> elaboration::Result<AcornType> {
+        match self.potential_type_in_stack(stack, expression)? {
             PotentialType::Resolved(t) => Ok(t),
             PotentialType::Unresolved(t) => Err(expression.error(&format!(
                 "type {} requires {} type parameters",
@@ -123,6 +131,65 @@ impl<'ctx> Evaluator<'ctx> {
 
     pub fn evaluate_potential_type(
         &self,
+        expression: &Expression,
+    ) -> elaboration::Result<PotentialType> {
+        self.potential_type_in_stack(&mut Stack::new(), expression)
+    }
+
+    fn family_arguments(
+        &self,
+        stack: &mut Stack,
+        head: &PotentialType,
+        inner: &Expression,
+    ) -> elaboration::Result<Vec<AcornType>> {
+        let mut result = Vec::new();
+        for (i, arg) in inner.flatten_comma_separated_list().into_iter().enumerate() {
+            if let PotentialType::Unresolved(f) = head {
+                if let Some(expected) = i
+                    .checked_sub(f.params.len() - f.indices.len())
+                    .and_then(|j| f.indices.get(j))
+                {
+                    if let Expression::Singleton(token) = arg {
+                        let key = format!("$index.{}", token.text());
+                        if let Some(PotentialType::Resolved(t @ AcornType::Arbitrary(_))) =
+                            self.bindings.get_type_for_typename(&key)
+                        {
+                            result.push(t.clone());
+                            continue;
+                        }
+                    }
+                    let value = self.evaluate_value_with_stack(stack, arg, Some(expected))?;
+                    result.push(AcornType::Index(Box::new(value)));
+                    continue;
+                }
+            }
+            result.push(self.type_in_stack(stack, arg)?);
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn family_signature(
+        &self,
+        exprs: &[TypeParamExpr],
+    ) -> elaboration::Result<(Vec<TypeParam>, Vec<AcornType>)> {
+        use crate::acorn_type::FamilyParam;
+        let mut params = Vec::new();
+        let mut indices = Vec::new();
+        for arg in self.evaluate_family_params(exprs)? {
+            match arg {
+                FamilyParam::Type(p) => params.push(p),
+                FamilyParam::Value { name, ty } => {
+                    params.push(TypeParam::unconstrained(&format!("$index.{name}")));
+                    indices.push(ty);
+                }
+            }
+        }
+        Ok((params, indices))
+    }
+
+    fn potential_type_in_stack(
+        &self,
+        stack: &mut Stack,
         expression: &Expression,
     ) -> elaboration::Result<PotentialType> {
         match expression {
@@ -149,16 +216,16 @@ impl<'ctx> Evaluator<'ctx> {
                     let arg_exprs = left.flatten_list(true)?;
                     let mut arg_types = vec![];
                     for arg_expr in arg_exprs {
-                        arg_types.push(self.evaluate_type(arg_expr)?);
+                        arg_types.push(self.type_in_stack(stack, arg_expr)?);
                     }
-                    let return_type = self.evaluate_type(right)?;
+                    let return_type = self.type_in_stack(stack, right)?;
                     Ok(PotentialType::Resolved(AcornType::functional(
                         arg_types,
                         return_type,
                     )))
                 }
                 TokenType::Dot => {
-                    let entity = self.evaluate_entity(&mut Stack::new(), expression)?;
+                    let entity = self.evaluate_entity(stack, expression)?;
                     match entity {
                         NamedEntity::UnresolvedType(t) => Ok(PotentialType::Unresolved(t)),
                         other => Ok(PotentialType::Resolved(other.expect_type(token)?)),
@@ -173,19 +240,15 @@ impl<'ctx> Evaluator<'ctx> {
                 if opening.token_type.type_argument_end().is_none() {
                     return Err(opening.error("expected type arguments in brackets"));
                 }
-                let actuals = inner
-                    .flatten_comma_separated_list()
-                    .into_iter()
-                    .map(|arg| self.evaluate_type(arg))
-                    .collect::<elaboration::Result<Vec<_>>>()?;
-                let potential = self.evaluate_potential_type(left)?;
+                let potential = self.potential_type_in_stack(stack, left)?;
+                let actuals = self.family_arguments(stack, &potential, inner)?;
                 Ok(PotentialType::Resolved(potential.resolve_in_scope(
                     actuals,
                     expression,
                     self.bindings.proof_scope(),
                 )?))
             }
-            Expression::Grouping(_, e, _) => self.evaluate_potential_type(e),
+            Expression::Grouping(_, e, _) => self.potential_type_in_stack(stack, e),
             Expression::Binder(token, _, _, _)
             | Expression::GenericBinder(token, ..)
             | Expression::IfThenElse(token, _, _, _, _) => {
@@ -259,11 +322,14 @@ impl<'ctx> Evaluator<'ctx> {
     {
         let mut names = Vec::new();
         let mut types = Vec::new();
+        // Use a temporary scope so failed declarations never modify the caller.
+        let mut scope = stack.clone();
         for (i, declaration) in declarations.into_iter().enumerate() {
             if receiver_type.is_some() && i == 0 {
                 match declaration {
                     Declaration::SelfToken(_) => {
                         names.push("self".to_string());
+                        scope.insert("self".to_owned(), receiver_type.unwrap().clone());
                         types.push(receiver_type.unwrap().clone());
                         continue;
                     }
@@ -274,7 +340,12 @@ impl<'ctx> Evaluator<'ctx> {
                     }
                 }
             }
-            let (name, acorn_type) = self.evaluate_declaration(declaration)?;
+            let (name, acorn_type) = match declaration {
+                Declaration::Typed(token, expr) => {
+                    (token.to_string(), self.type_in_stack(&mut scope, expr)?)
+                }
+                _ => self.evaluate_declaration(declaration)?,
+            };
             if !shadow || !self.bindings.has_identifier(&name) {
                 self.bindings
                     .check_unqualified_name_available(&name, declaration.token())?;
@@ -289,12 +360,11 @@ impl<'ctx> Evaluator<'ctx> {
                     .token()
                     .error("cannot declare a name twice in one argument list"));
             }
+            scope.insert(name.clone(), acorn_type.clone());
             names.push(name);
             types.push(acorn_type);
         }
-        for (name, acorn_type) in names.iter().zip(types.iter()) {
-            stack.insert(name.to_string(), acorn_type.clone());
-        }
+        *stack = scope;
         Ok((names, types))
     }
 
@@ -925,11 +995,7 @@ impl<'ctx> Evaluator<'ctx> {
                         _ => None,
                     };
                     if let Some(potential) = potential {
-                        let actuals = inner
-                            .flatten_comma_separated_list()
-                            .into_iter()
-                            .map(|arg| self.evaluate_type(arg))
-                            .collect::<elaboration::Result<Vec<_>>>()?;
+                        let actuals = self.family_arguments(stack, &potential, inner)?;
                         return Ok(NamedEntity::Type(potential.resolve_in_scope(
                             actuals,
                             expression,

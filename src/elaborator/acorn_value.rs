@@ -11,7 +11,7 @@ use crate::names::{GlobalName, InstanceName, LocalName};
 use crate::token::TokenType;
 
 /// A function together with its ordered argument values.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Hash)]
 pub struct FunctionApplication {
     /// The function being applied.
     pub function: Box<AcornValue>,
@@ -70,7 +70,7 @@ impl FunctionApplication {
 }
 
 /// Boolean and equality operators represented directly in values.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Hash)]
 pub enum BinaryOp {
     /// Logical implication.
     Implies,
@@ -201,7 +201,7 @@ impl ConstantInstance {
 
 /// Two AcornValue compare to equal if they are structurally identical.
 /// Comparison doesn't do any evaluations.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Hash)]
 pub enum AcornValue {
     /// A bound value and its type. The index is a level counted from the
     /// bottom of the stack. Appending an inner binder leaves earlier levels
@@ -753,8 +753,25 @@ impl AcornValue {
         stack_size: AtomId,
         values: &[AcornValue],
     ) -> AcornValue {
+        let map_index = |v: AcornValue| v.bind_values(first_binding_index, stack_size, values);
+        let rebase = |ty: AcornType| {
+            if ty.has_indices() {
+                ty.map_indices(&map_index)
+            } else {
+                ty
+            }
+        };
+        let rebase_list = |mut types: Vec<AcornType>| {
+            for t in &mut types {
+                if t.has_indices() {
+                    *t = t.map_indices(&map_index);
+                }
+            }
+            types
+        };
         match self {
             AcornValue::Variable(i, var_type) => {
+                let var_type = rebase(var_type);
                 if i < first_binding_index {
                     // This reference is unchanged
                     return AcornValue::Variable(i, var_type);
@@ -786,7 +803,7 @@ impl AcornValue {
             AcornValue::Lambda(args, return_value) => {
                 let return_value_stack_size = stack_size + args.len() as AtomId;
                 AcornValue::Lambda(
-                    args,
+                    rebase_list(args),
                     Box::new(return_value.bind_values(
                         first_binding_index,
                         return_value_stack_size,
@@ -801,7 +818,7 @@ impl AcornValue {
             ),
             AcornValue::Try(x, t) => AcornValue::Try(
                 Box::new(x.bind_values(first_binding_index, stack_size, values)),
-                t,
+                rebase(t),
             ),
             AcornValue::Not(x) => AcornValue::Not(Box::new(x.bind_values(
                 first_binding_index,
@@ -811,14 +828,14 @@ impl AcornValue {
             AcornValue::ForAll(quants, value) => {
                 let value_stack_size = stack_size + quants.len() as AtomId;
                 AcornValue::ForAll(
-                    quants,
+                    rebase_list(quants),
                     Box::new(value.bind_values(first_binding_index, value_stack_size, values)),
                 )
             }
             AcornValue::Exists(quants, value) => {
                 let value_stack_size = stack_size + quants.len() as AtomId;
                 AcornValue::Exists(
-                    quants,
+                    rebase_list(quants),
                     Box::new(value.bind_values(first_binding_index, value_stack_size, values)),
                 )
             }
@@ -834,7 +851,7 @@ impl AcornValue {
                     .map(|(new_vars, pattern, result)| {
                         let new_stack_size = stack_size + new_vars.len() as AtomId;
                         (
-                            new_vars,
+                            rebase_list(new_vars),
                             pattern.bind_values(first_binding_index, new_stack_size, values),
                             result.bind_values(first_binding_index, new_stack_size, values),
                         )
@@ -842,7 +859,14 @@ impl AcornValue {
                     .collect();
                 AcornValue::Match(Box::new(new_scrutinee), new_cases)
             }
-            AcornValue::Constant(_) | AcornValue::Bool(_) => self,
+            AcornValue::Constant(mut c) => {
+                if c.instance_type.has_indices() || c.params.iter().any(AcornType::has_indices) {
+                    c.params = rebase_list(c.params);
+                    c.instance_type = rebase(c.instance_type);
+                }
+                AcornValue::Constant(c)
+            }
+            AcornValue::Bool(_) => self,
         }
     }
 
@@ -855,8 +879,25 @@ impl AcornValue {
         if increment == 0 {
             return self;
         }
+        let map_index = |v: AcornValue| v.insert_stack(index, increment);
+        let rebase = |ty: AcornType| {
+            if ty.has_indices() {
+                ty.map_indices(&map_index)
+            } else {
+                ty
+            }
+        };
+        let rebase_list = |mut types: Vec<AcornType>| {
+            for t in &mut types {
+                if t.has_indices() {
+                    *t = t.map_indices(&map_index);
+                }
+            }
+            types
+        };
         match self {
             AcornValue::Variable(i, var_type) => {
+                let var_type = rebase(var_type);
                 if i < index {
                     // This reference is unchanged
                     return AcornValue::Variable(i, var_type);
@@ -872,22 +913,27 @@ impl AcornValue {
                     .map(|x| x.insert_stack(index, increment))
                     .collect(),
             }),
-            AcornValue::Lambda(args, return_value) => {
-                AcornValue::Lambda(args, Box::new(return_value.insert_stack(index, increment)))
-            }
+            AcornValue::Lambda(args, return_value) => AcornValue::Lambda(
+                rebase_list(args),
+                Box::new(return_value.insert_stack(index, increment)),
+            ),
             AcornValue::Binary(op, left, right) => AcornValue::Binary(
                 op,
                 Box::new(left.insert_stack(index, increment)),
                 Box::new(right.insert_stack(index, increment)),
             ),
-            AcornValue::Try(x, t) => AcornValue::Try(Box::new(x.insert_stack(index, increment)), t),
+            AcornValue::Try(x, t) => {
+                AcornValue::Try(Box::new(x.insert_stack(index, increment)), rebase(t))
+            }
             AcornValue::Not(x) => AcornValue::Not(Box::new(x.insert_stack(index, increment))),
-            AcornValue::ForAll(quants, value) => {
-                AcornValue::ForAll(quants, Box::new(value.insert_stack(index, increment)))
-            }
-            AcornValue::Exists(quants, value) => {
-                AcornValue::Exists(quants, Box::new(value.insert_stack(index, increment)))
-            }
+            AcornValue::ForAll(quants, value) => AcornValue::ForAll(
+                rebase_list(quants),
+                Box::new(value.insert_stack(index, increment)),
+            ),
+            AcornValue::Exists(quants, value) => AcornValue::Exists(
+                rebase_list(quants),
+                Box::new(value.insert_stack(index, increment)),
+            ),
             AcornValue::IfThenElse(cond, if_value, else_value) => AcornValue::IfThenElse(
                 Box::new(cond.insert_stack(index, increment)),
                 Box::new(if_value.insert_stack(index, increment)),
@@ -899,7 +945,7 @@ impl AcornValue {
                     .into_iter()
                     .map(|(new_vars, pattern, result)| {
                         (
-                            new_vars,
+                            rebase_list(new_vars),
                             pattern.insert_stack(index, increment),
                             result.insert_stack(index, increment),
                         )
@@ -907,7 +953,14 @@ impl AcornValue {
                     .collect();
                 AcornValue::Match(Box::new(new_scrutinee), new_cases)
             }
-            AcornValue::Constant(_) | AcornValue::Bool(_) => self,
+            AcornValue::Constant(mut c) => {
+                if c.instance_type.has_indices() || c.params.iter().any(AcornType::has_indices) {
+                    c.params = rebase_list(c.params);
+                    c.instance_type = rebase(c.instance_type);
+                }
+                AcornValue::Constant(c)
+            }
+            AcornValue::Bool(_) => self,
         }
     }
 
@@ -1951,7 +2004,7 @@ impl AcornValue {
         self.genericize_selected(None)
     }
 
-    fn genericize_selected(&self, params: Option<&[TypeParam]>) -> AcornValue {
+    pub(crate) fn genericize_selected(&self, params: Option<&[TypeParam]>) -> AcornValue {
         match self {
             AcornValue::Variable(i, var_type) => {
                 AcornValue::Variable(*i, var_type.genericize_selected(params))

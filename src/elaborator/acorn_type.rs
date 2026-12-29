@@ -33,6 +33,8 @@ pub enum FamilyParam {
 pub struct UnresolvedType {
     pub datatype: Datatype,
     pub params: Vec<TypeParam>,
+    /// Trailing binders whose actual arguments must be values of these types.
+    pub indices: Vec<AcornType>,
     /// Nontrivial aliases expand before checking a value or looking up a member.
     pub template: Option<Box<AcornType>>,
 }
@@ -84,7 +86,16 @@ impl PotentialType {
             Self::Resolved(t) if params.is_empty() => Ok(t),
             Self::Resolved(_) => Err(source.error("resolved type cannot take parameters")),
             Self::Unresolved(t) if params.len() == t.params.len() => {
-                for (formal, actual) in t.params.iter().zip(&params) {
+                let split = t.params.len() - t.indices.len();
+                for (i, (formal, actual)) in t.params.iter().zip(&params).enumerate() {
+                    match (i.checked_sub(split), actual) {
+                        (Some(j), AcornType::Index(v)) if v.get_type() == t.indices[j] => {}
+                        (Some(_), AcornType::Arbitrary(p)) if p.name.starts_with("$index.") => {}
+                        (None, AcornType::Index(_)) | (Some(_), _) => {
+                            return Err(source.error("incorrect kind or type of family argument"))
+                        }
+                        _ => {}
+                    }
                     if !formal.accepts_in_scope(actual, scope) {
                         return Err(source.error(&format!(
                             "type argument {} does not satisfy the class bound on {}",
@@ -277,6 +288,9 @@ pub enum AcornType {
     /// Data identity includes its defining module, name, and ordered type arguments.
     Data(Datatype, Vec<AcornType>),
 
+    /// A value argument of a data family. It can never stand alone as a type.
+    Index(Box<crate::acorn_value::AcornValue>),
+
     /// Function types are defined by their inputs and output.
     Function(FunctionType),
 
@@ -334,6 +348,7 @@ impl AcornType {
     /// Visit substitutable parameters, including nested function and family arguments.
     pub fn all_type_variables(&self, check: &impl Fn(&TypeParam) -> bool) -> bool {
         match self {
+            Self::Index(v) => v.all_type_variables(check),
             Self::Variable(param) => check(param),
             Self::Data(_, actuals) => actuals.iter().all(|ty| ty.all_type_variables(check)),
             Self::Function(f) => {
@@ -396,6 +411,7 @@ impl AcornType {
     /// A normalized type is something the theorem prover can use.
     pub fn is_normalized(&self) -> bool {
         match self {
+            Self::Index(v) => v.get_type().is_normalized(),
             AcornType::Function(function_type) => {
                 if function_type.arg_types.len() == 0 {
                     // A function type with no arguments, not normal
@@ -461,6 +477,7 @@ impl AcornType {
     /// Enclosing arbitrary types stay fixed when exporting an inner proof scope.
     pub fn parametrize(&self, module_id: ModuleId, type_names: &[String]) -> AcornType {
         match self {
+            Self::Index(v) => Self::Index(Box::new(v.parametrize(module_id, type_names))),
             AcornType::Arbitrary(param) if type_names.contains(&param.name) => {
                 AcornType::Variable(param.clone())
             }
@@ -501,6 +518,7 @@ impl AcornType {
     /// Substitute by name. Check bounds before calling this method, while they are still visible.
     pub fn instantiate(&self, params: &[(String, AcornType)]) -> AcornType {
         match self {
+            Self::Index(v) => Self::Index(Box::new(v.instantiate(params))),
             AcornType::Data(
                 Datatype {
                     module_id: module,
@@ -566,6 +584,7 @@ impl AcornType {
     /// A type is generic if it has any type variables within it.
     pub fn is_generic(&self) -> bool {
         match self {
+            Self::Index(v) => v.is_generic(),
             AcornType::Bool | AcornType::Empty | AcornType::Arbitrary(..) => false,
             AcornType::Data(_, actuals) => actuals.iter().any(AcornType::is_generic),
             AcornType::Variable(..) => true,
@@ -583,6 +602,7 @@ impl AcornType {
     /// Converts all type variables to arbitrary types.
     pub fn to_arbitrary(&self) -> AcornType {
         match self {
+            Self::Index(v) => Self::Index(Box::new(v.to_arbitrary())),
             AcornType::Data(
                 Datatype {
                     module_id: module,
@@ -615,6 +635,7 @@ impl AcornType {
 
     pub(crate) fn genericize_selected(&self, params: Option<&[TypeParam]>) -> AcornType {
         match self {
+            Self::Index(v) => Self::Index(Box::new(v.genericize_selected(params))),
             AcornType::Arbitrary(param)
                 if params.is_none_or(|selection| selection.contains(param)) =>
             {
@@ -684,6 +705,7 @@ impl AcornType {
     /// Check for fixed parameters anywhere in the type.
     pub fn has_arbitrary(&self) -> bool {
         match self {
+            Self::Index(v) => v.has_arbitrary(),
             AcornType::Arbitrary(..) => true,
             AcornType::Function(f) => {
                 f.arg_types.iter().any(AcornType::has_arbitrary) || f.return_type.has_arbitrary()
@@ -706,6 +728,7 @@ impl AcornType {
 impl fmt::Display for AcornType {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            AcornType::Index(v) => write!(f, "{}", v),
             AcornType::Bool => write!(f, "Bool"),
             AcornType::Data(Datatype { module_id: _, name }, actuals) => {
                 write!(f, "{}", name)?;
@@ -803,4 +826,36 @@ fn bound_parameter_declarations_keep_the_source_spelling() {
     };
     let types = [AcornType::Variable(t.clone()), AcornType::Arbitrary(t)];
     assert_eq!(AcornType::decs_to_str(&types, 0), "x0: Domain, x1: Domain");
+}
+
+impl AcornType {
+    /// Only descend into a type if it contains a term. Ordinary proof terms
+    /// can move between stacks without allocating copies of their types.
+    pub(crate) fn has_indices(&self) -> bool {
+        match self {
+            Self::Index(_) => true,
+            Self::Data(_, a) => a.iter().any(Self::has_indices),
+            Self::Function(f) => {
+                f.arg_types.iter().any(Self::has_indices) || f.return_type.has_indices()
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn map_indices(
+        &self,
+        op: &impl Fn(crate::acorn_value::AcornValue) -> crate::acorn_value::AcornValue,
+    ) -> Self {
+        match self {
+            Self::Index(v) => Self::Index(Box::new(op((**v).clone()))),
+            Self::Data(d, a) => {
+                Self::Data(d.clone(), a.iter().map(|t| t.map_indices(op)).collect())
+            }
+            Self::Function(f) => Self::functional(
+                f.arg_types.iter().map(|t| t.map_indices(op)).collect(),
+                f.return_type.map_indices(op),
+            ),
+            _ => self.clone(),
+        }
+    }
 }

@@ -669,7 +669,17 @@ impl BindingMap {
         if params.is_empty() {
             return PotentialType::Resolved(self.add_data_type(name));
         }
+        self.add_indexed_family(name, params, vec![])
+    }
+
+    pub(crate) fn add_indexed_family(
+        &mut self,
+        name: &str,
+        params: Vec<TypeParam>,
+        indices: Vec<AcornType>,
+    ) -> PotentialType {
         let potential = PotentialType::Unresolved(UnresolvedType {
+            indices,
             datatype: Datatype::new(self.module_id, name.into()),
             template: None,
             params,
@@ -2980,9 +2990,8 @@ impl BindingMap {
 
         // Evaluate the inner value using our modified bindings
         let value_type = match value_type_expr {
-            Some(e) => {
-                Evaluator::for_scope(project, self, tokens.as_deref_mut()).evaluate_type(e)?
-            }
+            Some(e) => Evaluator::for_scope(project, self, tokens.as_deref_mut())
+                .type_in_stack(&mut stack, e)?,
             None => AcornType::Bool,
         };
         let captures_outer =
@@ -4651,6 +4660,7 @@ mod canonical_alias_inventory_tests {
             "Shapes",
             PotentialType::Unresolved(UnresolvedType {
                 datatype: class.clone(),
+                indices: vec![],
                 template: None,
                 params: vec![TypeParam::unconstrained("T")],
             }),

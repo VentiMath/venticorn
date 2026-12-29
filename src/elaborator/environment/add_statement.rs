@@ -3246,15 +3246,19 @@ impl Environment {
             .check_typename_available(ts.name_token.text(), statement)?;
         if !ts.type_params.is_empty() {
             let name = ts.name_token.text();
-            let params = self
-                .evaluator(project)
-                .evaluate_type_params(&ts.type_params)?;
+            let params = self.evaluator(project).family_signature(&ts.type_params)?;
+            let (params, indices) = params;
             if params.iter().any(|p| p.name == name) {
                 return Err(ts.name_token.error("a type cannot bind its own name"));
             }
             if ts.type_expr.is_axiom() {
-                self.bindings.add_type_family(name, params);
+                self.bindings.add_indexed_family(name, params, indices);
             } else {
+                if !indices.is_empty() {
+                    return Err(ts
+                        .name_token
+                        .error("value-indexed aliases require an explicit index mapping"));
+                }
                 let mut scope = self.bindings.clone();
                 for param in &params {
                     scope.add_arbitrary_type_param(param.clone());
@@ -3265,6 +3269,7 @@ impl Environment {
                 let family = crate::acorn_type::UnresolvedType {
                     datatype: Datatype::new(self.module_id, name.into()),
                     params,
+                    indices: vec![],
                     template: Some(Box::new(template)),
                 };
                 self.bindings

@@ -3,6 +3,7 @@ use crate::atom::AtomId;
 use std::collections::HashMap;
 
 /// A representation of the variables on the stack.
+#[derive(Clone)]
 pub struct Stack {
     /// Maps the name of the variable to their depth and their type.
     vars: HashMap<String, (AtomId, AcornType)>,
