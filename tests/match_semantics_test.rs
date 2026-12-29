@@ -176,3 +176,16 @@ fn rejected_family_members_leave_the_name_available() {
     }
     add(&mut env, "structure Thing {\n v: Bool\n}").unwrap();
 }
+
+#[test]
+fn mixed_member_duplicates_are_reported_before_resolving_bodies() {
+    let mut env = Environment::new_test();
+    env.add("type Thing: axiom");
+    let error = add(
+        &mut env,
+        "attributes Thing {\n let flag: Bool = missing\n define flag(self) -> Bool { true }\n}",
+    )
+    .unwrap_err();
+    assert!(error.contains("duplicate attribute"), "{error}");
+    add(&mut env, "attributes Thing {\n let flag: Bool = true\n}").unwrap();
+}

@@ -1977,6 +1977,29 @@ impl Environment {
                 LocalName::attribute(owner, member)
             }
         };
+        // Look across all forms before admitting a single member. A
+        // witness and a method share the same attribute namespace.
+        let mut seen = HashSet::new();
+        for statement in &attributes.body.statements {
+            let mut reserve = |name: &crate::token::Token| {
+                if seen.insert(name.to_string()) {
+                    Ok(())
+                } else {
+                    Err(name.error(&format!("duplicate attribute name '{}'", name.text())))
+                }
+            };
+            match &statement.statement {
+                StatementInfo::Let(s) => reserve(&s.name_token)?,
+                StatementInfo::Define(s) => reserve(&s.name_token)?,
+                StatementInfo::FunctionSatisfy(s) => reserve(&s.name_token)?,
+                StatementInfo::VariableSatisfy(s) => {
+                    for d in &s.declarations {
+                        reserve(d.token())?;
+                    }
+                }
+                _ => {}
+            }
+        }
         let mut member_docs = PendingDocs::default();
         for substatement in &attributes.body.statements {
             let tokens: Vec<_> = match &substatement.statement {
