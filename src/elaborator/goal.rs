@@ -120,7 +120,7 @@ impl Goal {
             module_id: env.module_id,
             name,
             proposition,
-            inconsistency_okay: env.includes_explicit_false,
+            inconsistency_okay: env.permits_contradiction(),
             first_line,
             last_line,
             cache_last_line: last_line,

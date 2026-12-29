@@ -165,6 +165,7 @@ impl Block {
         let mut theorem_alias = None;
         let mut goal = match params {
             BlockParams::Conditional(condition, range) => {
+                subenv.assumes_false = *condition == AcornValue::Bool(false);
                 subenv.push_node(Node::structural(
                     project,
                     &subenv,
@@ -193,6 +194,7 @@ impl Block {
                             .instantiate(&param_pairs)
                             .bind_values(0, 0, &internal_args);
 
+                    subenv.assumes_false = bound == AcornValue::Bool(false);
                     subenv.push_node(Node::structural(
                         project,
                         &subenv,
