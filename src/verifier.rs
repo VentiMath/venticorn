@@ -270,11 +270,7 @@ impl Verifier {
         {
             return Err("--goal requires a single line".into());
         }
-        if self.options.found_proof
-            && (self.options.line.is_none()
-                || self.options.range_end.is_some()
-                || self.config.verify)
-        {
+        if self.options.found_proof && (self.options.range_end.is_some() || self.config.verify) {
             return Err(
                 "--print-proof requires a single selected line and an active proof search".into(),
             );
@@ -349,6 +345,12 @@ impl Verifier {
         }
         let targeted = self.target.is_some();
         let mut load_failure = None;
+        let infer_line = self.options.found_proof && self.options.line.is_none();
+        if infer_line && (from_stdin || !targeted) {
+            return Err(
+                "--print-proof requires an explicit line or a target with exactly one goal".into(),
+            );
+        }
         if let Some(target) = &self.target {
             if from_stdin {
                 let text = self.read_stdin(start)?;
@@ -378,9 +380,26 @@ impl Verifier {
             }
         }
 
+        let mut options = self.options.clone();
+        if infer_line {
+            if let Some(error) = load_failure {
+                return Err(error);
+            }
+            let target = project.only_target()?;
+            let env = project
+                .get_env_by_ref(target)
+                .ok_or_else(|| format!("cannot load {target}"))?;
+            let mut goals = env.iter_goals();
+            let err = "--print-proof requires exactly one goal without a line selection";
+            let goal = goals.next().ok_or(err)?.goal()?;
+            if goals.next().is_some() {
+                return Err(err.into());
+            }
+            options.line = Some(goal.first_line + 1);
+        }
         Ok(PreparedVerification {
             project: MaybeOwned::Owned(Box::new(project)),
-            options: self.options.clone(),
+            options,
             targeted,
             filtered,
             load_failure,
