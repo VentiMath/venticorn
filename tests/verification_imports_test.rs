@@ -192,3 +192,35 @@ fn an_unchanged_second_verification_performs_no_searches() {
         cold_hints
     );
 }
+
+#[test]
+fn importing_a_proof_later_does_not_solve_an_earlier_goal() {
+    for (body, expected) in [
+        (
+            "theorem goal { a }
+from helper import proof_of_a",
+            Outcome::Exhausted,
+        ),
+        (
+            "from helper import proof_of_a
+theorem goal { a }",
+            Outcome::Success,
+        ),
+    ] {
+        let mut project = Project::new_mock();
+        project.mock("/mock/common.ac", "let a: Bool = axiom");
+        project.mock(
+            "/mock/helper.ac",
+            "from common import a\naxiom proof_of_a { a }",
+        );
+        project.mock("/mock/main.ac", &format!("from common import a\n{body}"));
+        let id = project.expect_ok("main");
+        let env = project.get_env_by_id(id).unwrap();
+        let mut outcomes = vec![];
+        project.for_each_prover_slow(env, &mut |mut prover, _| {
+            outcomes.push(prover.verification_search());
+            true
+        });
+        assert_eq!(outcomes, vec![expected]);
+    }
+}

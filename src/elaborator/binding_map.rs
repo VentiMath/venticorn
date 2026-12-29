@@ -411,6 +411,8 @@ impl BindingMap {
     /// Build only when code is actually requested, retaining the selected lexical names.
     pub(crate) fn for_codegen_at(&self, position: usize, scope: &ProofScope) -> Self {
         let mut result = self.clone();
+        // Further proof-local declarations start at this lexical frontier.
+        result.position = position;
         result.proof_scope = scope.clone();
         result.hidden_codegen_names.extend(
             self.name_positions
