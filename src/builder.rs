@@ -73,6 +73,7 @@ pub struct Builder<'a> {
     /// Stop a speculative build when a proof fails. Never publish partial results.
     pub(crate) exit_on_warning: bool,
     pub(crate) fresh_certificates: bool,
+    pub(crate) reverse_targets: bool,
     pub(crate) operation: &'static str,
     pub(crate) timeout: Option<f32>,
     pub(crate) activations: Option<i32>,
@@ -253,6 +254,7 @@ impl<'a> Builder<'a> {
             clean_certs: false,
             exit_on_warning: false,
             fresh_certificates: false,
+            reverse_targets: false,
             operation: "verified",
             timeout: None,
             activations: None,

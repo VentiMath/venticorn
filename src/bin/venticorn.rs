@@ -79,6 +79,9 @@ enum Command {
     },
     /// Search for fresh proofs. Saving the results requires --save-results.
     Reprove {
+        /// Visit modules in reverse alphabetical order on a whole-project run.
+        #[arg(long)]
+        reverse: bool,
         /// Restrict one selected line to the given one-based obligation.
         #[arg(long)]
         goal: Option<std::num::NonZeroUsize>,
@@ -261,6 +264,7 @@ fn main() -> ExitCode {
             };
         }
         Some(Command::Reprove {
+            reverse,
             goal,
             save_results,
             mut target,
@@ -276,6 +280,7 @@ fn main() -> ExitCode {
                 .verification
                 .reprove(target)
                 .with_reprove_output(save_results)
+                .with_reverse_targets(reverse)
                 .with_goal_index(goal)
                 .with_range_end(end)
                 .with_fail_fast(fail_fast)
