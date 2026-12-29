@@ -61,7 +61,7 @@ impl<'ctx> Evaluator<'ctx> {
         self
     }
 
-    // Resolve only the exact class member at its own receiver type. Granting
+    // Resolve implementation names only at this concrete receiver type. Granting
     // membership here would expose unrelated methods and unproved laws.
     pub(crate) fn bind_recursive_member(
         &mut self,
@@ -76,6 +76,36 @@ impl<'ctx> Evaluator<'ctx> {
                 AcornValue::constant_named(name.clone(), vec![], signature),
             ));
         }
+    }
+
+    /// Explicit class calls may use the current method (subject to termination)
+    /// or a previously checked implementation on this exact receiver. This
+    /// does not put the pending membership in the generic proof scope.
+    fn local_implementation(
+        &self,
+        unresolved: &UnresolvedConstant,
+        actuals: &[AcornType],
+    ) -> Option<AcornValue> {
+        let (member, target, current) = self.recursive_member.as_ref()?;
+        if unresolved.receiver.is_some() || actuals != std::slice::from_ref(target) {
+            return None;
+        }
+        let requested = unresolved.global_name();
+        if requested == member {
+            return Some(current.clone());
+        }
+        let LocalName::Instance(class, _, receiver) = &current.simple_constant_name()?.local_name
+        else {
+            return None;
+        };
+        let LocalName::Attribute(_, attr) = &requested.local_name else {
+            return None;
+        };
+        if requested != &crate::names::GlobalName::typeclass_attribute(class, attr) {
+            return None;
+        }
+        let local = LocalName::instance(class, attr, receiver);
+        self.bindings.defined_instance_member(&local)
     }
 
     fn inference(&self) -> super::inference::InferenceEngine<'_> {
@@ -1279,20 +1309,15 @@ impl<'ctx> Evaluator<'ctx> {
                                 .into_iter()
                                 .map(|argument| self.evaluate_type(argument))
                                 .collect::<elaboration::Result<Vec<_>>>()?;
-                            if let Some((member, target, implementation)) = &self.recursive_member {
-                                if unresolved.receiver.is_none()
-                                    && unresolved.global_name() == member
-                                    && actual_arguments.as_slice() == std::slice::from_ref(target)
-                                {
-                                    implementation.check_type(expected_type, expression)?;
-                                    return Ok(PotentialValue::Resolved(implementation.clone()));
-                                }
-                            }
-                            let instance = unresolved.resolve(
-                                args_expr.as_ref(),
-                                actual_arguments,
-                                self.bindings.proof_scope(),
-                            )?;
+                            let instance =
+                                match self.local_implementation(&unresolved, &actual_arguments) {
+                                    Some(value) => value,
+                                    None => unresolved.resolve(
+                                        args_expr.as_ref(),
+                                        actual_arguments,
+                                        self.bindings.proof_scope(),
+                                    )?,
+                                };
                             instance.check_type(expected_type, expression)?;
                             if let Some(map) = &self.token_map {
                                 map.borrow_mut()
