@@ -2379,3 +2379,17 @@ fn activation_limits_are_positive_and_search_only() {
         .status
         .success());
 }
+
+#[test]
+fn retired_cache_switches_are_rejected_by_the_cli() {
+    let f = Fixture::new("retired_cache_flags");
+    for (cmd, flag) in [
+        ("verify", "--no-cache-skip"),
+        ("verify", "--no-write-cache"),
+        ("reprove", "--write-cache"),
+    ] {
+        let out = f.cli(&[cmd, "main", flag]);
+        assert_eq!(out.status.code(), Some(2), "{flag}");
+        assert!(text(&out).contains(flag));
+    }
+}

@@ -473,11 +473,11 @@ impl PreparedVerification<'_> {
 #[derive(Default, clap::Args)]
 pub struct VerificationArgs {
     /// Check unchanged modules even when their source hashes match.
-    #[clap(long = "ignore-hash", alias = "no-cache-skip")]
+    #[clap(long = "ignore-hash")]
     ignore_hash: bool,
 
     /// Read existing certificates without saving changes.
-    #[clap(long = "read-only", alias = "no-write-cache")]
+    #[clap(long = "read-only")]
     read_only: bool,
 
     /// Stop after the first verification warning.

@@ -81,7 +81,7 @@ enum Command {
         #[arg(long)]
         goal: Option<std::num::NonZeroUsize>,
         /// Save checked certificates for whole modules after successful search.
-        #[arg(long = "save-results", alias = "write-cache")]
+        #[arg(long = "save-results")]
         save_results: bool,
         target: Option<String>,
         position: Option<u32>,
