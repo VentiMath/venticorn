@@ -2121,6 +2121,13 @@ impl AcornValue {
     // A forwarded suffix can span several applications. Restrict the
     // retained prefix to terms without binders so it needs no reindexing.
     fn eta_prefix(types: &[AcornType], body: &Self, start: AtomId) -> Option<Self> {
+        // Keep a single, fully applied forwarding function available as
+        // a named member of its original witness group. Only shorten a
+        // partial application or a spine that crosses call boundaries.
+        if matches!(body,Self::Application(app) if app.args.len()==types.len() && !matches!(app.function.as_ref(),Self::Application(_)))
+        {
+            return None;
+        }
         let mut current = body;
         let mut suffix = types.len();
         while suffix > 0 {
