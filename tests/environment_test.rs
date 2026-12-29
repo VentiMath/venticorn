@@ -1320,3 +1320,13 @@ fn handlers_follow_constructor_order_even_for_reversed_source() {
     assert!(args[1].split_lambda().is_some());
     assert!(args[2].split_lambda().is_none());
 }
+
+#[test]
+fn reject_proof_choices_in_source_and_keep_ordinary_calls() {
+    let mut env = venticorn::environment::Environment::new_test();
+    env.add("type Item: axiom\nlet p: Item -> Bool = axiom");
+    env.bad("let b: Bool = choose");
+    env.bad("let b: Bool = choose(true)");
+    env.bad("let v: Item = choose(x: Item) { p(x) }");
+    env.add("let choose: Bool -> Bool = axiom\nlet valid: Bool = choose(true)");
+}
