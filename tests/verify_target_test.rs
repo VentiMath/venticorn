@@ -5364,3 +5364,43 @@ theorem bad(n: Nat, k: Nat, v: Fin[n] -> Item) {
     assert_eq!(out.status.code(), Some(1), "{report}");
     assert!(report.contains("could not be verified"), "{report}");
 }
+
+#[test]
+fn transport_preserves_a_value_of_the_exact_same_type() {
+    check_fresh_replay(
+        "t1",
+        r#"
+type Item: axiom
+
+theorem exact_type(x: Item) {
+    true
+} by {
+    let y: Item = transport x
+    y = x
+}
+"#,
+    );
+}
+
+#[test]
+fn transport_reconstructs_an_indexed_structure() {
+    check_fresh_replay(
+        "t2",
+        r#"
+type Nat: axiom
+
+structure Box[n: Nat] {
+    value: Nat
+}
+
+theorem indexed_structure(n: Nat, k: Nat, x: Box[n]) {
+    n = k implies true
+} by {
+    if n = k {
+        let y: Box[k] = transport x
+        y.value = x.value
+    }
+}
+"#,
+    );
+}
