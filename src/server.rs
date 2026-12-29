@@ -246,6 +246,9 @@ impl Workspace {
                         // A superseded consumer may already have stopped listening.
                         let _ = tx.send(event);
                     });
+                if producer_project.builds_workspace() {
+                    builder.check_jobs = crate::project::editor_jobs();
+                }
                 producer_project.build(&mut builder);
                 let seconds =
                     (chrono::Local::now() - start_time).num_milliseconds() as f64 / 1000.0;

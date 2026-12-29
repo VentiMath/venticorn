@@ -54,7 +54,7 @@ impl Project {
         Ok(())
     }
 
-    fn prepare_sources(&mut self, names: &[String], width: usize) {
+    pub(super) fn prepare_sources(&mut self, names: &[String], width: usize) {
         let paths: Vec<_> = names
             .iter()
             .filter_map(|name| {
