@@ -47,6 +47,7 @@ struct SearchState {
     // Allocated only for a measured search. Ordinary verification and
     // certificate checking never read a phase clock.
     measurement: Option<Box<SearchMeasurement>>,
+    trace: Option<Vec<Activation>>,
     /// Either project shutdown or request cancellation stops the next iteration.
     cancellation_tokens: Vec<CancellationToken>,
     // The "active" clauses are the ones we use for reasoning.
@@ -142,6 +143,7 @@ impl SearchState {
             final_step: None,
             useful_passive: vec![],
             measurement: None,
+            trace: None,
             nonfactual_activations: 0,
             expansion_threshold: None,
             initial_queue: 0,
@@ -546,11 +548,11 @@ impl SearchState {
             && n >= ProverParams::QUICK.activation_limit
             && n % self.deep_interval == 0;
         let next = if shallow_only {
-            self.passive_set.pop_shallow().map(|s| (s, true))
+            self.passive_set.pop_shallow_entry()
         } else {
-            self.passive_set.pop_scored(sample_deep)
+            self.passive_set.pop_entry(sample_deep)
         };
-        let (step, shallow) = match next {
+        let (step, shallow, passive_id, priority) = match next {
             Some(step) => step,
             None => {
                 tracing::trace!(target:"venticorn::prover::activation",goal=self.trace_goal(), activations=n, "passive set exhausted");
@@ -576,6 +578,31 @@ impl SearchState {
             }
         }
 
+        if let Some(trace) = &mut self.trace {
+            use crate::proof_step::Shallow;
+            let features = super::features::Features::new(&step);
+            let status = if features.is_contradiction {
+                "contradiction"
+            } else {
+                match step.shallow {
+                    Shallow::Fresh => "unspent",
+                    Shallow::Deep => "deep",
+                    _ => "spent",
+                }
+            };
+            trace.push(Activation {
+                passive_id,
+                active_id: (!features.is_contradiction).then(|| self.active_set.next_id()),
+                queue_score: priority.priority(),
+                queue_contradiction: features.is_contradiction,
+                queue_shallow_status: status,
+                queue_is_shallow: shallow,
+                rule: step.rule.name().to_string(),
+                truthiness: format!("{:?}", step.truthiness).to_ascii_lowercase(),
+                feature_vector: features.to_floats(),
+                features,
+            });
+        }
         if step.clause.is_impossible() {
             self.final_step = Some(step);
             return true;
@@ -2332,5 +2359,33 @@ impl Processor {
         stats.activations = self.num_activated().saturating_sub(active);
         stats.nonfactual = (self.search.nonfactual_activations - local) as usize;
         (outcome, stats)
+    }
+}
+
+#[derive(Clone, serde::Serialize)]
+pub(crate) struct Activation {
+    passive_id: usize,
+    active_id: Option<usize>,
+    queue_score: f32,
+    queue_contradiction: bool,
+    queue_shallow_status: &'static str,
+    queue_is_shallow: bool,
+    rule: String,
+    truthiness: String,
+    feature_vector: [f32; 9],
+    features: super::features::Features,
+}
+impl Processor {
+    pub(crate) fn enable_trace(&mut self) {
+        self.search.trace = Some(vec![]);
+    }
+    pub(crate) fn labeled_activations(&self) -> impl Iterator<Item = (&Activation, bool)> {
+        let proof = self.collect_proof(false, false);
+        self.search.trace.iter().flatten().map(move |a| {
+            let used = a
+                .active_id
+                .is_none_or(|i| proof.as_ref().is_some_and(|p| p.has_active_id(i)));
+            (a, used)
+        })
     }
 }

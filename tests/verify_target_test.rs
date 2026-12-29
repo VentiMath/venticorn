@@ -7234,3 +7234,47 @@ theorem public { enabled }
     assert_eq!(r.status.code(), Some(1), "{}", text(&r));
     assert!(text(&r).contains("out of date"), "{}", text(&r));
 }
+
+#[test]
+fn export_evaluation_trace_and_keep_existing_files() {
+    let f = Fixture::new("eval_trace");
+    fs::write(f.0.join("library/main.ac"),"let p: Bool = axiom\nlet q: Bool = axiom\naxiom left { p }\naxiom imp { p implies q }\ntheorem result { q }").unwrap();
+    let folder = f.0.join("library/.venticorn-cache/certificates");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("main.jsonl"),
+        r#"{"goal":"result","proof":["untrusted"]}"#,
+    )
+    .unwrap();
+    let args = [
+        "eval",
+        "main",
+        "--policy",
+        "handcrafted",
+        "--skip",
+        "0",
+        "--trace-out",
+        "run.jsonl",
+    ];
+    let r = f.cli(&args);
+    assert!(
+        r.status.success() && text(&r).contains("1/1 solved"),
+        "{}",
+        text(&r)
+    );
+    let path = f.0.join("run.jsonl");
+    let raw = fs::read_to_string(&path).unwrap();
+    let rows: Vec<serde_json::Value> = raw
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert!(!rows.is_empty(), "{}", text(&r));
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(row["activation_index"], i);
+        assert_eq!(row["feature_vector"].as_array().unwrap().len(), 9);
+        assert_eq!(row["policy"], "handcrafted");
+        assert!(row["used_in_final_proof"].is_boolean());
+    }
+    assert!(!f.cli(&args).status.success());
+    assert_eq!(raw, fs::read_to_string(path).unwrap());
+}
