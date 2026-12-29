@@ -11,6 +11,8 @@ description = "An automated theorem prover and mathematical programming language
 [features]
 # Recheck derived annotations in optimized builds. Input checks are unconditional.
 validate = []
+# Keep compound Boolean facts under a checked definition before distribution.
+nocnf = []
 default = ["onnx"]
 # Accepted for existing build commands. All builds now store compact definitions.
 thin = []

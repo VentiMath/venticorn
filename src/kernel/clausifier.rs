@@ -88,7 +88,11 @@ impl<'a> Clausifier<'a> {
     /// Only facts expand function equality. Proof claims retain the
     /// original typed literal and cannot allocate new witnesses.
     pub(crate) fn fact_clauses(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
-        let mut clauses = self.clauses(value)?;
+        let mut clauses = if cfg!(feature = "nocnf") {
+            self.single_conclusion(value)?
+        } else {
+            self.clauses(value)?
+        };
         if self.definitions.is_empty() {
             return Ok(clauses);
         }
@@ -101,6 +105,24 @@ impl<'a> Clausifier<'a> {
             out.append(&mut clauses);
             Ok(out)
         }
+    }
+
+    /// Keep an already clausal statement intact. A closed conjunction
+    /// otherwise needs a checked definition for its single conclusion.
+    /// Match cases and quantified hypotheses retain their binder guards.
+    fn single_conclusion(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
+        if let Some(row) = self.shallow(value)? {
+            return Ok(row.into_clauses());
+        }
+        if matches!(value,AcornValue::Binary(crate::acorn_value::BinaryOp::And,a,b)
+           if a.is_term() && b.is_term() && a.is_bool_type() && b.is_bool_type())
+            && self.stack.is_empty()
+            && self.external_vars.is_empty()
+        {
+            let head = self.define_boolean(value)?;
+            return Ok(vec![Clause::new(vec![Literal::positive(head)])]);
+        }
+        self.clauses(value)
     }
 
     fn save_definition(&mut self, cnf: Cnf) -> Result<(), String> {
@@ -1525,4 +1547,26 @@ fn signed_logical_arguments_preserve_bystanders() {
         ]]
     );
     assert_eq!(k.witness_counts(), (0, 0));
+}
+
+#[test]
+fn single_conclusion_checks_both_directions_of_a_closed_conjunction() {
+    let mut k = KernelContext::new();
+    let flag = |name: &str| {
+        AcornValue::constant(
+            crate::module::ModuleId(2),
+            name.into(),
+            vec![],
+            AcornType::Bool,
+        )
+    };
+    let value = AcornValue::and(flag("p"), flag("q"));
+    k.register_value(&value, crate::symbol_table::NewConstantType::Local)
+        .unwrap();
+    let mut c = Clausifier::new(&mut k);
+    let one = c.single_conclusion(&value).unwrap();
+    assert_eq!(one.len(), 1);
+    assert!(one[0].has_synthetic());
+    assert_eq!(c.definitions.len(), 3);
+    assert_eq!(c.clauses(&value).unwrap().len(), 2);
 }
