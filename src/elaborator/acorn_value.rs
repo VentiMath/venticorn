@@ -1477,6 +1477,35 @@ impl AcornValue {
         self.validate_against_stack(&mut stack)
     }
 
+    // Check domains before introducing each binder. In particular, a family
+    // index may refer to an earlier argument but never to the argument itself.
+    fn push_domains(stack: &mut Vec<AcornType>, domains: &[AcornType]) -> Result<(), String> {
+        fn check(ty: &AcornType, stack: &mut Vec<AcornType>) -> Result<(), String> {
+            match ty {
+                AcornType::Index(v) => v.validate_against_stack(stack)?,
+                AcornType::Data(_, args) => {
+                    for arg in args {
+                        check(arg, stack)?;
+                    }
+                }
+                AcornType::Function(f) => {
+                    for arg in &f.arg_types {
+                        check(arg, stack)?;
+                    }
+                    check(&f.return_type, stack)?;
+                }
+                _ => {}
+            }
+            Ok(())
+        }
+        for domain in domains {
+            check(domain, stack)
+                .map_err(|e| format!("invalid domain for binder {}: {e}", stack.len()))?;
+            stack.push(domain.clone());
+        }
+        Ok(())
+    }
+
     fn validate_against_stack(&self, stack: &mut Vec<AcornType>) -> Result<(), String> {
         match self {
             AcornValue::Variable(i, var_type) => match stack.get(*i as usize) {
@@ -1498,12 +1527,13 @@ impl AcornValue {
                     arg.validate_against_stack(stack)?;
                 }
                 app.typecheck()
+                    .map_err(|e| format!("{e} in application {self}"))
             }
             AcornValue::Lambda(args, value)
             | AcornValue::ForAll(args, value)
             | AcornValue::Exists(args, value) => {
                 let original_len = stack.len();
-                stack.extend(args.iter().cloned());
+                Self::push_domains(stack, args)?;
                 let answer = value.validate_against_stack(stack);
                 stack.truncate(original_len);
                 answer
@@ -1526,7 +1556,7 @@ impl AcornValue {
                 let mut result_type = None;
                 for (new_vars, pattern, result) in cases {
                     let original_len = stack.len();
-                    stack.extend(new_vars.iter().cloned());
+                    Self::push_domains(stack, new_vars)?;
                     let checked = pattern
                         .validate_against_stack(stack)
                         .and_then(|_| result.validate_against_stack(stack));
@@ -2276,4 +2306,26 @@ fn eta_reduction_drops_only_a_forwarded_suffix() {
     }
     let captured = AcornValue::lambda(vec![b], forward(x(0), x(0)));
     assert_eq!(captured.clone().expand_lambdas(0), captured);
+}
+
+#[test]
+fn checked_domains_and_arguments_report_scope_and_type_errors() {
+    use AcornType as T;
+    use AcornValue as V;
+    let idx = T::Index(Box::new(V::Variable(0, T::Bool)));
+    let value = V::Bool(true);
+    assert!(V::lambda(vec![idx.clone()], value.clone())
+        .validate()
+        .unwrap_err()
+        .contains("not in scope"));
+    assert!(V::lambda(vec![T::Bool, idx], value.clone())
+        .validate()
+        .is_ok());
+    let fun = V::lambda(vec![T::Bool], value);
+    let invalid = V::apply(fun.clone(), vec![fun]);
+    let error = invalid.validate().unwrap_err();
+    assert!(
+        error.contains("argument 0") && error.contains("in application"),
+        "{error}"
+    );
 }
