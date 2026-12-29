@@ -233,6 +233,13 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
         Some(Head::Boolean(b)) => Value::Bool(b),
         Some(Head::Domain(_)) => return Err("domain in value position".into()),
         Some(Head::Operator(op)) => {
+            // Equality and conditionals carry no domain in the bare head.
+            // Reject that shape before building a function from a peeled application.
+            if supplied == 0 && matches!(op, Logic::Eq | Logic::Ite) {
+                return Err(
+                    "a polymorphic operator requires an operand to recover its type".into(),
+                );
+            }
             // Only these operators have a known domain without an operand.
             if matches!(op, Logic::Not | Logic::And | Logic::Or)
                 && supplied < if op == Logic::Not { 1 } else { 2 }
@@ -827,4 +834,22 @@ fn direct_forwarders_reduce_under_binders_without_capturing_their_arguments() {
         ),
     );
     assert_eq!(normalize(&captured), captured);
+}
+
+#[test]
+fn bare_polymorphic_heads_cannot_escape_normalization() {
+    for op in [Logic::Eq, Logic::Ite] {
+        let term = Expression::atom(Head::Operator(op));
+        assert!(normalize_term(&term)
+            .unwrap_err()
+            .contains("requires an operand"));
+    }
+    let mono = Expression::atom(Head::Operator(Logic::Not));
+    assert!(normalize_term(&mono).is_ok());
+    let ite = Value::IfThenElse(
+        Box::new(Value::Bool(true)),
+        Box::new(Value::Bool(false)),
+        Box::new(Value::Bool(true)),
+    );
+    assert_eq!(normalize_term(&to_term(&ite).unwrap()).unwrap(), ite);
 }
