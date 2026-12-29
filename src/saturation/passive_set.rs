@@ -160,12 +160,39 @@ impl PassiveSet {
         }
     }
 
+    // A rewrite such as f(x, f(g(x), y)) -> f(f(x, g(x)), y)
+    // can expose a cancellation. This is a syntactic priority hint only.
+    // No identity for f or g is assumed.
+    fn exposes_pair(term: &Term) -> bool {
+        let [left, _] = term.args() else {
+            return false;
+        };
+        if left.head() != term.head() {
+            return false;
+        }
+        let [a, b] = left.args() else {
+            return false;
+        };
+        a.args() == std::slice::from_ref(b) || b.args() == std::slice::from_ref(a)
+    }
+
     // Adding a new step when we have already scored it.
     fn push_with_score(&mut self, step: ProofStep, mut score: Score) {
+        const LARGE_SEARCH: usize = 16_384;
+        if self.clauses.len() >= LARGE_SEARCH {
+            if let crate::proof_step::Rule::Rewrite(info) = &step.rule {
+                if info.forwards
+                    && Self::exposes_pair(&info.replacement)
+                    && !step.clause.has_any_variable()
+                {
+                    score.adjust_priority(0.25);
+                }
+            }
+        }
         // Only adjust ordering once alternatives have grown large.
         // Variables remain eligible and assumption priorities are unchanged.
         if self.prefer_ground
-            && self.clauses.len() >= 16_384
+            && self.clauses.len() >= LARGE_SEARCH
             && !step.rule.is_assumption()
             && step.clause.has_any_variable()
         {
@@ -644,4 +671,16 @@ fn reject_a_partial_batch_before_scoring() {
     let steps = vec![ProofStep::mock("x0 = x1"), ProofStep::mock("g1 = g2")];
     assert!(set.push_batch_in(steps, &k).is_err());
     assert_eq!(set.len(), 0);
+}
+
+#[test]
+fn cancellation_hint_only_matches_a_newly_exposed_pair() {
+    let prefers = |s| PassiveSet::exposes_pair(&Term::parse(s));
+    assert!(prefers("c1(c1(c2, c3(c2)), c4)"));
+    assert!(prefers("c1(c1(c3(c2), c2), c4)"));
+    assert!(!prefers("c1(c1(c2, c3(c5)), c4)"));
+    assert!(!prefers("c1(c1(c2, c3), c4)"));
+    assert!(!prefers("c1(c5(c2, c3(c2)), c4)"));
+    assert!(!prefers("c1(c1(c2))"));
+    assert!(!prefers("c1"));
 }
