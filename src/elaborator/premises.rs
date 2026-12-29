@@ -131,6 +131,9 @@ pub struct PremiseIndex {
     expanded_at: HashMap<GlobalName, u8>,
     // Preserve dependent quantifiers until a closed index is available.
     indexed_laws: Vec<Arc<Proposition>>,
+    // Local absence assumptions can disappear during clause conversion on
+    // empty domains. Retain them only inside this lexical premise set.
+    absent: Vec<Arc<Proposition>>,
     indexed_definitions: HashMap<GlobalName, Arc<Proposition>>,
     // Closed calls and the complete quantified statements produced by partial
     // specialization. An open call alone is not a key across binder scopes.
@@ -159,6 +162,7 @@ impl PremiseIndex {
             aliases: Arc::default(),
             expanded_at: HashMap::new(),
             indexed_laws: Vec::new(),
+            absent: Vec::new(),
             indexed_definitions: HashMap::new(),
             requested_calls: Default::default(),
         }
@@ -327,6 +331,31 @@ impl PremiseIndex {
         }
         if demand {
             self.add_monomorphs(&proposition.value);
+        }
+        // Modus ponens before lowering. In particular, a proof by cases
+        // over an empty codomain must not require inventing an element.
+        if proposition.truthiness() == Truthiness::Hypothetical && !proposition.has_generic() {
+            use crate::source::SourceType;
+            match (&proposition.source.source_type, &proposition.value) {
+                (SourceType::Premise, AcornValue::Not(inner))
+                    if matches!(inner.as_ref(), AcornValue::Exists(..))
+                        && proposition.value.validate().is_ok() =>
+                {
+                    self.absent.push(Arc::clone(&proposition));
+                }
+                (
+                    SourceType::Anonymous,
+                    AcornValue::Binary(crate::acorn_value::BinaryOp::Implies, h, result),
+                ) if self.absent.iter().any(|fact| fact.value == **h)
+                    && proposition.value.validate().is_ok() =>
+                {
+                    let conclusion = proposition.with_value((**result).clone());
+                    if let Ok(fact) = conclusion.into_monomorphic() {
+                        self.output.push(fact);
+                    }
+                }
+                _ => {}
+            }
         }
 
         if let crate::source::SourceType::ConstantDefinition(head, _) =

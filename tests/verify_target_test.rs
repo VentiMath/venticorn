@@ -5120,3 +5120,60 @@ fn parallel_source_preparation_respects_imports_and_error_order() {
         );
     }
 }
+
+#[test]
+fn surjections_into_empty_types_need_no_witness() {
+    check_fresh_replay(
+        "4388",
+        r#"
+define is_surjective_fn[T, U](f: T -> U) -> Bool {
+    forall(y: U) {
+        exists(x: T) {
+            f(x) = y
+        }
+    }
+}
+
+theorem function_to_empty_is_surjective[T, U](f: T -> U) {
+    not exists(y: U) { true } implies is_surjective_fn(f)
+} by {
+    if not exists(y: U) { true } {
+        if not is_surjective_fn(f) {
+            let y: U satisfy {
+                not exists(x: T) {
+                    f(x) = y
+                }
+            }
+            exists(witness: U) {
+                witness = y
+            }
+            false
+        }
+        is_surjective_fn(f)
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn unrelated_empty_domain_is_not_evidence() {
+    let f = Fixture::new("unrelated_absence");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+theorem bad[T, U] {
+    not exists(t: T) { true } implies not exists(u: U) { true }
+} by {
+    if not exists(u: U) { true } {
+        not exists(u: U) { true }
+    }
+}
+"#,
+    )
+    .unwrap();
+    let out = f.run(&["--no-cache", "main"]);
+    let report = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert!(report.contains("bad could not be verified"), "{report}");
+}
