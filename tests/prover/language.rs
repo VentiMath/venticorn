@@ -142,7 +142,9 @@ fn test_prover_gets_structural_induction() {
                 f(n)
             }
         "#;
-    assert_eq!(prove_text(text, "goal"), Outcome::Success);
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", text);
+    check_proof_and_certificate(&mut project, "main", "goal");
 }
 
 #[test]
