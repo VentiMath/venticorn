@@ -18,6 +18,22 @@ impl Clause {
         {
             return None;
         }
+        // Both pivot operands survive the split. A raw bystander,
+        // however, can disappear during normalization (x != x). Never
+        // discard its last binder without a term of that type. Normalized
+        // search inputs have already removed these literals.
+        for lit in &self.literals {
+            if lit.is_impossible()
+                && lit.left.iter_vars().any(|(id, _)| {
+                    !self.literals.iter().any(|other| {
+                        !other.is_impossible()
+                            && (other.left.has_variable(id) || other.right.has_variable(id))
+                    })
+                })
+            {
+                return None;
+            }
+        }
         let mut out = Vec::with_capacity(self.len() + 1);
         out.extend_from_slice(&self.literals[..index]);
         out.push(Literal::new(
