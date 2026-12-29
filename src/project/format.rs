@@ -4,10 +4,15 @@ use super::*;
 use std::io::Write;
 use toml_edit::DocumentMut;
 
-const FORMAT: u32 = 23;
+const FORMAT: u32 = 24;
 const KEY: &str = "project_format_version";
 
 impl Project {
+    pub(super) fn uses_local_certificates(&self) -> bool {
+        self.format_config().ok().flatten().is_some_and(|(_, doc)| {
+            doc.get(KEY).and_then(|v| v.as_integer()) == Some(i64::from(FORMAT))
+        })
+    }
     fn format_config(&self) -> Result<Option<(PathBuf, DocumentMut)>, String> {
         let root = if self.src_dir.ends_with("src") {
             self.src_dir.parent().unwrap_or(&self.src_dir)

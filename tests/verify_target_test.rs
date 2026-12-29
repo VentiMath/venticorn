@@ -6747,10 +6747,12 @@ fn project_format_precedes_legacy_inventory_and_upgrades_explicitly() {
     );
     let fresh = f.run(&["--certs", "--update-version", "main"]);
     assert!(fresh.status.success(), "{}", text(&fresh));
+    assert!(root.join("certs/main.jsonl").is_file());
+    assert!(root.join("certs/manifest.json").is_file());
     let updated = fs::read_to_string(&file).unwrap();
     assert_eq!(
         updated,
-        "project_format_version = 23 # keep\n[tools]\nother = true\n"
+        "project_format_version = 24 # keep\n[tools]\nother = true\n"
     );
     let replay = f.run(&["--reverify", "main"]);
     assert!(replay.status.success(), "{}", text(&replay));

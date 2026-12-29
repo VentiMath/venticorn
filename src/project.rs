@@ -38,6 +38,7 @@ use crate::verifier::VerifierMode;
 mod format;
 mod guidance;
 mod loader;
+mod local_certificates;
 mod package;
 mod syntax;
 pub(crate) use syntax::ParsedSource;
@@ -203,6 +204,7 @@ pub struct Project {
 
     /// Reprove each goal and require an independently checked refutation.
     pub use_certs: bool,
+    pub(crate) local_certificates: bool,
     pub(crate) reject_axioms: bool,
     usage: UsageMode,
 }
@@ -355,6 +357,7 @@ impl Project {
             workspace_targets: HashSet::new(),
             module_caches: Arc::new(Mutex::new(ModuleCacheSet::default())),
             cache_policy: CachePolicy::MemoryOnly,
+            local_certificates: false,
             reject_axioms: false,
             persistent_cache: None,
             build_stopped: Arc::new(CancellationToken::new()),
@@ -444,6 +447,7 @@ impl Project {
             None => Self::new_from_directory_search(start)?,
         };
         project.configure(config);
+        project.local_certificates = project.uses_local_certificates();
         Ok(project)
     }
 
@@ -1074,6 +1078,9 @@ impl Project {
     pub(crate) fn certificate_manifest(
         &self,
     ) -> std::io::Result<Option<crate::manifest::Manifest>> {
+        if self.local_certificates {
+            return Ok(None);
+        }
         self.persistent_cache
             .as_ref()
             .and_then(|c| c.certificate_root(false))
@@ -1100,6 +1107,20 @@ impl Project {
     pub fn saved_certificates(&self, module: &ModuleRef) -> Option<CertificateStore> {
         if !self.use_certs {
             return None;
+        }
+        if self.local_certificates && matches!(module, ModuleRef::Name(_)) {
+            let (dir, key) = self.local_proof_location(module)?;
+            let path = dir.join(format!("{key}.jsonl"));
+            if path.symlink_metadata().is_ok() {
+                return crate::build_cache::CertificateCache::load_module(
+                    &dir,
+                    &ModuleRef::Name(key),
+                );
+            }
+            // Only explicit migration may read old proof candidates.
+            if self.uses_local_certificates() {
+                return None;
+            }
         }
         let root = self.persistent_cache.as_ref()?.certificate_root(false)?;
         crate::build_cache::CertificateCache::load_module(&root, module)
@@ -1165,6 +1186,16 @@ impl Project {
             .any(|m| !matches!(m, ModuleRef::Anonymous) && verified_source(m).is_some())
         {
             return;
+        }
+        if self.local_certificates && builder.status.is_good() {
+            if let Err(e) = self.save_local_proofs(cache, &verified_source) {
+                builder.log_global(format!("could not save package certificates: {e}"));
+                builder.status = BuildStatus::Error;
+                return;
+            }
+            if self.targets.iter().all(|m| matches!(m, ModuleRef::Name(_))) {
+                return;
+            }
         }
         let Some(root) = storage.certificate_root(true) else {
             builder.log_global("could not open certificate cache directory".into());

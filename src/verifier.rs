@@ -396,6 +396,7 @@ impl Verifier {
             return Err("--update-version requires a writable verification run".into());
         }
         project.check_project_format(writes, self.options.update_version)?;
+        project.local_certificates |= self.options.update_version;
         project.reject_axioms = self.options.strict;
         if self.options.strict {
             project.check_hashes = false;

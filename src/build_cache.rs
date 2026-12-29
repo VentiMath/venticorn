@@ -180,7 +180,11 @@ impl CertificateCache {
         Ok(())
     }
 
-    fn save_module(root: &Path, name: &str, entries: &CertificateStore) -> io::Result<()> {
+    pub(crate) fn save_module(
+        root: &Path,
+        name: &str,
+        entries: &CertificateStore,
+    ) -> io::Result<()> {
         let path = Self::module_path(root, name)?;
         let mut dir = root.to_path_buf();
         ensure_directory(&dir)?;
