@@ -3128,7 +3128,6 @@ impl BindingMap {
                         .error("the termination checker could not prove that this terminates"));
                 }
             }
-            value.check_type(Some(&value_type), value_expr)?;
             AcornValue::lambda(arg_types.clone(), value.clone())
                 .validate()
                 .map_err(|message| value_expr.error(&message))?;

@@ -54,13 +54,20 @@ impl<'a> InferenceEngine<'a> {
     pub(crate) fn complete_value(
         &self,
         potential: PotentialValue,
+        depth: usize,
         expected: Option<&AcornType>,
         source: &dyn ErrorSource,
     ) -> elaboration::Result<AcornValue> {
         let value = TypeUnifier::new(self.bindings.proof_scope())
             .maybe_resolve_value(potential, expected, source)?
             .value(source)?;
-        value.check_type(expected, source)?;
+        if depth > 0 && matches!(value, AcornValue::Lambda(..)) {
+            if expected.is_some() {
+                value.type_at_depth(depth).check_eq(expected, source)?;
+            }
+        } else {
+            value.check_type(expected, source)?;
+        }
         Ok(value)
     }
 }

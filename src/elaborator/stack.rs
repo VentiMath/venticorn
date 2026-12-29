@@ -16,6 +16,10 @@ impl Stack {
         }
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.vars.len()
+    }
+
     pub(crate) fn depth(&self) -> Option<AtomId> {
         self.vars.len().try_into().ok()
     }

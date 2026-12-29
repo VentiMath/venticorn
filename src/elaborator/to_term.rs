@@ -285,7 +285,7 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
             // single typed argument determines the missing operand.
             let x = next()?;
             if op == Logic::Eq && supplied == 1 {
-                let ty = x.get_type();
+                let ty = x.type_at_depth(handler_base);
                 let index = scope.len().try_into().map_err(|_| "scope too large")?;
                 return Ok(Value::lambda(
                     vec![ty.clone()],
@@ -300,14 +300,14 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
                 Logic::Ite => {
                     let y = next()?;
                     let z = next()?;
-                    if !z.is_type(&y.get_type()) {
+                    if !z.is_type_at_depth(&y.type_at_depth(handler_base), handler_base) {
                         return Err("incompatible branches".into());
                     }
                     Value::IfThenElse(Box::new(x), Box::new(y), Box::new(z))
                 }
                 _ => {
                     let y = next()?;
-                    if !y.is_type(&x.get_type()) {
+                    if !y.is_type_at_depth(&x.type_at_depth(handler_base), handler_base) {
                         return Err("incompatible operands".into());
                     }
                     let kind = match op {
@@ -355,7 +355,7 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
     // The operator consumes only its own inputs. Any remaining
     // arguments apply to its result, which may itself be a function.
     if args.len() != 0 {
-        let Type::Function(signature) = f.get_type() else {
+        let Type::Function(signature) = f.type_at_depth(handler_base) else {
             return Err("arguments after a saturated term".into());
         };
         if args.len() > signature.arg_types.len() {

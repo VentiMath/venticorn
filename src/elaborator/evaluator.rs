@@ -1130,7 +1130,9 @@ impl<'ctx> Evaluator<'ctx> {
             PotentialValue::Unresolved(_) => {
                 let rhs = self.evaluate_value_with_stack(stack, right, None)?;
                 let ty = rhs.get_type();
-                let value = self.inference().complete_value(lhs, Some(&ty), left)?;
+                let value = self
+                    .inference()
+                    .complete_value(lhs, stack.len(), Some(&ty), left)?;
                 (value, rhs)
             }
         };
@@ -1184,7 +1186,7 @@ impl<'ctx> Evaluator<'ctx> {
     ) -> elaboration::Result<AcornValue> {
         let potential = self.evaluate_potential_value(stack, expression, expected_type)?;
         self.inference()
-            .complete_value(potential, expected_type, expression)
+            .complete_value(potential, stack.len(), expected_type, expression)
     }
 
     /// Evaluates an expression that describes a value, with a stack given as context.
@@ -1509,11 +1511,12 @@ impl<'ctx> Evaluator<'ctx> {
                     &function_type.result_for(&args),
                 )?;
                 if let AcornValue::Application(mut prefix) = function {
-                    if function_expr.is_type_argument_list()
+                    if matches!(prefix.function.as_ref(), AcornValue::Constant(c) if c.instance_type.has_indices())
+                        || function_expr.is_type_argument_list()
                         || matches!(function_expr.as_ref(),Expression::Apply(_,group) if group.is_type_argument_list())
                     {
-                        // Explicit bracket indices are leading function inputs.
-                        // Preserve the same application spine as inference.
+                        // Keep the complete input list for dependent definition
+                        // specialization, including arguments from earlier calls.
                         prefix.args.extend(args);
                         return Ok(PotentialValue::Resolved(AcornValue::Application(prefix)));
                     }
@@ -1552,9 +1555,11 @@ impl<'ctx> Evaluator<'ctx> {
                     && token.token_type == TokenType::Function
                     && expected_type.is_some()
                 {
-                    // We could check this before creating the value rather than afterwards.
-                    // It seems theoretically faster but I'm not sure if there's any reason to.
-                    ret_val.as_ref().unwrap().check_type(expected_type, token)?;
+                    ret_val
+                        .as_ref()
+                        .unwrap()
+                        .type_at_depth(stack.len())
+                        .check_eq(expected_type, token)?;
                 }
                 ret_val
             }
