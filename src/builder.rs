@@ -329,7 +329,7 @@ impl<'a> Builder<'a> {
     // Called when a single module is loaded successfully.
     pub fn module_loaded(&mut self, env: &Environment) {
         self.metrics.modules_total += 1;
-        self.metrics.goals_total += env.iter_goals().count() as i32;
+        self.metrics.goals_total += env.goal_count() as i32;
     }
 
     // When create_dataset is called, that tells the Builder to gather data for training.

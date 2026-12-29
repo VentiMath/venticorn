@@ -955,12 +955,13 @@ impl ProjectBuild<'_, '_, '_> {
         let mut order: Vec<_> = modules
             .iter()
             .enumerate()
-            .map(|(i, (_, env))| (i, env.iter_goals().count()))
+            .map(|(i, (_, env))| (i, env.goal_count()))
             .collect();
         order.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
         let next = AtomicUsize::new(0);
         let operation = self.builder.operation;
         let timed = self.builder.module_timings.is_some();
+        let declarations = self.builder.include_declarations;
         let results: Vec<_> = (0..modules.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
@@ -975,6 +976,7 @@ impl ProjectBuild<'_, '_, '_> {
                         let mut events = vec![];
                         let mut worker = Builder::new(|e| events.push(e));
                         worker.reverify = true;
+                        worker.include_declarations = declarations;
                         worker.module_timings = timed.then(Vec::new);
                         worker.check_hashes = false;
                         worker.operation = operation;
@@ -1055,10 +1057,18 @@ impl ProjectBuild<'_, '_, '_> {
                 .map(|id| project.modules[id.index()].descriptor.clone())
                 .collect()
         };
-        let goals = env
-            .iter_goals()
-            .map(|node| project.cache_goal_context(&node))
-            .collect::<Vec<_>>();
+        let goals = if self.reverify {
+            Vec::new()
+        } else {
+            env.iter_goals()
+                .map(|node| project.cache_goal_context(&node))
+                .collect::<Vec<_>>()
+        };
+        let count = if self.reverify {
+            env.goal_count()
+        } else {
+            goals.len()
+        };
         let hash = if project.use_certs {
             None
         } else {
@@ -1071,7 +1081,7 @@ impl ProjectBuild<'_, '_, '_> {
             target,
             dependencies,
             hash.cloned(),
-            Some(goals.len()),
+            Some(count),
         );
         if self.builder.stop_if_requested(&project.build_stopped) {
             self.builder.module_proving_complete(target);
@@ -1160,11 +1170,13 @@ impl ProjectBuild<'_, '_, '_> {
             let proofs = certificates
                 .as_mut()
                 .expect("certificate mode checked at build start");
-            for (node, goal) in env.iter_goals().zip(&goals) {
+            proofs.output.certs.reserve(count);
+            for node in env.iter_goals() {
                 if self.builder.stop_if_requested(&project.build_stopped) {
                     break;
                 }
-                self.require_certificate(&node, goal, proofs)?;
+                let goal = project.cache_goal_context(&node);
+                self.require_certificate(&node, &goal, proofs)?;
                 if self.builder.failed_or_stopped_on_warning() {
                     break;
                 }
