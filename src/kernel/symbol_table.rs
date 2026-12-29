@@ -14,6 +14,7 @@ use crate::type_store::TypeStore;
 // Check the first-order type boundary before assigning prover type IDs.
 pub(crate) fn check_normalized_type(acorn_type: &AcornType) -> Result<(), String> {
     match acorn_type {
+        AcornType::Index(v) => check_normalized_type(&v.get_type()),
         AcornType::Data(_, actuals) => {
             for actual in actuals {
                 check_normalized_type(actual)?;

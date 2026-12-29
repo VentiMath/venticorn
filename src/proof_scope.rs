@@ -40,7 +40,7 @@ impl ProofScope {
     /// can justify a fresh unconstrained choice of that type.
     pub(crate) fn inhabited(&self, ty: &AcornType) -> bool {
         match ty {
-            AcornType::Empty | AcornType::Variable(_) => false,
+            AcornType::Index(_) | AcornType::Empty | AcornType::Variable(_) => false,
             AcornType::Bool => true,
             AcornType::Arbitrary(param) => {
                 self.has_input(ty)
