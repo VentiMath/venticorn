@@ -3133,3 +3133,28 @@ fn conjunctive_existential_witness_requires_the_entire_condition() {
     assert!(check("let (a: Bool, b: Bool) satisfy { a and b }").is_err());
     check("let (a: Bool, b: Bool) satisfy { a and not b }").unwrap();
 }
+
+#[test]
+fn repeated_premises_allow_only_the_same_witness_condition() {
+    let project = Project::new_mock();
+    let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let mut scope = std::borrow::Cow::Borrowed(&bindings);
+    let mut premises = crate::kernel::kernel_context::KernelContext::new();
+    let mut checker = Checker::new();
+    let value = Checker::evaluate_source("exists(x: Bool) { x }", &project, &bindings).unwrap();
+    let clauses = premises.normalize_value(&value, true).unwrap();
+    for clause in &clauses {
+        checker.insert_clause(clause);
+        checker.insert_clause(clause);
+    }
+    let mut symbols = premises.clone();
+    let mut check = |code| {
+        checker
+            .check_code(code, &project, &mut scope, &premises, &mut symbols)
+            .map(|_| ())
+    };
+    assert!(check("let y: Bool satisfy { not y }").is_err());
+    check("let y: Bool satisfy { y }").unwrap();
+    check("y").unwrap();
+    assert!(check("not y").is_err());
+}
