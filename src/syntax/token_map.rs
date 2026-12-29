@@ -144,6 +144,12 @@ impl<T> TokenMap<T> {
         self.entries.extend(pending.entries);
     }
 
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (Position, &T)> {
+        self.entries
+            .iter()
+            .map(|(&start, (_, value))| (start, value))
+    }
+
     /// Return the covering range and payload, excluding the position after the token.
     pub fn get(&self, position: Position) -> Option<(Range, &T)> {
         let (&start, (end, value)) = self.entries.range(..=position).next_back()?;

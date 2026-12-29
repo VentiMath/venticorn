@@ -13,6 +13,7 @@ pub mod concrete_proof;
 pub use kernel::clause;
 pub mod clause_set;
 pub mod cleaner;
+pub mod lint;
 pub use kernel::cnf;
 pub mod code_gen_error;
 pub mod code_generator;

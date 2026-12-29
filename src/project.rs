@@ -1079,6 +1079,10 @@ impl Project {
         }
     }
 
+    pub(crate) fn lint_targets(&self) -> impl Iterator<Item = &ModuleRef> {
+        self.targets.iter()
+    }
+
     pub(crate) fn target_names(&self) -> Vec<String> {
         self.targets
             .iter()

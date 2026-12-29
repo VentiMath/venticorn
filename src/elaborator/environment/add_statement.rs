@@ -76,6 +76,15 @@ impl Environment {
         if result.is_ok() {
             self.record_declaration(statement, docs);
             self.token_map.commit(pending);
+            // Record only committed bindings. Docs return before admission.
+            if let StatementInfo::Import(import) = &statement.statement {
+                for name in &import.names {
+                    self.imports
+                        .push((name.range().start, import.module_path()));
+                }
+            } else {
+                self.imports_only = false;
+            }
         } else {
             // Some declarations reserve their source lines before resolving the body.
             self.line_types.truncate(line_count);
