@@ -307,7 +307,11 @@ fn instance_relationships_keep_stable_names_and_separate_member_sources() {
     ordinary.set_goal(&goal);
     assert!(matches!(
         ordinary.quick_search(),
-        Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+        Outcome::Exhausted
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
+            | Outcome::Timeout
     ));
     let rejected = project.sync_build_report();
     assert_eq!(rejected.status, BuildStatus::Warning);

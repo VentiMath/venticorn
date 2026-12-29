@@ -18,7 +18,11 @@ fn prove(source: &str) -> Outcome {
 fn reject_false(source: &str) {
     assert!(matches!(
         prove(source),
-        Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     ));
     assert_eq!(verify_shallow(source), Outcome::Exhausted);
 }

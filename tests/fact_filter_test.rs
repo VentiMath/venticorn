@@ -210,7 +210,11 @@ fn reexports_select_defining_sources_instead_of_local_alias_spellings() {
             assert!(
                 matches!(
                     outcome,
-                    Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+                    Outcome::Exhausted
+                        | Outcome::Constrained
+                        | Outcome::ShallowExplosion
+                        | Outcome::ActivationCap
+                        | Outcome::Timeout
                 ),
                 "{outcome:?}"
             );

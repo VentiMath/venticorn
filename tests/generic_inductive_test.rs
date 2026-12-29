@@ -222,7 +222,13 @@ fn test_proving_with_parameterized_inductive() {
             assert!(ordinary.get_proof().is_some());
         } else {
             assert!(
-                matches!(outcome, Outcome::Exhausted | Outcome::Constrained),
+                matches!(
+                    outcome,
+                    Outcome::Exhausted
+                        | Outcome::Constrained
+                        | Outcome::ShallowExplosion
+                        | Outcome::ActivationCap
+                ),
                 "{outcome:?}"
             );
             assert!(prover.get_proof().is_none());
@@ -321,7 +327,13 @@ fn recursive_membership_distinguishes_a_singleton_from_the_empty_list() {
             assert!(prover.get_proof().is_some());
         } else {
             assert!(
-                matches!(result, Outcome::Exhausted | Outcome::Constrained),
+                matches!(
+                    result,
+                    Outcome::Exhausted
+                        | Outcome::Constrained
+                        | Outcome::ShallowExplosion
+                        | Outcome::ActivationCap
+                ),
                 "{result:?}"
             );
             assert!(prover.get_proof().is_none());

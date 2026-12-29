@@ -50,7 +50,11 @@ fn bounded_axiom_does_not_apply_to_a_noninstance() {
         ordinary.set_goal(&goal);
         assert!(matches!(
             ordinary.quick_search(),
-            Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+            Outcome::Exhausted
+                | Outcome::Constrained
+                | Outcome::ShallowExplosion
+                | Outcome::ActivationCap
+                | Outcome::Timeout
         ));
     }
     project.set_cache_policy(CachePolicy::Disabled);
@@ -96,7 +100,11 @@ fn an_invalid_instance_must_fail_its_actual_law_obligation() {
         ordinary.set_goal(&goal);
         assert!(matches!(
             ordinary.quick_search(),
-            Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+            Outcome::Exhausted
+                | Outcome::Constrained
+                | Outcome::ShallowExplosion
+                | Outcome::ActivationCap
+                | Outcome::Timeout
         ));
     }
     let report = project.sync_build_report();
@@ -262,7 +270,11 @@ fn function_valued_instance_members_use_checked_implementations() {
         ordinary.set_goal(&goal);
         assert!(matches!(
             ordinary.quick_search(),
-            Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+            Outcome::Exhausted
+                | Outcome::Constrained
+                | Outcome::ShallowExplosion
+                | Outcome::ActivationCap
+                | Outcome::Timeout
         ));
     }
     false_project.set_cache_policy(CachePolicy::Disabled);
@@ -346,7 +358,11 @@ fn explicit_instance_constants_prove_after_their_laws() {
             assert_eq!(shallow.quick_shallow_search(), Outcome::Exhausted);
             assert!(matches!(
                 ordinary.quick_search(),
-                Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+                Outcome::Exhausted
+                    | Outcome::Constrained
+                    | Outcome::ShallowExplosion
+                    | Outcome::ActivationCap
+                    | Outcome::Timeout
             ));
         }
     }
@@ -398,7 +414,11 @@ fn class_laws_do_not_apply_to_noninstances() {
         ordinary.set_goal(&goal);
         assert!(matches!(
             ordinary.quick_search(),
-            Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+            Outcome::Exhausted
+                | Outcome::Constrained
+                | Outcome::ShallowExplosion
+                | Outcome::ActivationCap
+                | Outcome::Timeout
         ));
     }
     project.set_cache_policy(CachePolicy::Disabled);

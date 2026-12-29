@@ -146,7 +146,11 @@ fn concrete_instance_witness_emits_nonempty_replayable_proof() {
     let false_body = format!("{source} by {{ exists(x: State) {{ x != x }} }}");
     assert!(matches!(
         verify(&false_body, true),
-        Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     ));
 }
 
@@ -215,7 +219,11 @@ theorem goal { marked(Item.other.plus_zero) }"#;
     );
     assert!(matches!(
         verify_scoped(&format!("{source} by {{ exists(d: Item) {{ d != d }} }}")),
-        Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     ));
 }
 

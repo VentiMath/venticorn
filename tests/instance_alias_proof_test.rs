@@ -123,7 +123,11 @@ fn explicit_instance_equation_replays_at_its_goal() {
             let mut shallow = ordinary.clone();
             assert!(matches!(
                 ordinary.quick_search(),
-                Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+                Outcome::Exhausted
+                    | Outcome::Timeout
+                    | Outcome::Constrained
+                    | Outcome::ShallowExplosion
+                    | Outcome::ActivationCap
             ));
             assert_eq!(shallow.quick_shallow_search(), Outcome::Exhausted);
         }

@@ -39,11 +39,20 @@ fn assert_rejected(source: &str) {
     let ordinary = outcomes(source, false);
     assert!(ordinary.iter().any(|o| matches!(
         o,
-        Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     )));
     assert!(ordinary.iter().all(|o| matches!(
         o,
-        Outcome::Success | Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Success
+            | Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     )));
     assert!(outcomes(source, true).contains(&Outcome::Exhausted));
 }
@@ -136,7 +145,11 @@ fn bridge_facts_are_after_the_obligation_and_absent_from_its_own_proof() {
     let false_instance = source.replace("{ true }", "{ false }");
     assert!(matches!(
         outcomes(&false_instance, false)[0],
-        Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     ));
     assert_eq!(outcomes(&false_instance, true)[0], Outcome::Exhausted);
     let mut invalid = Project::new_mock();
@@ -164,7 +177,11 @@ fn earlier_goals_cannot_borrow_later_membership_or_bridges() {
         } else {
             assert!(matches!(
                 results[0],
-                Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+                Outcome::Exhausted
+                    | Outcome::Timeout
+                    | Outcome::Constrained
+                    | Outcome::ShallowExplosion
+                    | Outcome::ActivationCap
             ));
         }
         assert_eq!(results[1], Outcome::Success);
@@ -207,7 +224,11 @@ fn two_instances_cannot_certify_each_other_through_a_future_membership() {
         } else {
             assert!(matches!(
                 results[0],
-                Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+                Outcome::Exhausted
+                    | Outcome::Timeout
+                    | Outcome::Constrained
+                    | Outcome::ShallowExplosion
+                    | Outcome::ActivationCap
             ));
         }
         assert_eq!(results[1], Outcome::Success);
@@ -259,7 +280,11 @@ fn generic_method_witness_emits_nonempty_code_at_the_original_goal_position() {
     let false_replay = insert("exists(x: State) { x != x }");
     assert!(matches!(
         outcomes(&false_replay, false)[0],
-        Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+        Outcome::Exhausted
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
+            | Outcome::Timeout
     ));
     assert_eq!(outcomes(&false_replay, true)[0], Outcome::Exhausted);
     let mut invalid = Project::new_mock();

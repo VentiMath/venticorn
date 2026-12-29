@@ -51,7 +51,11 @@ fn double_swap_is_found_by_generic_proof_search() {
             assert!(
                 matches!(
                     outcome,
-                    Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+                    Outcome::Exhausted
+                        | Outcome::Timeout
+                        | Outcome::Constrained
+                        | Outcome::ShallowExplosion
+                        | Outcome::ActivationCap
                 ),
                 "false inequality was not rejected: {outcome:?}"
             );
@@ -133,7 +137,10 @@ fn constant_boolean_functions_preserve_polarity_after_specialization() {
         assert_eq!(check(claim), Outcome::Success);
         assert!(matches!(
             check(opposite),
-            Outcome::Exhausted | Outcome::Constrained
+            Outcome::Exhausted
+                | Outcome::Constrained
+                | Outcome::ShallowExplosion
+                | Outcome::ActivationCap
         ));
     }
 }
@@ -152,7 +159,10 @@ fn function_valued_class_constants_use_the_enclosing_parameter() {
     assert_eq!(verify(source), Outcome::Success);
     assert!(matches!(
         verify(&source.replace("not Box", "Box")),
-        Outcome::Exhausted | Outcome::Constrained
+        Outcome::Exhausted
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     ));
 
     let mut env = venticorn::environment::Environment::new_test();
@@ -250,7 +260,11 @@ fn chained_generic_maps_do_not_prove_an_arbitrary_result() {
     "#;
     assert!(matches!(
         verify(source),
-        Outcome::Constrained | Outcome::Exhausted | Outcome::Timeout
+        Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
+            | Outcome::Exhausted
+            | Outcome::Timeout
     ));
 }
 
