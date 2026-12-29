@@ -42,12 +42,6 @@ impl Symbols<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum TermLoweringMode {
-    Distribute,
-    SingleConclusion,
-}
-
 /// One stack slot per source binder. Variable IDs remain fresh across sibling
 /// branches because distribution may put both branches in the same clause.
 pub(crate) struct Clausifier<'a> {
@@ -94,19 +88,7 @@ impl<'a> Clausifier<'a> {
     /// Only facts expand function equality. Proof claims retain the
     /// original typed literal and cannot allocate new witnesses.
     pub(crate) fn fact_clauses(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
-        let mode = TermLoweringMode::SingleConclusion;
-        self.lower_fact(value, mode)
-    }
-
-    fn lower_fact(
-        &mut self,
-        value: &AcornValue,
-        mode: TermLoweringMode,
-    ) -> Result<Vec<Clause>, String> {
-        let mut clauses = match mode {
-            TermLoweringMode::Distribute => self.clauses(value)?,
-            TermLoweringMode::SingleConclusion => self.single_conclusion(value)?,
-        };
+        let mut clauses = self.single_conclusion(value)?;
         if self.definitions.is_empty() {
             return Ok(clauses);
         }
@@ -1602,15 +1584,7 @@ fn single_conclusion_checks_both_directions_of_a_closed_conjunction() {
     assert_eq!(c.definitions.len(), 3);
     assert_eq!(c.clauses(&value).unwrap().len(), 2);
     let mut c = Clausifier::new(&mut k);
-    assert_eq!(
-        c.lower_fact(&value, TermLoweringMode::Distribute)
-            .unwrap()
-            .len(),
-        2
-    );
-    let defined = c
-        .lower_fact(&value, TermLoweringMode::SingleConclusion)
-        .unwrap();
+    let defined = c.fact_clauses(&value).unwrap();
     assert_eq!(defined.len(), 4);
     assert!(c.definitions.is_empty());
 }
