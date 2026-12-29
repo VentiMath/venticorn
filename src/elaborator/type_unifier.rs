@@ -151,7 +151,12 @@ impl<'a> TypeUnifier<'a> {
                     .checked_sub(offset)
                     .and_then(|j| arg_sources.get(j))
                     .map_or(source, |expr| *expr);
-                self.match_argument(expected, &arg.get_type(), i + 1, arg_source)?;
+                self.match_argument(
+                    &expected.after_inputs(&args[..i]),
+                    &arg.get_type(),
+                    i + 1,
+                    arg_source,
+                )?;
             }
         }
         // Infer missing formals from the remaining signature of a partial call.
@@ -160,7 +165,7 @@ impl<'a> TypeUnifier<'a> {
             let applied;
             let remaining = match &unresolved.generic_type {
                 AcornType::Function(ft) if !args.is_empty() => {
-                    applied = ft.applied_type(args.len());
+                    applied = ft.result_for(&args);
                     &applied
                 }
                 ty => ty,

@@ -867,3 +867,73 @@ impl AcornType {
         }
     }
 }
+
+impl AcornType {
+    /// Close indices over the declaration's own argument list. The marker
+    /// cannot be spelled in source. Ambient indices on a specialized member
+    /// remain ordinary variables and must not be captured by its arguments.
+    pub(crate) fn declaration(mut args: Vec<Self>, mut result: Self) -> Self {
+        use crate::acorn_value::AcornValue;
+        fn close(ty: &mut AcornType, arity: usize) {
+            if ty.has_indices() {
+                *ty = ty.map_indices(&|v| match v {
+                    AcornValue::Variable(i, t) if (i as usize) < arity => {
+                        AcornValue::constant_named(
+                            crate::names::GlobalName::unqualified(
+                                ModuleId::UNUSED,
+                                format!("$arg{i}"),
+                            ),
+                            vec![],
+                            t,
+                        )
+                    }
+                    other => other,
+                });
+            }
+        }
+        for (i, t) in args.iter_mut().enumerate() {
+            close(t, i);
+        }
+        close(&mut result, args.len());
+        Self::functional(args, result)
+    }
+
+    pub(crate) fn after_inputs<'a>(
+        &'a self,
+        args: &[crate::acorn_value::AcornValue],
+    ) -> std::borrow::Cow<'a, Self> {
+        use crate::acorn_value::AcornValue;
+        use std::borrow::Cow;
+        if args.is_empty() || !self.has_indices() {
+            return Cow::Borrowed(self);
+        }
+        Cow::Owned(self.map_indices(&|mut v| {
+            if let AcornValue::Constant(c) = &mut v {
+                if c.name.module_id == ModuleId::UNUSED {
+                    if let crate::names::LocalName::Unqualified(name) = &mut c.name.local_name {
+                        if let Some(i) = name
+                            .strip_prefix("$arg")
+                            .and_then(|n| n.parse::<usize>().ok())
+                        {
+                            if let Some(actual) = args.get(i) {
+                                return actual.clone();
+                            }
+                            *name = format!("$arg{}", i - args.len());
+                        }
+                    }
+                }
+            }
+            v
+        }))
+    }
+}
+
+impl FunctionType {
+    pub(crate) fn result_for(&self, args: &[crate::acorn_value::AcornValue]) -> AcornType {
+        let t = self.applied_type(args.len());
+        if !t.has_indices() {
+            return t;
+        }
+        t.after_inputs(args).into_owned()
+    }
+}

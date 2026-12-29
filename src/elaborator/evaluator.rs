@@ -1490,7 +1490,8 @@ impl<'ctx> Evaluator<'ctx> {
                 // Ordinary functions keep the types declared in their current scope.
                 let mut args = vec![];
                 for (i, arg_expr) in arg_exprs.iter().enumerate() {
-                    let arg_type = &function_type.arg_types[i];
+                    let expected = function_type.arg_types[i].after_inputs(&args);
+                    let arg_type = expected.as_ref();
                     let arg = self.evaluate_value_with_stack(stack, arg_expr, Some(arg_type))?;
                     // Some expression forms do not use the expectation while evaluating.
                     // Enforce the argument type at the application boundary as well.
@@ -1500,7 +1501,7 @@ impl<'ctx> Evaluator<'ctx> {
                 check_type(
                     &**function_expr,
                     expected_type,
-                    &function_type.applied_type(args.len()),
+                    &function_type.result_for(&args),
                 )?;
                 Ok(AcornValue::apply(function, args))
             }

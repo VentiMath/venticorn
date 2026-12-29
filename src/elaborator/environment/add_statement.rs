@@ -411,7 +411,7 @@ impl Environment {
             }
             // A constant cannot refer to itself. Evaluate without a recursive function binding.
             let (params, value, ty) = if let Some(annotation) = &ls.type_expr {
-                let (params, _, _, value, ty) = self.bindings.evaluate_scoped_with_tokens(
+                let (params, _, inputs, value, ty) = self.bindings.evaluate_scoped_with_tokens(
                     &[],
                     &ls.type_params,
                     &[],
@@ -422,7 +422,8 @@ impl Environment {
                     project,
                     Some(&mut self.token_map),
                 )?;
-                (params, value, ty)
+                let value = value.map(|v| AcornValue::lambda(inputs.clone(), v));
+                (params, value, AcornType::declaration(inputs, ty))
             } else {
                 let (params, value) = self.bindings.infer_constant(
                     &ls.type_params,
@@ -609,7 +610,7 @@ impl Environment {
                 let definition = AcornValue::lambda(arg_types, value);
                 (definition.get_type(), Some(definition))
             }
-            None => (AcornType::functional(arg_types, value_type), None),
+            None => (AcornType::declaration(arg_types, value_type), None),
         };
         let param_names = if receiver_params.is_empty() {
             param_names
@@ -776,7 +777,8 @@ impl Environment {
             .type_params
             .iter()
             .filter(|param| {
-                param.typeclass.is_some()
+                param.name.text().starts_with(char::is_uppercase)
+                    && param.typeclass.is_some()
                     && (already_proven || external_claim.has_type_variable(param.name.text()))
             })
             .collect();
@@ -914,7 +916,7 @@ impl Environment {
         )?;
 
         // We define this function not with an equality, but via the condition.
-        let function_type = AcornType::functional(arg_types.clone(), return_type);
+        let function_type = AcornType::declaration(arg_types.clone(), return_type);
         let function_constant = self
             .bindings
             .add_unqualified_constant(
