@@ -1287,3 +1287,27 @@ fn test_inductive_match_attribute_typechecks() {
         "#,
     );
 }
+
+#[test]
+fn handlers_follow_constructor_order_even_for_reversed_source() {
+    use venticorn::acorn_value::AcornValue;
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+        inductive Choice {
+            first(Bool)
+            second
+        }
+        let c: Choice = Choice.second
+        let bit: Bool = match c {
+            Choice.second { false }
+            Choice.first(b) { b }
+        }
+    "#,
+    );
+    let AcornValue::Match(_, cases) = env.bindings.get_definition("bit").unwrap() else {
+        panic!("expected a match")
+    };
+    assert_eq!(cases[0].0.len(), 1);
+    assert!(cases[1].0.is_empty());
+}
