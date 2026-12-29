@@ -611,7 +611,7 @@ impl KernelContext {
             );
         }
         let instance = crate::kernel::certificate_step::Application::new(&premise, &substitution)?
-            .specialize()?;
+            .specialize_for_display()?;
         Ok(Some((premise, instance)))
     }
 

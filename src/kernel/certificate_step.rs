@@ -38,7 +38,7 @@ impl<'a> Application<'a> {
     }
 
     /// Retain all literal positions until the generic premise has been checked.
-    pub(crate) fn specialize(&self) -> Result<Clause, String> {
+    pub(crate) fn specialize_for_display(&self) -> Result<Clause, String> {
         let ground = self
             .substitution
             .specialize_for_replay(self.premise)
@@ -98,4 +98,22 @@ fn an_unused_open_mapping_cannot_escape_the_proof_scope() {
         Application::new(&premise, &values).err().unwrap(),
         "certificate argument x2 is not ground"
     );
+}
+
+#[test]
+fn display_retains_alternatives_that_coincide_after_application() {
+    use crate::{term::Term, variable_map::VariableMap};
+    let premise = Clause::parse("c1(x0) != c1(x1) or c2(x0) or c2(x1)");
+    let mut values = VariableMap::new();
+    for i in 0..2 {
+        values.set(i, Term::parse("c0"));
+    }
+    let raw = Application::new(&premise, &values)
+        .unwrap()
+        .specialize_for_display()
+        .unwrap();
+    assert_eq!(raw.len(), 3);
+    let checked = values.specialize_clause(&premise).unwrap();
+    assert_eq!(checked, Clause::parse("c2(c0)"));
+    assert_eq!(checked, raw.normalized());
 }
