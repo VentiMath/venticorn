@@ -163,16 +163,14 @@ impl<'a> Clausifier<'a> {
         different: bool,
     ) -> Result<Cnf, String> {
         if left.is_term() && right.is_term() {
-            // Two computed functions may be known equal only after
-            // applying their definitions to a common argument. Retain the
-            // shared witness for those comparisons, including composition.
-            // An abstract domain may have no registered point. Keep the
-            // input scoped to the disagreement so definitions of polymorphic
-            // functions can be applied without assuming a global inhabitant.
+            // Only two concrete names can stay opaque. Partial applications
+            // need a shared input to expose their definitions, and function
+            // variables may be instantiated by such applications later.
+            // Keep the witness scoped, including over abstract domains.
             if different
                 && !signature.arg_types.iter().any(AcornType::has_arbitrary)
-                && !(matches!(left, AcornValue::Application(_))
-                    && matches!(right, AcornValue::Application(_)))
+                && matches!(left, AcornValue::Constant(_))
+                && matches!(right, AcornValue::Constant(_))
             {
                 let a = self.comparison_operand(left)?;
                 let b = self.comparison_operand(right)?;
@@ -1632,4 +1630,58 @@ fn function_disagreement_supplies_one_scoped_input() {
     assert!(!lit.positive);
     assert_eq!(lit.left.args(), lit.right.args());
     assert_eq!(lit.left.args().len(), 1);
+}
+
+#[test]
+fn function_parameters_can_be_instantiated_by_computed_sequences() {
+    let signature = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
+    let variable = |i| AcornValue::Variable(i, signature.clone());
+    let fact = AcornValue::forall(
+        vec![signature.clone(); 2],
+        AcornValue::not_equals(variable(0), variable(1)),
+    );
+    let mut k = KernelContext::new();
+    let rows = k.normalize_value(&fact, false).unwrap();
+    assert_eq!(rows.len(), 1);
+    let [lit] = rows[0].literals.as_slice() else {
+        panic!()
+    };
+    assert!(!lit.positive);
+    assert_eq!(lit.left.args(), lit.right.args());
+    let [input] = lit.left.args() else { panic!() };
+    assert!(input.has_synthetic());
+    assert_eq!(input.args().len(), 2);
+}
+
+#[test]
+fn mixed_function_comparisons_use_one_point_in_either_order() {
+    let b = AcornType::Bool;
+    let named = |name: &str, args| {
+        AcornValue::constant(
+            crate::module::ModuleId(2),
+            name.into(),
+            vec![],
+            AcornType::functional(args, b.clone()),
+        )
+    };
+    let f = named("f", vec![b.clone()]);
+    let partial = AcornValue::apply(
+        named("g", vec![b.clone(), b.clone()]),
+        vec![AcornValue::Bool(true)],
+    );
+    for (left, right) in [(f.clone(), partial.clone()), (partial, f)] {
+        let mut k = KernelContext::new();
+        let input = AcornValue::not_equals(left, right);
+        let rows = k.normalize_value(&input, false).unwrap();
+        assert_eq!(k.witness_counts(), (1, 1));
+        assert_eq!(rows.len(), 1);
+        let [lit] = rows[0].literals.as_slice() else {
+            panic!()
+        };
+        assert!(!lit.positive);
+        let a = lit.left.args().last().unwrap();
+        let b = lit.right.args().last().unwrap();
+        assert_eq!(a, b);
+        assert!(a.has_synthetic());
+    }
 }
