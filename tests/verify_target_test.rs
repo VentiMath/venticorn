@@ -7166,3 +7166,33 @@ fn strict_surface_axioms_never_exempt_verified_modules() {
     let r = f.cli(&["check", "--strict"]);
     assert_eq!(r.status.code(), Some(1), "{}", text(&r));
 }
+
+#[test]
+fn evaluate_a_function_valued_product_under_each_available_policy() {
+    let f = Fixture::new("function_product_eval");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+type Item: axiom
+let op: (Item, Item) -> Item = axiom
+define pointwise(f: Item -> Item, g: Item -> Item) -> Item -> Item {
+    function(x: Item) { op(f(x),g(x)) }
+}
+theorem product(f: Item -> Item,g: Item -> Item,a: Item,b: Item) {
+    pointwise(f,g)(op(a,b)) = op(f(op(a,b)),g(op(a,b)))
+}
+"#,
+    )
+    .unwrap();
+    let seed = f.run(&["--certs", "main"]);
+    assert!(seed.status.success(), "{}", text(&seed));
+    for policy in ["handcrafted", "depth-first", "onnx", "onnx-no-shallow"] {
+        if !cfg!(feature = "onnx") && policy.starts_with("onnx") {
+            continue;
+        }
+        let r = f.cli(&["eval", "main:7", "--policy", policy, "--skip", "0"]);
+        assert!(r.status.success(), "{}", text(&r));
+    }
+    let r = f.run(&["--reverify", "main"]);
+    assert!(r.status.success(), "{}", text(&r));
+}
