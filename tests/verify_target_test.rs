@@ -6697,3 +6697,32 @@ fn package_target_checks_every_export_even_in_parallel() {
         );
     }
 }
+
+#[test]
+fn a_package_theorem_is_saved_and_checked_with_its_implementation() {
+    let f = Fixture::new("package_cert");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(pkg.join("interface.ac"), "theorem public { true }").unwrap();
+    fs::write(
+        pkg.join("proof.ac"),
+        "export theorem public { true } by {\n true\n}",
+    )
+    .unwrap();
+    let fresh = f.run(&["--certs", "pkg"]);
+    assert!(fresh.status.success(), "{}", text(&fresh));
+    let checked = f.run(&["--reverify", "pkg"]);
+    let report = text(&checked);
+    assert!(
+        checked.status.success() && report.contains("0 searches performed"),
+        "{report}"
+    );
+    fs::write(f.0.join("library/main.ac"), "from pkg.proof import public").unwrap();
+    let private = f.run(&["--no-cache", "main"]);
+    assert_eq!(private.status.code(), Some(1));
+    assert!(
+        text(&private).contains("private to its package"),
+        "{}",
+        text(&private)
+    );
+}
