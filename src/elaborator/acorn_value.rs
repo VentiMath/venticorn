@@ -28,7 +28,7 @@ impl FunctionApplication {
     /// Return the result type after applying these arguments.
     pub fn get_type(&self) -> AcornType {
         match self.function.get_type() {
-            AcornType::Function(ftype) => ftype.applied_type(self.args.len()),
+            AcornType::Function(ftype) => ftype.result_for(&self.args),
             _ => panic!("FunctionApplication's function is not a function type"),
         }
     }
@@ -57,7 +57,8 @@ impl FunctionApplication {
             ));
         }
         for (i, (value, expected)) in self.args.iter().zip(&function.arg_types).enumerate() {
-            if !value.is_type(expected) {
+            let expected = expected.after_inputs(&self.args[..i]);
+            if !value.is_type(&expected) {
                 let actual = value.get_type();
                 return Err(format!(
                     "argument {} has type {}, but expected {}",
@@ -412,7 +413,7 @@ impl AcornValue {
             AcornValue::Variable(_, t) => t.clone(),
             AcornValue::Application(t) => t.get_type(),
             AcornValue::Lambda(args, return_value) => {
-                AcornType::functional(args.clone(), return_value.get_type())
+                AcornType::declaration(args.clone(), return_value.get_type())
             }
             AcornValue::Binary(_, _, _) => AcornType::Bool,
             AcornValue::Try(_, ty) => ty.clone(),
@@ -450,8 +451,8 @@ impl AcornValue {
                     args.len()
                 )));
             }
-            for (arg, expected) in args.iter().zip(&ft.arg_types) {
-                arg.check_type(Some(expected), source)?;
+            for (i, (arg, expected)) in args.iter().zip(&ft.arg_types).enumerate() {
+                arg.check_type(Some(&expected.after_inputs(&args[..i])), source)?;
             }
         }
         let value = AcornValue::apply(self, args);

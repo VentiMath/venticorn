@@ -2999,14 +2999,42 @@ impl BindingMap {
         AcornType,
     )> {
         // Bind only after the entire list and its bounds have been validated.
+        let split = type_params
+            .iter()
+            .position(|p| p.name.text().starts_with(char::is_lowercase))
+            .unwrap_or(type_params.len());
+        let (types, values) = type_params.split_at(split);
         let type_param_names = Evaluator::for_scope(project, self, tokens.as_deref_mut())
-            .evaluate_type_params(type_params)?;
+            .evaluate_type_params(types)?;
         for param in &type_param_names {
             self.add_type_variable(&param.name, param.typeclass.clone());
         }
         let mut stack = Stack::new();
-        let (arg_names, arg_types) = Evaluator::for_scope(project, self, tokens.as_deref_mut())
+        let mut arg_names = Vec::new();
+        let mut arg_types = Vec::new();
+        for binder in values {
+            let name = binder.name.text();
+            if receiver_type.is_some()
+                || !name.starts_with(char::is_lowercase)
+                || stack.get(name).is_some()
+            {
+                return Err(binder.error("invalid value parameter"));
+            }
+            self.check_unqualified_name_available(name, &binder.name)?;
+            let annotation = binder
+                .typeclass
+                .as_ref()
+                .ok_or_else(|| binder.error("expected a value type"))?;
+            let ty = Evaluator::for_scope(project, self, tokens.as_deref_mut())
+                .type_in_stack(&mut stack, annotation)?;
+            stack.insert(name.into(), ty.clone());
+            arg_names.push(name.to_owned());
+            arg_types.push(ty);
+        }
+        let (names, types) = Evaluator::for_scope(project, self, tokens.as_deref_mut())
             .bind_args_in_scope(&mut stack, args, receiver_type, shadow)?;
+        arg_names.extend(names);
+        arg_types.extend(types);
 
         if let Some(name) = &function_name {
             if self.constant_name_in_use(&name.local_name) {
@@ -3032,7 +3060,7 @@ impl BindingMap {
         if let Some(name) = &function_name {
             // A recursive call must see the same declaration as a later caller.
             // Do not infer the formal list from the result or drop phantom parameters.
-            let function_type = AcornType::functional(arg_types.clone(), value_type.clone());
+            let function_type = AcornType::declaration(arg_types.clone(), value_type.clone());
             let mut params = receiver_params.to_vec();
             params.extend_from_slice(&type_param_names);
             let function_type = if params.is_empty() {
@@ -3061,7 +3089,7 @@ impl BindingMap {
                     evaluator.bind_recursive_member(
                         name,
                         target,
-                        AcornType::functional(arg_types.clone(), value_type.clone()),
+                        AcornType::declaration(arg_types.clone(), value_type.clone()),
                     );
                 }
             }

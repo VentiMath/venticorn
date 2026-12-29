@@ -209,9 +209,7 @@ impl Block {
                 // Keep the local spelling available as a specialization hint.
                 // A label does not establish the proposition it names.
                 if let Some(name) = theorem_name {
-                    // A dependent theorem is already available in its fully bound
-                    // form above. Its unbound signature is not a first-order hint.
-                    if !internal_args.is_empty() && !args.iter().any(|(_, t)| t.has_indices()) {
+                    if !internal_args.is_empty() {
                         if let Some((crate::potential_value::PotentialValue::Resolved(value), _)) =
                             subenv
                                 .bindings
@@ -244,7 +242,10 @@ impl Block {
                     unbound_goal
                         .instantiate(&param_pairs)
                         .bind_values(0, 0, &internal_args);
-                let return_type = return_type.instantiate(&param_pairs);
+                let mut return_type = return_type.instantiate(&param_pairs);
+                if return_type.has_indices() {
+                    return_type = return_type.map_indices(&|v| v.bind_values(0, 0, &internal_args));
+                }
                 let bound_goal = AcornValue::exists(vec![return_type], partial_goal);
                 let prop = Proposition::new(
                     bound_goal,
