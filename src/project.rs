@@ -625,7 +625,7 @@ impl Project {
             None
         };
         let root = canonical_root.as_deref().unwrap_or(&self.src_dir);
-        let module_ref = Self::module_ref_from_path_in_root(path, root)?;
+        let module_ref = self.module_ref_from_path_in_root(path, root)?;
         self.try_add_target(&module_ref)
             .map_err(|error| LoadError(error.to_string()))
     }
@@ -869,7 +869,7 @@ impl Project {
             self.targets.extend(self.workspace_targets.iter().cloned());
             for file in self.open_files.keys() {
                 self.targets
-                    .insert(Self::module_ref_from_path_in_root(file, &self.src_dir)?);
+                    .insert(self.module_ref_from_path_in_root(file, &self.src_dir)?);
             }
         }
         self.drop_modules();
@@ -1829,10 +1829,14 @@ impl Project {
 
     // Returns a load error if this isn't a valid path for an acorn file.
     pub fn module_ref_from_path(&self, path: &Path) -> Result<ModuleRef, LoadError> {
-        Self::module_ref_from_path_in_root(path, &self.src_dir)
+        self.module_ref_from_path_in_root(path, &self.src_dir)
     }
 
-    fn module_ref_from_path_in_root(path: &Path, root: &Path) -> Result<ModuleRef, LoadError> {
+    fn module_ref_from_path_in_root(
+        &self,
+        path: &Path,
+        root: &Path,
+    ) -> Result<ModuleRef, LoadError> {
         if path.extension() != Some(std::ffi::OsStr::new("ac")) {
             return Err(LoadError(format!(
                 "path {} does not end with .ac",
@@ -1850,7 +1854,10 @@ impl Project {
         let mut name = String::new();
         for (i, component) in components.iter().enumerate() {
             let part = if i + 1 == components.len() {
-                if i > 0 && (component == "default.ac" || component == "interface.ac") {
+                if i > 0
+                    && ((!self.local_certificates && component == "default.ac")
+                        || component == "interface.ac")
+                {
                     break;
                 }
                 if !component.ends_with(".ac") {
@@ -1888,7 +1895,7 @@ impl Project {
         let present = |path: &Path| self.module_path_exists(path);
         let interface = path.join("interface.ac");
         if present(&interface) {
-            if present(&file) || present(&default) {
+            if present(&file) || (!self.local_certificates && present(&default)) {
                 return Err(LoadError(format!(
                     "ambiguous module '{module_name}' and package interface"
                 )));
@@ -1899,6 +1906,10 @@ impl Project {
             return Err(LoadError(
                 "import the package instead of its interface file".into(),
             ));
+        }
+        // Format 24 gives every non-interface source its literal module path.
+        if self.local_certificates {
+            return Ok(file);
         }
         // A nested default.ac belongs to its parent. Loading it again by
         // the file stem would create a second module ID for the same types.
