@@ -391,6 +391,14 @@ impl ProofStep {
             }
             return Deep;
         }
+        if !simplifying
+            && target.rule.is_negated_goal()
+            && matches!(&pattern.rule,
+            Rule::Assumption(info) if matches!(info.source.source_type,
+                SourceType::TypeDefinition(..) | SourceType::ConstantDefinition(..)))
+        {
+            return Fresh;
+        }
         if pattern.truthiness == Truthiness::Counterfactual {
             return Deep;
         }
@@ -1104,5 +1112,26 @@ fn reducing_a_premise_respects_the_rewrite_policy() {
         } else {
             Shallow::Fresh
         }
+    );
+}
+
+#[test]
+fn direct_definition_expansion_keeps_the_goal_opening() {
+    let mut pattern = ProofStep::mock("c0");
+    let mut target = ProofStep::mock("c1");
+    target.truthiness = Truthiness::Counterfactual;
+    if let Rule::Assumption(info) = &mut pattern.rule {
+        info.source.source_type = SourceType::TypeDefinition("T".into(), "x".into());
+    }
+    if let Rule::Assumption(info) = &mut target.rule {
+        info.source.source_type = SourceType::NegatedGoal;
+    }
+    assert_eq!(
+        ProofStep::rewrite_status(1, &pattern, 2, &target, false),
+        Shallow::Fresh
+    );
+    assert_eq!(
+        ProofStep::rewrite_status(1, &pattern, 2, &target, true),
+        Shallow::Rewrite(1, 2)
     );
 }

@@ -646,7 +646,10 @@ impl SearchState {
             {
                 return Outcome::Interrupted;
             }
-            if params.shallow_only && !self.passive_set.all_shallow {
+            if params.shallow_only
+                && !self.passive_set.all_shallow
+                && !self.passive_set.has_contradiction()
+            {
                 return Outcome::Exhausted;
             }
             if self.activate_next(threshold, params.shallow_only) {
