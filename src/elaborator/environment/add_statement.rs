@@ -2855,6 +2855,7 @@ impl Environment {
     // this is the obligation that must justify the membership in the first place.
     fn lower_instance_conditions(
         &self,
+        project: &Project,
         source: &dyn ErrorSource,
         class: &Typeclass,
         target: &AcornType,
@@ -2902,8 +2903,44 @@ impl Environment {
             }
             implementations.insert(
                 GlobalName::typeclass_attribute(class, member),
-                implementation,
+                implementation.clone(),
             );
+        }
+        // A family publishes each checked member under its datatype. Use
+        // the declaring class's identity, including across module boundaries.
+        if let AcornType::Data(data, args) = target {
+            if !formals.is_empty() && data.module_id == self.module_id {
+                for base in info.ancestors() {
+                    let owner = self
+                        .bindings
+                        .bindings_for_module(base.module_id, project)
+                        .ok_or_else(|| source.error("missing inherited class bindings"))?;
+                    let members = owner
+                        .instance_member_types(base, target)
+                        .ok_or_else(|| source.error("missing inherited class signature"))?;
+                    for (name, expected) in members {
+                        let local = LocalName::attribute(&data.name, &name);
+                        let Some((definition, params)) =
+                            self.bindings.get_definition_and_params_named(&local)
+                        else {
+                            continue;
+                        };
+                        if params.len() != args.len() {
+                            continue;
+                        }
+                        let subst = params
+                            .iter()
+                            .zip(args)
+                            .map(|(p, t)| (p.name.clone(), t.clone()))
+                            .collect::<Vec<_>>();
+                        let value = definition.instantiate(&subst);
+                        if value.get_type() != expected {
+                            return Err(source.error("inherited implementation type mismatch"));
+                        }
+                        implementations.insert(GlobalName::typeclass_attribute(base, &name), value);
+                    }
+                }
+            }
         }
         let mut conditions = Vec::with_capacity(info.conditions.len());
         for condition in info.conditions.values() {
@@ -2911,24 +2948,20 @@ impl Environment {
             let mut references = vec![];
             specialized.find_constants(
                 &|constant| {
-                    constant.global_name().module_id == class.module_id
-                        && implementations.contains_key(constant.global_name())
+                    implementations.contains_key(constant.global_name())
                         && constant.params.len() == 1
                         && constant.params[0] == *target
                 },
                 &mut references,
             );
             for reference in references {
-                let implementation = implementations[reference.global_name()];
+                let implementation = &implementations[reference.global_name()];
                 if reference.instance_type != implementation.get_type() {
                     return Err(source.error("invalid class member in instance condition"));
                 }
             }
             let lowered = specialized.replace_constants(0, &|constant, depth| {
-                if constant.global_name().module_id == class.module_id
-                    && constant.params.len() == 1
-                    && constant.params[0] == *target
-                {
+                if constant.params.len() == 1 && constant.params[0] == *target {
                     implementations
                         .get(constant.global_name())
                         .map(|value| (*value).clone().insert_stack(0, depth))
@@ -2993,8 +3026,17 @@ impl Environment {
         let info = owner
             .get_typeclass_info(&class)
             .ok_or_else(|| site.error("missing class signature"))?;
-        if !info.direct_bases().is_empty() || instance.proof.is_some() {
-            return Err(site.error("a parameterized instance requires a class without inherited obligations and no proof body"));
+        // A child cannot supply its own inherited premises. Resolve each
+        // base for this exact family with the declaration's current bounds.
+        for base in info.ancestors() {
+            if !crate::type_unifier::TypeclassRegistry::is_instance_of(
+                self.bindings.proof_scope(),
+                &key.data,
+                &actuals,
+                base,
+            ) {
+                return Err(site.error(&format!("missing inherited instance of {}", base.name)));
+            }
         }
         let info = info.clone();
         let mut checked = BTreeMap::new();
@@ -3045,7 +3087,11 @@ impl Environment {
             // Expose the implementation to its law before elaborating
             // that law under the as-yet-unextended membership scope.
             let implementation = match self.bindings.get_definition_and_params_named(&name) {
-                Some((definition, formals)) if formals == params && definition.is_lambda() => {
+                Some((definition, formals))
+                    if formals == params
+                        && (definition.is_lambda()
+                            || matches!(definition, AcornValue::Constant(_))) =>
+                {
                     let subst = formals
                         .iter()
                         .zip(&actuals)
@@ -3065,6 +3111,7 @@ impl Environment {
             return Err(site.error(&format!("missing instance member {member}")));
         }
         let conditions = self.lower_instance_conditions(
+            project,
             &instance.typeclass,
             &class,
             &target,
@@ -3072,18 +3119,35 @@ impl Environment {
             &info,
             &params,
         )?;
-        if !conditions.is_empty() {
-            // Capture the obligation before the scheme is visible. It must
-            // never grant its own premises, even in a later replay.
+        if !conditions.is_empty() || instance.proof.is_some() {
+            // The scheme is not published until all proof statements have
+            // elaborated. Deny the target in the captured scope as well.
+            let mut proof_env = self.child(statement.first_line());
+            proof_env.depth = self.depth;
+            proof_env
+                .bindings
+                .deny_instance(key.data.module_id, &key.data.name, &class);
+            let goals = if conditions.is_empty() {
+                vec![AcornValue::Bool(true)]
+            } else {
+                conditions
+            };
+            let range = Range {
+                start: statement.first_token.start_pos(),
+                end: instance.body.as_ref().map_or_else(
+                    || instance.typeclass.last_token().end_pos(),
+                    |body| body.right_brace.end_pos(),
+                ),
+            };
             let block = Block::new(
                 project,
-                self,
+                &proof_env,
                 vec![],
                 vec![],
-                BlockParams::Instance(conditions, statement.range()),
+                BlockParams::Instance(goals, range),
                 &statement.first_token,
                 &statement.last_token,
-                None,
+                instance.proof.as_ref(),
             )?;
             let index = self.push_node(Node::new_block(project, self, block, None));
             self.add_node_lines(index, &statement.range());
@@ -3319,6 +3383,7 @@ impl Environment {
             checked_members.insert(member, pair);
         }
         let conditions = self.lower_instance_conditions(
+            project,
             &instance.typeclass,
             &class,
             &target,

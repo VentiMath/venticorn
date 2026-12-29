@@ -4569,3 +4569,141 @@ theorem match_type(n: Nat) { value_or_zero(n) = value_or_zero(n) }
 "#,
     );
 }
+
+#[test]
+fn replay_inherited_operators_at_a_parameterized_receiver() {
+    check_fresh_replay(
+        "4370_0",
+        r#"
+typeclass A: HasAdd {
+    add: (A, A) -> A
+}
+
+typeclass A: ExtraAdd extends HasAdd {
+    extra: A
+
+    extra_idempotent_left {
+        A.extra.add(A.extra) = A.extra
+    }
+}
+
+structure Pair[R: HasAdd, M] {
+    first: R
+    second: M
+}
+
+define pair_add[R: HasAdd, M](p: Pair[R, M], q: Pair[R, M]) -> Pair[R, M] {
+    Pair[R, M].new(p.first.add(q.first), p.second)
+}
+
+define pair_extra_first[R: HasAdd](r: R) -> R {
+    r.add(r)
+}
+let pair_extra_first_witness[R: HasAdd]: R = axiom
+let pair_extra_second_witness[R: HasAdd, M]: M = axiom
+let pair_extra[R: HasAdd, M]: Pair[R, M] =
+    Pair[R, M].new(pair_extra_first(pair_extra_first_witness[R]), pair_extra_second_witness[R, M])
+
+instance Pair[R: HasAdd, M]: HasAdd {
+    let add: (Pair[R, M], Pair[R, M]) -> Pair[R, M] = pair_add[R, M]
+}
+
+axiom pair_extra_idempotent[R: HasAdd, M] {
+    pair_add(pair_extra[R, M], pair_extra[R, M]) = pair_extra[R, M]
+}
+
+instance Pair[R: HasAdd, M]: ExtraAdd {
+    let extra: Pair[R, M] = pair_extra[R, M]
+} by {
+    pair_extra_idempotent[R, M]
+}
+"#,
+    );
+}
+
+#[test]
+fn inherited_family_laws_need_the_base_and_an_independent_proof() {
+    let f = Fixture::new("inherited_family_guards");
+    let path = f.0.join("library/main.ac");
+    let header = r#"
+typeclass A: Base {
+    ok: A -> Bool
+}
+typeclass A: Child extends Base {
+    item: A
+    law { A.item.ok }
+}
+structure Box[T] {
+    value: T
+}
+let chosen[T]: Box[T] = axiom
+"#;
+    let base = "instance Box[T]: Base {\n define ok(self) -> Bool { false }\n}\n";
+    let child = "instance Box[T]: Child {\n let item: Box[T] = chosen[T]\n}\n";
+    fs::write(&path, format!("{header}{child}")).unwrap();
+    let absent = f.run(&["--certs", "main"]);
+    assert_eq!(absent.status.code(), Some(1), "{}", text(&absent));
+    assert!(
+        text(&absent).contains("missing inherited instance"),
+        "{}",
+        text(&absent)
+    );
+    fs::write(&path, format!("{header}{base}{child}")).unwrap();
+    let bad = f.run(&["--certs", "main"]);
+    assert_eq!(bad.status.code(), Some(1), "{}", text(&bad));
+    assert!(
+        text(&bad).contains("could not be verified"),
+        "{}",
+        text(&bad)
+    );
+    assert!(!f.run(&["--reverify", "main"]).status.success());
+}
+
+#[test]
+fn a_definition_instance_requires_the_entire_checked_equation() {
+    let f = Fixture::new("definition_instance");
+    let path = f.0.join("library/main.ac");
+    let src = r#"
+define agrees[T](p: T -> Bool, q: T -> Bool) -> Bool {
+    forall(x: T) { p(x) = q(x) }
+}
+theorem expands[T](p: T -> Bool, q: T -> Bool) {
+    agrees(p,q) = forall(x: T) { p(x) = q(x) }
+}
+"#;
+    fs::write(&path, src).unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let out = f.run(&[mode, "main"]);
+        assert!(
+            out.status.success() && text(&out).contains("1/1 OK"),
+            "{}",
+            text(&out)
+        );
+    }
+    let proofs = f.0.join("library/.venticorn-cache/certificates/main.jsonl");
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&proofs).unwrap()).unwrap();
+    assert_eq!(saved["proof"], serde_json::json!([]));
+    saved["proof"] = serde_json::json!(["unknown_name"]);
+    fs::write(&proofs, format!("{saved}\n")).unwrap();
+    let invalid = f.run(&["--reverify", "main"]);
+    assert_eq!(invalid.status.code(), Some(1), "{}", text(&invalid));
+    saved["proof"] = serde_json::json!([]);
+    fs::write(&proofs, format!("{saved}\n")).unwrap();
+    fs::write(
+        &path,
+        src.replace(
+            "agrees(p,q) = forall(x: T) { p(x) = q(x) }",
+            "agrees(p,q) = forall(x: T) { p(x) = p(x) }",
+        ),
+    )
+    .unwrap();
+    assert_eq!(f.run(&["--reverify", "main"]).status.code(), Some(1));
+    let changed = f.run(&["--certs", "main"]);
+    assert_eq!(changed.status.code(), Some(1), "{}", text(&changed));
+    assert!(
+        text(&changed).contains("could not be verified"),
+        "{}",
+        text(&changed)
+    );
+}

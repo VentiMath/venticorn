@@ -3045,6 +3045,11 @@ impl BindingMap {
         Option<AcornValue>,
         AcornType,
     )> {
+        if let Some(LocalName::Unqualified(name)) = function_name.as_ref().map(|f| &f.local_name) {
+            if type_params.iter().any(|p| p.name.text() == name) {
+                return Err(value_expr.error("function name conflicts with a type parameter"));
+            }
+        }
         if let Some(param) = type_params
             .iter()
             .find(|p| p.name.text().starts_with(char::is_lowercase))
@@ -3159,6 +3164,16 @@ impl BindingMap {
                 if c.global_name().module_id == self.module_id
                     && !self.canonical_name_matches(c.global_name())
                 {
+                    // An enclosing family index is already a lexical input,
+                    // not a fresh existential. Match both its slot and type.
+                    if matches!(&c.name.local_name, LocalName::Unqualified(name) if name == "$index")
+                        && self.index_binders.values().any(|(ty, slot)| {
+                            ty == &c.instance_type
+                                && c.params.as_slice() == std::slice::from_ref(slot)
+                        })
+                    {
+                        return Ok(());
+                    }
                     if !c.params.is_empty() {
                         return Err(format!(
                             "cannot export scoped generic constant '{}' from this block",
