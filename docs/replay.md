@@ -43,3 +43,8 @@ finish before earlier modules report their results. Compare the observed
 goal count with the expected count and require zero searches. Re-run the
 negative cases for changed proofs, contradictory premises and empty types
 before interpreting any speedup.
+
+For a verification profile that searches when a saved proof is missing,
+use the release build of `profile_verify --read-only`. It disables hash
+skips and cache writes. Use `--reverify` for strict replay and record
+search counts separately.

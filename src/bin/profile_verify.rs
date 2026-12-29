@@ -18,6 +18,10 @@ struct Args {
     #[arg(long)]
     reverify: bool,
 
+    /// Read existing proofs and search on misses without writing updates.
+    #[arg(long, conflicts_with_all=["reverify","certs","no_cache"])]
+    read_only: bool,
+
     /// Generate and check missing certificates, reusing saved proofs when possible.
     #[arg(long, conflicts_with = "reverify")]
     certs: bool,
@@ -28,11 +32,11 @@ struct Args {
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let config = if args.reverify || args.certs {
+    let config = if args.reverify || args.certs || args.read_only {
         ProjectConfig {
             use_certs: true,
             verify: args.reverify,
-            cache_policy: if args.reverify {
+            cache_policy: if args.reverify || args.read_only {
                 CachePolicy::ReadOnly
             } else {
                 CachePolicy::ReadWrite
@@ -44,5 +48,11 @@ fn main() -> ExitCode {
     } else {
         ProjectConfig::default()
     };
-    Verifier::with_config(config, args.target, false).run()
+    let mut verifier = Verifier::with_config(config, args.target, false);
+    if args.reverify {
+        if let Ok(jobs) = std::thread::available_parallelism() {
+            verifier = verifier.with_check_jobs(jobs);
+        }
+    }
+    verifier.run()
 }
