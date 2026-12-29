@@ -634,7 +634,11 @@ impl KernelContext {
             ));
         }
         let prop = &goal.proposition;
-        let (hypothesis, counterfactual) = prop.value.clone().negate_goal();
+        let (hypothesis, counterfactual) = if self.premises.is_definition_instance(&prop.value) {
+            (None, AcornValue::Bool(false))
+        } else {
+            prop.value.clone().negate_goal()
+        };
         let mut steps = Vec::new();
         if let Some(value) = hypothesis {
             self.append_fact(

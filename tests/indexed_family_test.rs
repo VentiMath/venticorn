@@ -369,3 +369,71 @@ fn a_match_payload_retains_the_scrutinees_index() {
     env.add("define unwrap(n: Nat, x: Maybe[Fin[n]], fallback: Fin[n]) -> Fin[n] { match x { Maybe.none { fallback } Maybe.some(t) { t } } }");
     env.bad("define bad(n: Nat, m: Nat, x: Maybe[Fin[n]], fallback: Fin[m]) -> Fin[m] { match x { Maybe.none { fallback } Maybe.some(t) { t } } }");
 }
+
+#[test]
+fn enclosing_family_indices_remain_available_in_nested_proof_blocks() {
+    let mut p = venticorn::project::Project::new_mock();
+    p.mock(
+        "/mock/main.ac",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+define big_union_contains[T](c: Set[T] -> Bool, x: T) -> Bool {
+    exists(s: Set[T]) {
+        c(s) and s.contains(x)
+    }
+}
+
+define big_union[T](c: Set[T] -> Bool) -> Set[T] {
+    Set[T].new(big_union_contains(c))
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+
+    open_big_union(c: Set[T] -> Bool) {
+        (forall(s: Set[T]) { c(s) implies T.is_open(s) })
+            implies T.is_open(big_union(c))
+    }
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+define subspace_open[T: TopologicalSpace](a: Set[T], u: Set[Subspace[T, a]]) -> Bool {
+    exists(v: Set[T]) {
+        T.is_open(v) and u = Set[Subspace[T, a]].new(function(x: Subspace[T, a]) {
+            v.contains(x.value)
+        })
+    }
+}
+
+axiom subspace_open_big_union[T: TopologicalSpace](a: Set[T]) {
+    forall(c: Set[Subspace[T, a]] -> Bool) {
+        (forall(s: Set[Subspace[T, a]]) {
+            c(s) implies subspace_open(a, s)
+        }) implies subspace_open(a, big_union(c))
+    }
+}
+
+instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
+    let is_open: Set[Subspace[T, a]] -> Bool = function(u: Set[Subspace[T, a]]) {
+        subspace_open(a, u)
+    }
+} by {
+    forall(c: Set[Subspace[T, a]] -> Bool) {
+        if forall(s: Set[Subspace[T, a]]) { c(s) implies subspace_open(a, s) } {
+            subspace_open(a, big_union(c))
+        }
+    }
+}
+"#,
+    );
+    let id = p.expect_ok("main");
+    assert!(p.get_env_by_id(id).unwrap().iter_goals().count() > 1);
+}

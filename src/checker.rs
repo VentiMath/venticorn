@@ -197,6 +197,7 @@ struct ReplayContext<'a, 'env> {
     node: &'a NodeCursor<'env>,
     symbols: crate::kernel::kernel_context::KernelContext,
     negated: AcornValue,
+    exact_definition: bool,
     explicit_false: bool,
 }
 
@@ -232,13 +233,23 @@ impl ReplayContext<'_, '_> {
         {
             return Ok(0);
         }
+        // Only an empty refutation can close by direct conversion here.
+        // A submitted line must always check under the original goal.
+        let negated = if self.exact_definition
+            && proof.direct.is_none()
+            && (proof.generated || proof.indirect.is_empty())
+        {
+            AcornValue::Bool(false)
+        } else {
+            self.negated
+        };
         self.checker
             .replay(
                 proof,
                 project,
                 || self.node.replay_bindings(),
                 self.symbols,
-                &self.negated,
+                &negated,
                 self.explicit_false,
                 trace,
             )?
@@ -581,6 +592,7 @@ impl Checker {
                 .append_monomorphic_fact(fact, &mut steps)
                 .map_err(CheckError::Normalization)?;
         }
+        let exact_definition = symbols.premises.is_definition_instance(&prop.value);
         let (hypothesis, negated) = prop.value.clone().negate_goal();
         checker.seed_more(&steps, Some(symbols.kernel_context().type_store()));
         if let Some(value) = hypothesis {
@@ -596,6 +608,7 @@ impl Checker {
             node,
             symbols,
             negated,
+            exact_definition,
             explicit_false: context.inconsistency_okay,
         })
     }

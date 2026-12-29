@@ -409,6 +409,50 @@ impl PremiseIndex {
         }
     }
 
+    // An exact closed application of an earlier defining equation can
+    // settle a goal before distributing its quantified body into clauses.
+    pub(crate) fn is_definition_instance(&self, value: &AcornValue) -> bool {
+        use crate::acorn_value::BinaryOp;
+        let AcornValue::Binary(BinaryOp::Equals, lhs, rhs) = value else {
+            return false;
+        };
+        // Only compound Boolean bodies risk a clause blow-up. Simple
+        // applications still request their ordinary generic premises.
+        if !matches!(
+            rhs.as_ref(),
+            AcornValue::ForAll(..)
+                | AcornValue::Exists(..)
+                | AcornValue::Binary(BinaryOp::And | BinaryOp::Or | BinaryOp::Implies, ..)
+        ) {
+            return false;
+        }
+        let AcornValue::Application(call) = lhs.as_ref() else {
+            return false;
+        };
+        let AcornValue::Constant(head) = call.function.as_ref() else {
+            return false;
+        };
+        if head.instance_type.has_indices()
+            || head.is_generic()
+            || head.params.is_empty()
+            || value.validate().is_err()
+        {
+            return false;
+        }
+        let Some(uses) = self.constant_info.get(&head.name) else {
+            return false;
+        };
+        uses.occurrences.iter().any(|(i, _)| {
+            let law = &self.prop_info[*i].proposition;
+            matches!(
+                &law.source.source_type,
+                crate::source::SourceType::ConstantDefinition(..)
+            ) && self
+                .specialize_call(law, head, &call.args)
+                .is_some_and(|p| p.value() == value)
+        })
+    }
+
     /// Open premises retain their binders, source and proof role. Applying
     /// one requires all actual arguments and the scope that owns this index.
     pub fn generic_premises(&self) -> impl Iterator<Item = &Proposition> {
