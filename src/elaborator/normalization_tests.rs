@@ -2408,3 +2408,17 @@ fn negated_conjunction_in_an_implication_keeps_three_alternatives() {
     assert_eq!(literals.iter().filter(|l| l.positive).count(), 1);
     assert_eq!(k.proof_condition(&v).unwrap(), rows);
 }
+
+#[test]
+fn explicit_negations_flip_a_whole_comparison_once_per_layer() {
+    let k = KernelContext::new();
+    let x = |i| AcornValue::Variable(i, AcornType::Bool);
+    let eq = AcornValue::equals(x(0), x(1));
+    let read = |body| {
+        k.value_to_exact_clause(&AcornValue::forall(vec![AcornType::Bool; 2], body))
+            .unwrap()
+    };
+    let negative = AcornValue::Not(Box::new(eq.clone()));
+    assert_eq!(read(negative.clone()), read(eq.clone().negate()));
+    assert_eq!(read(AcornValue::Not(Box::new(negative))), read(eq));
+}
