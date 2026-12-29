@@ -2296,3 +2296,7 @@ fn lowering_a_quoted_clause_never_distributes_a_formula() {
     let value = AcornValue::forall(vec![AcornType::Bool], body);
     assert!(n.lower_clause(&value).is_err());
 }
+
+#[cfg(test)]
+#[path = "normalization_roundtrip.rs"]
+mod roundtrip;
