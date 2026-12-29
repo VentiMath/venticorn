@@ -82,6 +82,7 @@ fn lower<'a>(value: &'a Value, depth: usize) -> Result<ValueTerm<'a>, &'static s
             body
         }
         Match(x, cases) => {
+            check_patterns(cases, depth)?;
             let mut f = atom(Head::Eliminator(cases)).apply(sub(x)?)?;
             for (types, _, result) in cases {
                 let mut body = nest(types, result)?;
@@ -115,4 +116,39 @@ fn relative_indices_and_implication() {
     assert_eq!(outer.atom(), Some(Head::Bound(1, &Bool)));
     assert_eq!(args[1].atom(), Some(Head::Bound(0, &Bool)));
     assert!(to_term(&Value::Variable(0, Bool)).is_err());
+}
+
+/// Check the shape of the pattern binder even for values constructed
+/// outside the evaluator. Authority for exhaustiveness stays with the
+/// declaration, where we know the full constructor count.
+fn check_patterns(cases: &[(Vec<Type>, Value, Value)], depth: usize) -> Result<(), &'static str> {
+    let mut seen = std::collections::BTreeSet::new();
+    for (fields, pattern, _) in cases {
+        let (head, args) = match pattern {
+            Value::Application(app) => (app.function.as_ref(), app.args.as_slice()),
+            x => (x, &[][..]),
+        };
+        let Value::Constant(c) = head else {
+            return Err("expected a constructor");
+        };
+        if !seen.insert(&c.name) {
+            return Err("duplicate match constructor");
+        }
+        if args.len()!=fields.len() || !args.iter().enumerate().all(|(i,x)|matches!(x,Value::Variable(level,t) if *level as usize==depth+i && t==&fields[i])){
+            return Err("match fields do not bind the declared variables");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicated_constructor_identity_is_rejected() {
+    let c = Value::constant(
+        crate::module::ModuleId(2),
+        "D.one".into(),
+        vec![],
+        Type::Bool,
+    );
+    let case = (vec![], c.clone(), Value::Bool(true));
+    assert!(to_term(&Value::Match(Box::new(c), vec![case.clone(), case])).is_err());
 }

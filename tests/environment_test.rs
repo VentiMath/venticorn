@@ -1310,4 +1310,9 @@ fn handlers_follow_constructor_order_even_for_reversed_source() {
     };
     assert_eq!(cases[0].0.len(), 1);
     assert!(cases[1].0.is_empty());
+    let t = venticorn::elaborator::to_term::to_term(env.bindings.get_definition("bit").unwrap())
+        .unwrap();
+    let (_, args) = t.view().spine();
+    assert!(args[1].split_lambda().is_some());
+    assert!(args[2].split_lambda().is_none());
 }

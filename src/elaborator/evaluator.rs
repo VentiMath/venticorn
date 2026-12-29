@@ -1401,6 +1401,9 @@ impl<'ctx> Evaluator<'ctx> {
                 let scrutinee_type = scrutinee.get_type();
                 // Handler position is part of the eliminator signature. Resolve
                 // each body in source order, then store it in declaration order.
+                if case_exps.is_empty() {
+                    return Err(expression.error("match requires a case"));
+                }
                 let mut cases = vec![None; case_exps.len()];
                 let mut result_type = expected_type.cloned();
                 for (pattern_exp, result_exp) in case_exps {
