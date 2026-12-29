@@ -20,8 +20,8 @@ pub(crate) enum ParsedStep {
 
 /// A universal clause and its argument bindings before printing a ground step.
 pub(crate) struct Application<'a> {
-    pub premise: &'a Clause,
-    pub substitution: &'a crate::variable_map::VariableMap,
+    premise: &'a Clause,
+    substitution: &'a crate::variable_map::VariableMap,
 }
 
 impl<'a> Application<'a> {
@@ -35,6 +35,13 @@ impl<'a> Application<'a> {
         };
         app.check_scope()?;
         Ok(app)
+    }
+
+    pub(crate) fn premise(&self) -> &'a Clause {
+        self.premise
+    }
+    pub(crate) fn substitution(&self) -> &'a crate::variable_map::VariableMap {
+        self.substitution
     }
 
     /// Retain all literal positions until the generic premise has been checked.
@@ -52,14 +59,7 @@ impl<'a> Application<'a> {
     /// No substitution may escape its inference scope, including bindings
     /// for unused slots. The normalizer checks used slots against the premise.
     fn check_scope(&self) -> Result<(), String> {
-        if let Some((id, _)) = self
-            .substitution
-            .iter()
-            .find(|(_, term)| term.has_any_variable())
-        {
-            return Err(format!("certificate argument x{id} is not ground"));
-        }
-        Ok(())
+        self.substitution.check_ground_arguments()
     }
 
     /// Explain a failed specialization without interpreting ill-typed terms

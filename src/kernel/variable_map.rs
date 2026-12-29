@@ -248,6 +248,14 @@ impl VariableMap {
         Ok(())
     }
 
+    /// Include unused bindings, which may otherwise escape from a local scope.
+    pub(crate) fn check_ground_arguments(&self) -> Result<(), String> {
+        if let Some((id, _)) = self.iter().find(|(_, term)| term.has_any_variable()) {
+            return Err(format!("certificate argument x{id} is not ground"));
+        }
+        Ok(())
+    }
+
     /// Specialize every literal with one consistent ground substitution.
     /// Incomplete and mistyped substitutions cannot produce concrete evidence.
     pub fn specialize_clause(&self, clause: &Clause) -> Option<Clause> {

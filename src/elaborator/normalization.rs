@@ -2239,10 +2239,7 @@ fn a_wrongly_typed_certificate_argument_fails_before_denormalization() {
     assert!(KernelContext::new()
         .explicit_instance(&premise, &ground, &map)
         .is_none());
-    let application = crate::kernel::certificate_step::Application {
-        premise: &premise,
-        substitution: &map,
-    };
+    let application = crate::kernel::certificate_step::Application::new(&premise, &map).unwrap();
     assert!(application.substitution_error().contains("x4 has type"));
 }
 
