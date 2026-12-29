@@ -21,10 +21,11 @@ use crate::code_gen_error::CodeGenError;
 use crate::fact::Fact;
 use crate::goal::Goal;
 use crate::interfaces::{ClauseInfo, InfoResult, Location, ProofStepInfo};
+use crate::kernel::kernel_context::KernelContext;
 use crate::kernel::term_graph::EqualityGraphContradiction;
 use crate::literal::Literal;
 use crate::module::ModuleId;
-use crate::normalizer::{NormalizedGoal, Normalizer};
+use crate::normalizer::NormalizedGoal;
 use crate::project::Project;
 use crate::proof_step::{ProofStep, ProofStepId, Rule, Truthiness};
 use crate::prover::ProverMode;
@@ -35,7 +36,7 @@ pub struct Processor {
     explicit_scope: bool,
     // The normalizer is used when we are turning the facts and goals from the environment into
     // clauses that we can use internally.
-    normalizer: Normalizer,
+    normalizer: KernelContext,
 
     search: SearchState,
 }
@@ -593,7 +594,7 @@ impl Processor {
     ) -> Self {
         Self {
             explicit_scope: true,
-            normalizer: Normalizer::with_scope(scope),
+            normalizer: KernelContext::with_scope(scope),
             search: SearchState::new(tokens),
         }
     }
@@ -727,7 +728,7 @@ impl Processor {
     }
 
     /// The symbol table belongs to this search. Rendering must use the same mapping.
-    pub fn normalizer(&self) -> &Normalizer {
+    pub fn normalizer(&self) -> &KernelContext {
         &self.normalizer
     }
 
@@ -743,13 +744,13 @@ impl Processor {
     /// Report setup errors before starting a search. A failed normalization
     /// also leaves the prover in a terminal state for compatibility callers.
     pub fn try_add_fact(&mut self, fact: Fact) -> Result<(), String> {
-        self.ingest(fact, Normalizer::normalize_fact)
+        self.ingest(fact, KernelContext::normalize_fact)
             .map_err(String::from)
     }
 
     /// A failed batch invalidates any contradiction found in its successful prefix.
     pub(crate) fn ingest_fact(&mut self, fact: Fact) -> Result<(), BuildError> {
-        self.ingest(fact, Normalizer::search_fact)
+        self.ingest(fact, KernelContext::search_fact)
     }
 
     /// Normalize a whole prefix before committing any of it to the queue.
@@ -789,7 +790,7 @@ impl Processor {
     fn ingest(
         &mut self,
         fact: Fact,
-        lower: fn(&mut Normalizer, Fact) -> Result<Vec<ProofStep>, BuildError>,
+        lower: fn(&mut KernelContext, Fact) -> Result<Vec<ProofStep>, BuildError>,
     ) -> Result<(), BuildError> {
         if let Some(error) = self.error() {
             return Err(BuildError::new(fact.source().range, error));
@@ -1140,7 +1141,7 @@ impl Processor {
     /// Only activated clauses have stable public IDs. A contradiction has no
     /// expression text. Other clauses retain a diagnostic fallback.
     fn to_clause_info(
-        normalizer: &Normalizer,
+        normalizer: &KernelContext,
         bindings: &BindingMap,
         id: Option<usize>,
         clause: &Clause,
@@ -1159,7 +1160,7 @@ impl Processor {
 
     fn to_proof_step_info(
         &self,
-        normalizer: &Normalizer,
+        normalizer: &KernelContext,
         project: &Project,
         bindings: &BindingMap,
         active_id: Option<usize>,
@@ -1595,7 +1596,7 @@ mod normalization_boundary_tests {
             crate::proposition::Proposition::new(value, source),
             Truthiness::Factual,
         );
-        let failure = crate::normalizer::Normalizer::new()
+        let failure = crate::kernel::kernel_context::KernelContext::new()
             .normalize_fact(fact.clone())
             .err()
             .unwrap();

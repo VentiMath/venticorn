@@ -10,7 +10,7 @@ use crate::binding_map::BindingMap;
 use crate::clause::Clause;
 use crate::code_gen_error::CodeGenError;
 use crate::display::DisplayClause;
-use crate::normalizer::Normalizer;
+use crate::kernel::kernel_context::KernelContext;
 use crate::proof_step::{ProofStep, ProofStepId, Rule};
 use crate::source::{Source, SourceType};
 
@@ -113,7 +113,7 @@ impl<'a> ProofNode<'a> {
 
     fn to_code(
         &self,
-        normalizer: &Normalizer,
+        normalizer: &KernelContext,
         bindings: &BindingMap,
     ) -> Result<String, CodeGenError> {
         match &self.value {
@@ -149,7 +149,7 @@ impl<'a> ProofNode<'a> {
 /// Successful search alone does not guarantee that every witness can be
 /// printed or checked. See [crate::saturation::Prover::make_cert].
 pub struct Proof<'a> {
-    normalizer: &'a Normalizer,
+    normalizer: &'a KernelContext,
 
     // Steps of the proof that can be directly verified.
     // When steps are condensed away, they still exist in all_steps.
@@ -210,13 +210,13 @@ impl<'a> Proof<'a> {
         self
     }
 
-    pub(crate) fn normalizer(&self) -> &'a Normalizer {
+    pub(crate) fn normalizer(&self) -> &'a KernelContext {
         self.normalizer
     }
 
     /// Creates a new proof, with just one node for the negated goal.
     pub fn new(
-        normalizer: &'a Normalizer,
+        normalizer: &'a KernelContext,
         negated_goal: &AcornValue,
         difficulty: Difficulty,
     ) -> Proof<'a> {
@@ -235,7 +235,7 @@ impl<'a> Proof<'a> {
 
     // Certificates and source advice only need the ordered steps. An empty
     // node vector marks a derivation with no editor presentation graph.
-    pub(super) fn derivation(normalizer: &'a Normalizer, difficulty: Difficulty) -> Self {
+    pub(super) fn derivation(normalizer: &'a KernelContext, difficulty: Difficulty) -> Self {
         Proof {
             normalizer,
             all_steps: vec![],
@@ -568,7 +568,7 @@ impl<'a> Proof<'a> {
     /// Write out code for the given node, and everything needed to prove it.
     fn to_code_helper(
         &self,
-        normalizer: &Normalizer,
+        normalizer: &KernelContext,
         bindings: &BindingMap,
         node_id: NodeId,
         tab_level: usize,

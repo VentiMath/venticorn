@@ -1417,7 +1417,7 @@ mod tests {
                 }
                 let mut set = ActiveSet::new();
                 let (_, steps) = set.activate(source.clone());
-                let n = crate::normalizer::Normalizer::new();
+                let n = crate::kernel::kernel_context::KernelContext::new();
                 let mut proof = crate::proof::Proof::new(
                     &n,
                     &crate::acorn_value::AcornValue::Bool(false),

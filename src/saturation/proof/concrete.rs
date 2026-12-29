@@ -7,7 +7,7 @@ use crate::variable_map::VariableMap;
 
 /// Ground inference-local output slots without modifying the search
 /// normalizer. Strict reconstruction never invents additional symbols.
-struct ProofChoices<'a>(Option<std::borrow::Cow<'a, Normalizer>>);
+struct ProofChoices<'a>(Option<std::borrow::Cow<'a, KernelContext>>);
 
 impl ProofChoices<'_> {
     fn ground(&mut self, maps: &mut [VariableMap]) -> Result<(), CodeGenError> {
@@ -1327,7 +1327,7 @@ mod tests {
     fn rendering_errors_reach_the_caller_before_emitting_lines() {
         let mut env = crate::environment::Environment::new_test();
         env.add("let b: Bool = axiom");
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let c = Clause {
             literals: vec![crate::literal::Literal::new(
                 true,
@@ -1355,7 +1355,7 @@ mod tests {
             atom::Atom,
             term::{Term, BOOL},
         };
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
         let mut a = VariableMap::new();
         a.set(0, Term::atom(BOOL, Atom::Variable(0)));
@@ -1371,7 +1371,7 @@ mod tests {
             atom::Atom,
             term::{Term, BOOL, EMPTY},
         };
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
         let mut maps = [VariableMap::new(), VariableMap::new()];
         maps[0].set(0, Term::atom(BOOL, Atom::Variable(4)));
@@ -1387,7 +1387,7 @@ mod tests {
             atom::Atom,
             term::{Term, BOOL},
         };
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
         let mut maps = [VariableMap::new()];
         maps[0].set(0, Term::atom(BOOL, Atom::Variable(3)));
@@ -1403,7 +1403,7 @@ mod tests {
             atom::Atom,
             term::{Term, BOOL},
         };
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
         let mut a = VariableMap::new();
         a.set(1, Term::atom(BOOL, Atom::Variable(2)));
@@ -1468,7 +1468,7 @@ mod tests {
         let mut set = crate::active_set::ActiveSet::new();
         let original = ProofStep::mock("c3(x0) = c1 or c3(c2) = c0");
         let (id, steps) = set.activate(original.clone());
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         proof.add_step(ProofStepId::Active(id), &original);
         let step = steps
@@ -1515,7 +1515,7 @@ mod tests {
         let mut set = crate::active_set::ActiveSet::new();
         let original = ProofStep::mock("c1(x0) != c1(x1) or c2(x0, x1)");
         let (id, steps) = set.activate(original.clone());
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         proof.add_step(ProofStepId::Active(id), &original);
         let step = steps
@@ -1558,7 +1558,7 @@ mod tests {
             .iter()
             .find(|s| matches!(s.rule, Rule::Extensionality(_)))
             .unwrap();
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         proof.add_step(ProofStepId::Active(id), &original);
         proof.reconstruct_step(step, VariableMap::new()).unwrap();
@@ -1603,7 +1603,7 @@ mod tests {
         original.truthiness = crate::proof_step::Truthiness::Hypothetical;
         let mut set = crate::active_set::ActiveSet::new();
         let (id, steps) = set.activate(original.clone());
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         proof.add_step(ProofStepId::Active(id), &original);
         let mut seen = 0;
@@ -1644,7 +1644,7 @@ mod tests {
         let mut set = crate::active_set::ActiveSet::new();
         let original = ProofStep::mock("c3(x0, x0) != c3(c2, c2)");
         let (id, steps) = set.activate(original.clone());
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         proof.add_step(ProofStepId::Active(id), &original);
         let step = steps
@@ -1665,7 +1665,7 @@ mod tests {
         let mut set = crate::active_set::ActiveSet::new();
         let original = ProofStep::mock("c3(c1, x0) != c3(c1, c2) or c4(x0)");
         let (id, steps) = set.activate(original.clone());
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         proof.add_step(ProofStepId::Active(id), &original);
         let step = steps
@@ -1691,7 +1691,7 @@ mod tests {
 
     #[test]
     fn ground_shared_rewrite_parameters_before_checking_the_chain() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         for (name, valid) in [("c3(x0) = c2", true), ("c4(x0) = c2", false)] {
             let target = ProofStep::mock("c1 != c2");
             let mut left = ProofStep::mock("c3(x0) = c1");
@@ -1717,7 +1717,7 @@ mod tests {
 
     #[test]
     fn require_a_chain_to_connect_the_disequality() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         for (other, ok) in [("c1 = c2", true), ("c1 = c3", false), ("c1 != c2", false)] {
             let target = ProofStep::mock("c4(c1) != c4(c2)");
             let equality = ProofStep::mock(other);
@@ -1732,7 +1732,7 @@ mod tests {
 
     #[test]
     fn strict_reconstruction_does_not_turn_generic_passive_units_into_ground_facts() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let steps = [ProofStep::mock("c0(x0)"), ProofStep::mock("not c0(x0)")];
         let last = ProofStep::passive_contradiction(&steps);
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
@@ -1744,7 +1744,7 @@ mod tests {
 
     #[test]
     fn final_clause_is_a_conclusion_and_cannot_be_a_premise() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let pair = [ProofStep::mock("g0"), ProofStep::mock("not g0")];
         let last = ProofStep::passive_contradiction(&pair);
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
@@ -1765,7 +1765,7 @@ mod tests {
 
     #[test]
     fn reject_a_passive_pair_that_does_not_contradict() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         for (other, ok) in [("not c1", true), ("c1", false), ("not c2", false)] {
             let steps = [ProofStep::mock("c1"), ProofStep::mock(other)];
             let last = ProofStep::passive_contradiction(&steps);
@@ -1780,7 +1780,7 @@ mod tests {
     #[test]
     fn nested_rewrite_retains_the_replacement_when_the_clause_vanishes() {
         use crate::term::Term;
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         let pattern = ProofStep::mock("c3(x0) = c2(x0)");
         let target = ProofStep::mock("c5(c4(c3(c0))) != c5(c4(c2(c0)))");
@@ -1807,7 +1807,7 @@ mod tests {
     #[test]
     fn check_both_sides_of_a_rewrite_that_closes_the_goal() {
         use crate::term::Term;
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         let pattern = ProofStep::mock("c3(x0) = c2(x0)");
         let target = ProofStep::mock("c3(c0) != c2(c0)");
@@ -1849,7 +1849,7 @@ mod tests {
 
     #[test]
     fn a_resolution_binding_must_also_satisfy_the_simplifier() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         let base = ProofStep::mock("not c0(x0) or c1(x0)");
         let pivot = ProofStep::mock("c0(c2(c3))");
@@ -1890,7 +1890,7 @@ mod tests {
 
     #[test]
     fn resolution_preserves_the_orientation_of_a_generic_elimination() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         let base = ProofStep::mock("not c0(x0) or not c1(x0,c2(x0))");
         let unit = ProofStep::mock("c0(c3)");
@@ -1921,7 +1921,7 @@ mod tests {
 
     #[test]
     fn keep_distinct_instantiations_of_one_universal_unit() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         assert!(matches!(
             proof.reconstruct_instances(),
@@ -1971,7 +1971,7 @@ mod tests {
 
     #[test]
     fn ground_survivors_with_the_same_substitution_as_the_pivot() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         let base = ProofStep::mock("c0(x0) or c1");
         let unit = ProofStep::mock("not c1");
@@ -2009,7 +2009,7 @@ mod tests {
 
     #[test]
     fn replay_requires_both_binary_premises_to_share_the_survivor() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         for (other, valid) in [
             ("not c0 or c1", true),
             ("not c0 or c2", false),
@@ -2055,7 +2055,7 @@ mod tests {
 
     #[test]
     fn a_trace_cannot_assign_two_values_to_one_premise_variable() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let base = ProofStep::mock("not c0(x0) or not c1(x0)");
         let first = ProofStep::mock("c0(c2)");
         for (second, valid) in [("c1(c2)", true), ("c1(c3)", false)] {
@@ -2091,7 +2091,7 @@ mod tests {
 
     #[test]
     fn recover_bound_input_and_reject_invalid_trace() {
-        let n = Normalizer::new();
+        let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
         let base = ProofStep::mock("c0(x0)");
         let unit = ProofStep::mock("not c0(c1)");

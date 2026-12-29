@@ -292,8 +292,8 @@ impl Fact {
 mod definition_tests {
     use super::*;
     use crate::acorn_type::TypeParam;
+    use crate::kernel::kernel_context::KernelContext;
     use crate::names::{GlobalName, LocalName};
-    use crate::normalizer::Normalizer;
     use crate::source::SourceType;
 
     #[test]
@@ -353,7 +353,9 @@ mod definition_tests {
         };
         assert_eq!(reference.params[0], AcornType::Variable(formals[0].clone()));
         assert_eq!(reference.params[1], AcornType::Bool);
-        assert!(Normalizer::new().normalize_monomorphic_fact(fact).is_err());
+        assert!(KernelContext::new()
+            .normalize_monomorphic_fact(fact)
+            .is_err());
     }
 
     #[test]
@@ -386,7 +388,7 @@ mod definition_tests {
         let definition =
             DefinitionFact::new(potential.clone(), AcornValue::Bool(true), Source::mock()).unwrap();
         let expected = definition.proposition().clone();
-        let mut normalizer = Normalizer::new();
+        let mut normalizer = KernelContext::new();
         let steps = normalizer
             .normalize_monomorphic_fact(Fact::Definition(definition))
             .unwrap();
@@ -394,7 +396,7 @@ mod definition_tests {
         assert!(steps
             .iter()
             .all(|step| step.truthiness == Truthiness::Factual));
-        let direct = Normalizer::new()
+        let direct = KernelContext::new()
             .normalize_monomorphic_fact(Fact::from(expected))
             .unwrap();
         assert_eq!(steps.len(), direct.len());

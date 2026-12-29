@@ -157,7 +157,7 @@ pub use crate::certificate::CertificateStep;
 struct ReplayContext<'a, 'env> {
     checker: Checker,
     node: &'a NodeCursor<'env>,
-    symbols: crate::normalizer::Normalizer,
+    symbols: crate::kernel::kernel_context::KernelContext,
     negated: AcornValue,
     explicit_false: bool,
 }
@@ -279,7 +279,7 @@ impl Checker {
         code: &str,
         project: &Project,
         bindings: &BindingMap,
-        normalizer: &mut crate::normalizer::Normalizer,
+        normalizer: &mut crate::kernel::kernel_context::KernelContext,
     ) -> Result<Vec<Clause>, CheckError> {
         let value = Self::evaluate_source(code, project, bindings)?;
         normalizer
@@ -513,7 +513,7 @@ impl Checker {
         explain: bool,
         cache: Option<&mut ReplayCache<'_>>,
     ) -> Result<ReplayContext<'a, 'env>, CheckError> {
-        use crate::normalizer::Normalizer;
+        use crate::kernel::kernel_context::KernelContext;
         if context.has_generic() {
             return Err(CheckError::Unsupported("unresolved generic goal".into()));
         }
@@ -543,7 +543,7 @@ impl Checker {
                 (symbols, checker, rest)
             }
             None => (
-                Normalizer::with_scope(context.proof_scope),
+                KernelContext::with_scope(context.proof_scope),
                 Self::seed(&[], explain),
                 node.usable_facts(project),
             ),
@@ -592,7 +592,7 @@ impl Checker {
         proof: &crate::concrete_proof::ConcreteProof,
         project: &Project,
         bindings: &BindingMap,
-        normalizer: &crate::normalizer::Normalizer,
+        normalizer: &crate::kernel::kernel_context::KernelContext,
         negated: &AcornValue,
     ) -> Result<(), CheckError> {
         if !proof.indirect.is_empty() {
@@ -620,8 +620,8 @@ impl Checker {
         code: &str,
         project: &Project,
         bindings: &mut Cow<'_, BindingMap>,
-        premises: &crate::normalizer::Normalizer,
-        symbols: &mut crate::normalizer::Normalizer,
+        premises: &crate::kernel::kernel_context::KernelContext,
+        symbols: &mut crate::kernel::kernel_context::KernelContext,
     ) -> Result<(), CheckError> {
         self.check_statement(code, project, bindings, Some(premises), symbols)
             .map(|_| ())
@@ -632,8 +632,8 @@ impl Checker {
         code: &str,
         project: &Project,
         bindings: &mut Cow<'_, BindingMap>,
-        premises: Option<&crate::normalizer::Normalizer>,
-        symbols: &mut crate::normalizer::Normalizer,
+        premises: Option<&crate::kernel::kernel_context::KernelContext>,
+        symbols: &mut crate::kernel::kernel_context::KernelContext,
     ) -> Result<Option<String>, CheckError> {
         let step = Certificate::parse_statement(code, project, bindings, premises, symbols)?;
         // The proof stores a typed application. The editor should show
@@ -655,7 +655,7 @@ impl Checker {
         step: ParsedStep,
         code: &str,
         bindings: &BindingMap,
-        symbols: &crate::normalizer::Normalizer,
+        symbols: &crate::kernel::kernel_context::KernelContext,
     ) -> Result<(), CheckError> {
         let clauses: &[Clause] = match step {
             ParsedStep::Claim(ref clause) => std::slice::from_ref(clause),
@@ -764,7 +764,7 @@ impl Checker {
         proof: Replay<'_>,
         project: &Project,
         make_scope: impl FnOnce() -> Cow<'a, BindingMap>,
-        normalizer: crate::normalizer::Normalizer,
+        normalizer: crate::kernel::kernel_context::KernelContext,
         negated: &AcornValue,
         explicit_false: bool,
         mut trace: Option<&mut Vec<CertificateStep>>,
@@ -827,8 +827,8 @@ impl Checker {
         let mut lexical_scope = None;
         let mut submitted = std::collections::HashSet::new();
         let mut replay_lines = |graph: &mut Checker,
-                                symbols: &mut crate::normalizer::Normalizer,
-                                premises: Option<&crate::normalizer::Normalizer>,
+                                symbols: &mut crate::kernel::kernel_context::KernelContext,
+                                premises: Option<&crate::kernel::kernel_context::KernelContext>,
                                 lines: &[String],
                                 phase: &str|
          -> Result<usize, CheckError> {
@@ -982,7 +982,7 @@ impl Checker {
         history: &mut Vec<CertificateStep>,
         statement: &str,
         reason: StepReason,
-        symbols: &crate::normalizer::Normalizer,
+        symbols: &crate::kernel::kernel_context::KernelContext,
         bindings: &BindingMap,
     ) {
         let first = history.len();
@@ -1220,7 +1220,7 @@ mod tests {
         let project = Project::new_mock();
         let mut bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
         bindings.add_unqualified_constant("flag", vec![], AcornType::Bool, None, String::new());
-        let mut symbols = crate::normalizer::Normalizer::new();
+        let mut symbols = crate::kernel::kernel_context::KernelContext::new();
         let value = Checker::evaluate_source("flag", &project, &bindings).unwrap();
         symbols.term_from_value(&value, true).unwrap();
         bindings.add_unqualified_constant("ready", vec![], AcornType::Bool, None, String::new());
@@ -1574,7 +1574,7 @@ mod tests {
         assert!(checker.check_line(&[other]).is_err());
         let p = Project::new_mock();
         let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
-        let symbols = crate::normalizer::Normalizer::new();
+        let symbols = crate::kernel::kernel_context::KernelContext::new();
         let mut proof = crate::concrete_proof::ConcreteProof {
             direct: vec![],
             indirect: vec![],
@@ -1595,7 +1595,7 @@ mod tests {
         let project = Project::new_mock();
         let mut bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
         bindings.add_unqualified_constant("flag", vec![], AcornType::Bool, None, String::new());
-        let mut symbols = crate::normalizer::Normalizer::new();
+        let mut symbols = crate::kernel::kernel_context::KernelContext::new();
         let value = Checker::evaluate_source("flag", &project, &bindings).unwrap();
         symbols.term_from_value(&value, true).unwrap();
         let premises = symbols.clone();
@@ -1626,7 +1626,7 @@ mod tests {
         let mut bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
         bindings.add_unqualified_constant("unknown", vec![], AcornType::Bool, None, String::new());
         let mut scope = Cow::Borrowed(&bindings);
-        let n = crate::normalizer::Normalizer::new();
+        let n = crate::kernel::kernel_context::KernelContext::new();
         let mut scratch = n.clone();
         let mut checker = Checker::new();
         assert!(matches!(
@@ -1671,7 +1671,7 @@ mod tests {
         let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
         let mut checker = Checker::new();
         let mut scope = Cow::Borrowed(&bindings);
-        let mut n = crate::normalizer::Normalizer::new();
+        let mut n = crate::kernel::kernel_context::KernelContext::new();
         let initial = n.clone();
         assert!(checker
             .check_code(
@@ -1777,7 +1777,7 @@ mod tests {
         let p = Project::new_mock();
         let b = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
         let mut scope = Cow::Borrowed(&b);
-        let facts = crate::normalizer::Normalizer::new();
+        let facts = crate::kernel::kernel_context::KernelContext::new();
         let mut scratch = facts.clone();
         scratch
             .normalize_value(
@@ -1808,7 +1808,7 @@ mod tests {
         let mut c = Checker::new();
         let p = Project::new_mock();
         let b = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
-        let mut n = crate::normalizer::Normalizer::new();
+        let mut n = crate::kernel::kernel_context::KernelContext::new();
         n.normalize_value(
             &AcornValue::exists(
                 vec![AcornType::Bool],
@@ -1844,7 +1844,7 @@ mod tests {
         let mut checker = Checker::new();
         let project = Project::new_mock();
         let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
-        let mut symbols = crate::normalizer::Normalizer::new();
+        let mut symbols = crate::kernel::kernel_context::KernelContext::new();
         let b = AcornType::Bool;
         let condition = AcornValue::and(
             AcornValue::Variable(0, b.clone()),
@@ -1892,7 +1892,7 @@ mod tests {
         let mut c = Checker::new();
         let p = Project::new_mock();
         let b = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
-        let mut n = crate::normalizer::Normalizer::new();
+        let mut n = crate::kernel::kernel_context::KernelContext::new();
         let mut scope = Cow::Borrowed(&b);
         assert!(c
             .check_code(
@@ -1936,7 +1936,7 @@ mod tests {
         let project = Project::new_mock();
         let mut bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
         bindings.add_arbitrary_type("T");
-        let mut n = crate::normalizer::Normalizer::new();
+        let mut n = crate::kernel::kernel_context::KernelContext::new();
         let b = AcornType::Bool;
         n.normalize_value(
             &AcornValue::exists(vec![b.clone()], AcornValue::Variable(0, b)),
@@ -1972,7 +1972,7 @@ mod tests {
         let mut c = Checker::new();
         let p = Project::new_mock();
         let b = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
-        let mut n = crate::normalizer::Normalizer::new();
+        let mut n = crate::kernel::kernel_context::KernelContext::new();
         let mut scope = Cow::Borrowed(&b);
         for text in [
             "true\nfalse",
@@ -1996,7 +1996,7 @@ mod tests {
     fn explanation_orders_dependencies_before_the_checked_statement() {
         let mut checker = Checker::seed(&[], true);
         let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
-        let normalizer = crate::normalizer::Normalizer::new();
+        let normalizer = crate::kernel::kernel_context::KernelContext::new();
         checker.clauses = Some(Arc::new(vec![Clause::impossible(), Clause::impossible()]));
         checker.reasons = Some(Arc::new(vec![
             StepReason::PreviousClaim,
@@ -2308,7 +2308,7 @@ mod tests {
     fn distinguish_trivial_false_and_malformed_lines() {
         let project = Project::new_mock();
         let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
-        let mut n = crate::normalizer::Normalizer::new();
+        let mut n = crate::kernel::kernel_context::KernelContext::new();
         let mut parse = |code: &str| Checker::normalize_line(code, &project, &bindings, &mut n);
         assert!(parse("true").unwrap().is_empty());
         assert_eq!(parse("false").unwrap(), vec![Clause::impossible()]);
@@ -2370,7 +2370,7 @@ mod tests {
     fn failed_attempts_and_indirect_lines_cannot_supply_premises() {
         let project = Project::new_mock();
         let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
-        let n = crate::normalizer::Normalizer::new();
+        let n = crate::kernel::kernel_context::KernelContext::new();
         let checker = Checker::new();
         let mut proof = crate::concrete_proof::ConcreteProof {
             direct: vec!["false".into()],
@@ -2657,7 +2657,7 @@ fn explicit_replay_does_not_distribute_an_implication() {
     let project = Project::new_mock();
     let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
     let mut scope = Cow::Borrowed(&bindings);
-    let n = crate::normalizer::Normalizer::new();
+    let n = crate::kernel::kernel_context::KernelContext::new();
     let mut checker = Checker::new();
     let error = checker
         .check_code(
@@ -2679,7 +2679,7 @@ fn reused_certificate_type_names_cannot_escape_the_line() {
     let project = Project::new_mock();
     let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
     let mut scope = Cow::Borrowed(&bindings);
-    let premises = crate::normalizer::Normalizer::new();
+    let premises = crate::kernel::kernel_context::KernelContext::new();
     let mut symbols = premises.clone();
     let mut checker = Checker::new();
     for text in [

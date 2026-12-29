@@ -379,8 +379,8 @@ mod explicit_parameters_tests {
     use crate::environment::Environment;
     use crate::fact::Fact;
     use crate::goal::Goal;
+    use crate::kernel::kernel_context::KernelContext;
     use crate::monomorphizer::Monomorphizer;
-    use crate::normalizer::Normalizer;
     use crate::project::Project;
     use crate::saturation::{Outcome, Prover};
 
@@ -605,7 +605,7 @@ mod explicit_parameters_tests {
         mono.add_fact(Fact::from(partial));
         mono.add_monomorphs(&predicate(actual));
         assert!(mono.take_propositions().is_empty());
-        let mut normalizer = Normalizer::new();
+        let mut normalizer = KernelContext::new();
         assert_eq!(
             normalizer
                 .normalize_monomorphic_fact(Fact::from(phantom))
