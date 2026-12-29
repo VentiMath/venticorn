@@ -1,4 +1,14 @@
-# Normalization and proof text
+# Lowering and proof text
+
+The elaborator resolves names and types before lowering. In
+`src/elaborator/lowering.rs`, the exact readers preserve source order, repeated
+literals and binder slots. The clause reader used for kernel lookup normalizes
+only after the expression has been checked. A malformed suffix rejects the
+entire claim.
+
+Declaration lowering in `src/elaborator/normalization.rs` can publish witness
+groups. A certificate can only refer to symbols already visible in its proof
+scope. Its premise and its instantiated conclusion are checked separately.
 
 Lowering starts with a type-checked value. Proposition lowering may introduce
 witnesses and split a formula into several clauses. Only the declaration path
