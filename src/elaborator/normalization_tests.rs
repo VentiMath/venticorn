@@ -2310,3 +2310,18 @@ fn unused_parameters_cannot_hide_an_incomplete_type_in_a_proof() {
         assert!(k.proof_condition(&v).is_err());
     }
 }
+
+#[test]
+fn negated_exists_opens_a_universal_without_making_a_choice() {
+    let mut k = KernelContext::new();
+    let v = AcornValue::exists(
+        vec![AcornType::Bool],
+        AcornValue::Variable(0, AcornType::Bool),
+    )
+    .negate();
+    let rows = k.normalize_value(&v, true).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].has_any_variable());
+    assert!(!rows[0].literals[0].positive);
+    assert_eq!(k.witness_counts(), (0, 0));
+}

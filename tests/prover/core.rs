@@ -3168,3 +3168,23 @@ fn a_possibly_empty_list_does_not_supply_an_element() {
     verify_succeeds(&source.replace("(list: Chain[T])", "(list: Chain[T], item: T)"));
     verify_succeeds(&source.replace("exists(head:", "list != Chain.nil[T] implies exists(head:"));
 }
+
+#[test]
+fn denying_an_inhabitant_of_an_abstract_type_does_not_prove_false() {
+    verify_fails(
+        r#"
+        type Thing: axiom
+        axiom empty { not exists(x: Thing) { true } }
+        theorem goal { false }
+    "#,
+    );
+    verify_succeeds(
+        r#"
+        type Thing: axiom
+        let item: Thing = axiom
+        let p: Thing -> Bool = axiom
+        axiom none { not exists(x: Thing) { p(x) } }
+        theorem goal { not p(item) }
+    "#,
+    );
+}
