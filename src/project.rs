@@ -755,26 +755,31 @@ impl Project {
             return None;
         }
         let mut affected = HashSet::from([*self.module_map.get(changed)?]);
+        let mut users: HashMap<ModuleId, Vec<ModuleId>> = HashMap::new();
+        let mut targets = HashSet::new();
         for target in &self.workspace_targets {
             let env = self.get_env_by_ref(target)?;
             let path = self.resolve_module_path(target).ok()?;
+            if self.open_files.contains_key(&path) {
+                targets.insert(target.clone());
+            }
             if self.module_source(env.module_id)? != self.read_file(&path).ok()? {
                 affected.insert(env.module_id);
             }
+            for dep in env.proof_dependencies() {
+                users.entry(dep).or_default().push(env.module_id);
+            }
         }
-        let mut targets = HashSet::new();
-        for target in &self.workspace_targets {
-            let id = *self.module_map.get(target)?;
-            if self
-                .open_files
-                .contains_key(&self.resolve_module_path(target).ok()?)
-                || affected.contains(&id)
-                || self
-                    .all_proof_dependencies(id)
-                    .iter()
-                    .any(|d| affected.contains(d))
-            {
-                targets.insert(target.clone());
+        // Each edge is visited at most once, including imports inside proofs.
+        let mut pending: Vec<_> = affected.iter().copied().collect();
+        while let Some(id) = pending.pop() {
+            targets.insert(self.modules.get(id.index())?.descriptor.clone());
+            if let Some(direct) = users.get(&id) {
+                for &user in direct {
+                    if affected.insert(user) {
+                        pending.push(user);
+                    }
+                }
             }
         }
         Some(targets)
