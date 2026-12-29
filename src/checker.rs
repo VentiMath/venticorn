@@ -333,15 +333,7 @@ impl Checker {
             }
         }
         for clause in clauses {
-            // Matching needs the original multiplicity. Once justified,
-            // repeated alternatives are a single fact for propagation.
-            if clause.len() > 1 || clause.literals.first().is_some_and(|l| l.is_impossible()) {
-                let mut normalized = clause.clone();
-                normalized.normalize();
-                self.insert_with_reason(&normalized, Some(StepReason::PreviousClaim));
-            } else {
-                self.insert_with_reason(clause, Some(StepReason::PreviousClaim));
-            }
+            self.insert_with_reason(clause, Some(StepReason::PreviousClaim));
         }
         Ok(())
     }
@@ -715,7 +707,7 @@ impl Checker {
     fn check_application(
         &mut self,
         mut premise: Clause,
-        mut instance: Clause,
+        instance: Clause,
     ) -> Result<(), CheckError> {
         self.last_reason = None;
         if instance.has_any_variable() || !premise.has_any_variable() {
@@ -771,7 +763,6 @@ impl Checker {
             let index = clauses.iter().position(|input| input == &premise)?;
             self.reasons.as_ref()?.get(index).cloned()
         });
-        instance.normalize();
         self.insert_with_reason(&instance, Some(StepReason::PreviousClaim));
         Ok(())
     }
@@ -1072,7 +1063,16 @@ impl Checker {
         // Factoring and Boolean reduction can feed each other. Expand a
         // clause only after its first insertion in the relevant evidence index.
         tracing::trace!(%clause, "inserting premise");
-        let mut pending = vec![(clause.clone(), Input)];
+        // Keep raw alternatives until proof matching has succeeded. A
+        // discarded variable could require an inhabitant of an empty type.
+        // Universal facts arrive with their own checked binder scope.
+        let mut input = clause.clone();
+        if (input.len() > 1 || input.literals.first().is_some_and(|l| l.is_impossible()))
+            && !input.has_any_variable()
+        {
+            input.normalize();
+        }
+        let mut pending = vec![(input, Input)];
         while let Some((current, origin)) = pending.pop() {
             let parent = self.next;
             if current.has_any_variable() {
@@ -1230,6 +1230,19 @@ impl Checker {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ground_insertion_normalizes_before_indexing() {
+        let mut c = Checker::new();
+        let row = |s| Clause {
+            literals: vec![crate::literal::Literal::parse(s); 2],
+        };
+        c.insert_clause(&row("c0"));
+        assert!(c.check_clause(&Clause::parse("c0")));
+        assert!(!c.has_contradiction());
+        c.insert_clause(&row("c0 != c0"));
+        assert!(c.has_contradiction());
+    }
+
     #[test]
     fn only_generated_candidates_can_drop_an_unused_suffix() {
         let mut project = Project::new_mock();
@@ -2721,6 +2734,12 @@ fn typed_checker_cannot_derive_false_by_eliminating_an_empty_type() {
     let ty = store.add_type(&AcornType::Arbitrary(TypeParam::unconstrained("T")));
     let x = Term::atom(ty, Atom::Variable(0));
     let y = Term::atom(ty, Atom::Variable(1));
+    let raw = Clause {
+        literals: vec![Literal::new(false, x.clone(), x.clone())],
+    };
+    let mut guard = Checker::new();
+    guard.insert_typed(&raw, None, Some(&store));
+    assert!(!guard.has_contradiction());
     let clause = Clause::new(vec![Literal::new(false, x, y)]);
     assert_eq!(clause.equality_resolutions().len(), 1);
     let mut checker = Checker::new();
