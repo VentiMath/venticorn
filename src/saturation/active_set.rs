@@ -403,16 +403,11 @@ impl ActiveSet {
         // "left" and "right" are a bit overloaded here.
         let short_a = &short_clause.literals[short_index].left;
         let short_b = &short_clause.literals[short_index].right;
+        let pivot = &long_clause.literals[long_index];
         let (long_a, long_b) = if flipped {
-            (
-                &long_clause.literals[long_index].right,
-                &long_clause.literals[long_index].left,
-            )
+            (&pivot.right, &pivot.left)
         } else {
-            (
-                &long_clause.literals[long_index].left,
-                &long_clause.literals[long_index].right,
-            )
+            (&pivot.left, &pivot.right)
         };
         if !unifier.unify(Scope::LEFT, short_a, Scope::RIGHT, long_a) {
             return None;
@@ -460,6 +455,9 @@ impl ActiveSet {
         }
         let (clause, trace) = Clause::new_with_trace(literals, trace);
         let mut step = ProofStep::resolution(long_id, long_step, short_id, short_step, clause);
+        // A variable pair in a long disjunction matches unrelated goals.
+        // Classify the original pivot, before substitution makes it concrete.
+        step.restrict_variable_pivot(long_clause, pivot);
         step.trace = Some(trace);
         Some(step)
     }
