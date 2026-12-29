@@ -2179,3 +2179,23 @@ fn ground_disjunction_keeps_both_directions_of_shared_conjunctions() {
         assert_eq!(k.witness_counts(), before);
     }
 }
+
+#[test]
+fn signed_equality_in_a_disjunction_preserves_the_other_literal() {
+    let atom = |s: &str| AcornValue::constant(ModuleId(2), s.into(), vec![], AcornType::Bool);
+    for positive in [true, false] {
+        let mut k = KernelContext::new();
+        let eq = AcornValue::equals(atom("a"), atom("b"));
+        let value = AcornValue::or(atom("guard"), if positive { eq } else { eq.negate() });
+        let rows = k.normalize_value(&value, true).unwrap();
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0].literals;
+        assert_eq!(row.len(), 2);
+        assert!(row
+            .iter()
+            .any(|l| !l.is_boolean() && l.positive == positive));
+        assert!(row.iter().any(|l| l.is_boolean() && l.positive));
+        assert_eq!(k.proof_condition(&value).unwrap(), rows);
+        assert_eq!(k.witness_counts(), (0, 0));
+    }
+}
