@@ -354,3 +354,10 @@ fn brackets_on_value_declarations_bind_types_only() {
     }
     env.add("theorem ok(n: Nat, x: Fin[n]) { x = x }");
 }
+
+#[test]
+fn returning_a_curried_function_cannot_exchange_outer_indices() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom\ntype Fin[n: Nat]: axiom");
+    env.bad("define wrong(n: Nat, m: Nat) -> Fin[n] -> Bool -> Fin[m] { function(x: Fin[n]) { function(y: Bool) { x } } }");
+}

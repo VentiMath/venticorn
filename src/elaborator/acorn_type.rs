@@ -912,12 +912,23 @@ impl AcornType {
     /// Close indices over the declaration's own argument list. The marker
     /// cannot be spelled in source. Ambient indices on a specialized member
     /// remain ordinary variables and must not be captured by its arguments.
-    pub(crate) fn declaration(mut args: Vec<Self>, mut result: Self) -> Self {
+    pub(crate) fn declaration(args: Vec<Self>, result: Self) -> Self {
+        Self::declaration_at(args, result, 0)
+    }
+
+    // Values in a lambda use absolute stack levels. Only its own arguments
+    // become relative slots. Earlier levels refer to the enclosing function.
+    pub(crate) fn declaration_at(mut args: Vec<Self>, mut result: Self, base: usize) -> Self {
         use crate::acorn_value::AcornValue;
-        fn close(ty: &mut AcornType, arity: usize) {
+        fn close(ty: &mut AcornType, base: usize, arity: usize) {
             if ty.has_indices() {
                 *ty = ty.map_indices(&|v| match v {
-                    AcornValue::Variable(i, t) if (i as usize) < arity => {
+                    AcornValue::Variable(i, t)
+                        if (i as usize)
+                            .checked_sub(base)
+                            .is_some_and(|offset| offset < arity) =>
+                    {
+                        let i = i as usize - base;
                         AcornValue::constant_named(
                             crate::names::GlobalName::unqualified(
                                 ModuleId::UNUSED,
@@ -932,9 +943,9 @@ impl AcornType {
             }
         }
         for (i, t) in args.iter_mut().enumerate() {
-            close(t, i);
+            close(t, base, i);
         }
-        close(&mut result, args.len());
+        close(&mut result, base, args.len());
         Self::functional(args, result)
     }
 

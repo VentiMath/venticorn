@@ -355,7 +355,14 @@ impl AcornValue {
     /// Expand a function definition into equality for every argument.
     /// The caller must provide a validated definition of the same type as this value.
     pub fn inflate_function_definition(&self, definition: AcornValue) -> AcornValue {
-        if let AcornValue::Lambda(acorn_types, return_value) = definition {
+        if let AcornValue::Lambda(mut acorn_types, mut return_value) = definition {
+            // The declaration signature flattens consecutive lambdas. Expose
+            // the same arguments in its defining equation so applications
+            // with a dependent result use the original absolute levels.
+            while let AcornValue::Lambda(inner, body) = *return_value {
+                acorn_types.extend(inner);
+                return_value = body;
+            }
             let args = acorn_types
                 .iter()
                 .enumerate()
@@ -370,6 +377,15 @@ impl AcornValue {
             )
         } else {
             AcornValue::equals(self.clone(), definition)
+        }
+    }
+
+    /// Compare a lambda at its original depth, before closing any outer binders.
+    pub(crate) fn is_type_at_depth(&self, expected: &AcornType, depth: usize) -> bool {
+        if depth > 0 && matches!(self, Self::Lambda(..)) {
+            self.type_at_depth(depth) == *expected
+        } else {
+            self.is_type(expected)
         }
     }
 
@@ -409,6 +425,10 @@ impl AcornValue {
     }
 
     pub fn get_type(&self) -> AcornType {
+        self.type_at_depth(0)
+    }
+
+    pub(crate) fn type_at_depth(&self, depth: usize) -> AcornType {
         match self {
             AcornValue::Variable(_, t) => t.clone(),
             AcornValue::Application(t) => t.get_type(),
@@ -422,7 +442,7 @@ impl AcornValue {
                     domains.extend_from_slice(inner);
                     body = rest;
                 }
-                AcornType::declaration(domains, body.get_type())
+                AcornType::declaration_at(domains, body.get_type(), depth)
             }
             AcornValue::Binary(_, _, _) => AcornType::Bool,
             AcornValue::Try(_, ty) => ty.clone(),

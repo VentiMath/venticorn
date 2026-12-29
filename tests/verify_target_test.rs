@@ -4212,3 +4212,164 @@ theorem fiber_key_projection_typechecks[T, U](
 "#,
     );
 }
+
+#[test]
+fn replay_functions_taking_dependent_inputs() {
+    check_fresh_replay(
+        "4357_0",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+structure Image[T, U, a: Set[T], f: Subspace[T, a] -> U] {
+    point: Subspace[T, a]
+} constraint {
+    f(point) = f(point)
+}
+
+theorem image_point_projection_typechecks[T, U](
+    a: Set[T], f: Subspace[T, a] -> U, x: Image[T, U, a, f]) {
+    x.point = x.point
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_dependent_function_inputs_and_results() {
+    check_fresh_replay(
+        "4357_1",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+structure Transport[T, U, a: Set[T], f: (Subspace[T, a], U) -> Subspace[T, a]] {
+    point: Subspace[T, a]
+    key: U
+} constraint {
+    a.contains(f(point, key).value)
+}
+
+theorem transport_projection_typechecks[T, U](
+    a: Set[T], f: (Subspace[T, a], U) -> Subspace[T, a],
+    x: Transport[T, U, a, f]) {
+    x.point = x.point and x.key = x.key
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_later_indices_that_use_an_earlier_function() {
+    check_fresh_replay(
+        "4357_2",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+structure Fiber[T, U, a: Set[T], f: U -> Subspace[T, a]] {
+    key: U
+} constraint {
+    a.contains(f(key).value)
+}
+
+structure FiberBag[T, U, a: Set[T], f: U -> Subspace[T, a], bag: Set[Fiber[T, U, a, f]]] {
+    item: Fiber[T, U, a, f]
+} constraint {
+    bag.contains(item)
+}
+
+theorem fiber_bag_item_projection_typechecks[T, U](
+    a: Set[T], f: U -> Subspace[T, a],
+    bag: Set[Fiber[T, U, a, f]], x: FiberBag[T, U, a, f, bag]) {
+    x.item = x.item
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_attributes_using_a_function_index() {
+    check_fresh_replay(
+        "4357_3",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+structure Fiber[T, U, a: Set[T], f: U -> Subspace[T, a]] {
+    key: U
+} constraint {
+    a.contains(f(key).value)
+}
+
+attributes Fiber[T, U, a: Set[T], f: U -> Subspace[T, a]] {
+    define image_value(self) -> T {
+        f(self.key).value
+    }
+}
+
+theorem fiber_image_value_def[T, U](
+    a: Set[T], f: U -> Subspace[T, a], x: Fiber[T, U, a, f]) {
+    x.image_value = f(x.key).value
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_curried_results_without_capturing_the_ambient_set() {
+    check_fresh_replay(
+        "4357_4",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+define make_curried[T](a: Set[T]) -> Subspace[T, a] -> T -> Subspace[T, a] {
+    function(x: Subspace[T, a]) {
+        function(value: T) {
+            x
+        }
+    }
+}
+
+theorem top_level_curried_return_type[T](a: Set[T], x: Subspace[T, a], value: T) {
+    make_curried(a)(x, value) = x
+}
+"#,
+    );
+}
