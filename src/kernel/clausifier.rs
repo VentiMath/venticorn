@@ -233,7 +233,6 @@ impl<'a> Clausifier<'a> {
                     // Proof reading never creates symbols. A closed fact can
                     // share a conjunction by defining a Boolean in both
                     // directions, leaving just one literal in the outer row.
-                    #[cfg(feature = "ndc")]
                     if self.external_vars.is_empty() && matches!(self.symbols, Symbols::Facts(_)) {
                         let pair = |v: &AcornValue| match Formula::view(v) {
                             Formula::Connective(Logic::And, a, false, b) => {
