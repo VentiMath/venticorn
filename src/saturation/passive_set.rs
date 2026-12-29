@@ -24,6 +24,8 @@ pub(super) enum BacklogPolicy {
 // anything more complicated it needs to be activated first.
 #[derive(Clone)]
 pub struct PassiveSet {
+    // A closed witness can discharge both halves of a conjunction.
+    pub(super) prefer_ground: bool,
     checked_types: usize,
     pub(super) uncertain: Vec<crate::term::ClosedType>,
     // Stores clauses in the passive set, along with their score.
@@ -129,6 +131,7 @@ fn make_simplified(
 impl PassiveSet {
     pub fn new() -> PassiveSet {
         PassiveSet {
+            prefer_ground: false,
             checked_types: 0,
             uncertain: Vec::new(),
             clauses: vec![],
@@ -158,7 +161,17 @@ impl PassiveSet {
     }
 
     // Adding a new step when we have already scored it.
-    fn push_with_score(&mut self, step: ProofStep, score: Score) {
+    fn push_with_score(&mut self, step: ProofStep, mut score: Score) {
+        // Only adjust ordering once alternatives have grown large.
+        // Variables remain eligible and assumption priorities are unchanged.
+        if self.prefer_ground
+            && self.clauses.len() >= 16_384
+            && !step.rule.is_assumption()
+            && step.clause.has_any_variable()
+        {
+            score.penalize(0.8);
+        }
+
         let id = self.clauses.len();
 
         for (i, literal) in step.clause.literals.iter().enumerate() {

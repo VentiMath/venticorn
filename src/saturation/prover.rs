@@ -152,6 +152,8 @@ impl SearchState {
         types: &crate::type_store::TypeStore,
     ) {
         self.passive_set.register_domains(types);
+        use crate::acorn_value::{AcornValue, BinaryOp};
+        self.passive_set.prefer_ground = matches!(&goal.proposition.value,AcornValue::Exists(vars,body) if vars.len()==1 && !vars[0].has_arbitrary() && matches!(body.as_ref(),AcornValue::Binary(BinaryOp::And,..)));
         self.add_steps(steps.into());
         self.active_set
             .uncertain

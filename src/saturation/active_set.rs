@@ -1166,7 +1166,10 @@ impl ActiveSet {
         // Keep both directions for guards, disequalities and local evidence.
         let library_equation = activated_step.truthiness == Truthiness::Factual
             && matches!(activated_step.clause.literals.as_slice(), [lit] if lit.positive);
-        if !library_equation {
+        // Ground rewriting misses a negative goal with a variable under
+        // an operand. Materialize both implications of converse relations.
+        let converse = matches!(activated_step.clause.literals.as_slice(), [lit] if lit.left.get_term_type()==crate::term::BOOL && matches!((lit.left.args(),lit.right.args()), ([a,b],[c,d]) if a.is_variable() && b.is_variable() && a!=b && a==d && b==c));
+        if !library_equation || converse {
             activated_step
                 .clause
                 .visit_boolean_reductions(|literal, left_positive, row| {
