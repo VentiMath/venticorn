@@ -3283,3 +3283,23 @@ fn check_elaborates_pending_files_outside_the_verified_total() {
     assert_eq!(f.cli(&["check"]).status.code(), Some(1));
     assert!(f.cli(&["check", "ready"]).status.success());
 }
+
+#[test]
+fn memory_profile_counts_loaded_imports_and_observes_load_errors() {
+    let f = Fixture::new("memory_profile");
+    let profile = |target: &str| {
+        Command::new(env!("CARGO_BIN_EXE_profile_memory"))
+            .current_dir(&f.0)
+            .env("VENTICORN_LIBRARY", f.0.join("library"))
+            .arg(target)
+            .output()
+            .unwrap()
+    };
+    let out = profile("main");
+    assert!(
+        out.status.success() && text(&out).contains("main  ") && text(&out).contains("base  "),
+        "{}",
+        text(&out)
+    );
+    assert!(!profile("missing").status.success());
+}
