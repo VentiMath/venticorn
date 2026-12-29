@@ -6308,3 +6308,19 @@ define nested_satisfy(flag: Bool) -> Bool {
 "#,
     );
 }
+
+#[test]
+fn transport_source_keeps_the_inner_witness_condition() {
+    check_fresh_replay(
+        "transport_source_local",
+        r#"
+type Nat: axiom
+let zero: Nat = axiom
+let copy: Nat = transport if true {
+    let x: Nat satisfy { x = zero }
+    x
+} else { zero }
+theorem result { copy = zero }
+"#,
+    );
+}
