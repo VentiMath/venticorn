@@ -5205,3 +5205,83 @@ fn parallel_verify_publishes_all_checked_modules() {
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(!f.run(&["--reverify"]).status.success());
 }
+
+#[test]
+fn imported_indexed_constructors_and_projections_replay() {
+    let f = Fixture::new("imported_dependent_structure");
+    let dir = f.0.join("library");
+    fs::write(
+        dir.join("prelude.ac"),
+        r#"
+inductive Option[T] {
+    none
+    some(T)
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("tiny_fin_base.ac"),
+        r#"
+inductive Index {
+    zero
+    suc(Index)
+}
+
+inductive Value {
+    value
+}
+
+define okay(value: Value, n: Index) -> Bool {
+    true
+}
+
+structure TinyFin[n: Index] {
+    value: Value
+} constraint {
+    okay(value, n)
+}
+
+let tiny_zero(n: Index) -> result: TinyFin[Index.suc(n)] satisfy {
+    TinyFin[Index.suc(n)].new(Value.value) = Option.some(result)
+} by {
+    true
+}
+"#,
+    )
+    .unwrap();
+    for (name, source) in [
+        (
+            "ctor",
+            r#"
+from tiny_fin_base import Index, Value, TinyFin, tiny_zero
+
+theorem tiny_zero_constructor_replay(n: Index) {
+    TinyFin[Index.suc(n)].new(Value.value) = Option.some(tiny_zero(n))
+}
+"#,
+        ),
+        (
+            "projection",
+            r#"
+from tiny_fin_base import Index, TinyFin, okay
+
+theorem tiny_field_projection_replay(n: Index, x: TinyFin[n]) {
+    okay(x.value, n)
+}
+"#,
+        ),
+    ] {
+        fs::write(dir.join(format!("{name}.ac")), source).unwrap();
+        let seed = f.run(&["--certs", name]);
+        assert!(seed.status.success(), "{}", text(&seed));
+        let check = f.run(&["--reverify", name]);
+        let report = text(&check);
+        assert!(
+            check.status.success()
+                && report.contains("0 searches performed")
+                && report.contains("1/1 OK"),
+            "{report}"
+        );
+    }
+}
