@@ -55,6 +55,7 @@ struct RunOptions {
     range_end: Option<u32>,
     certificate: Option<crate::certificate::Certificate>,
     print_proof: bool,
+    trace_steps: bool,
     dataset: bool,
     fail_fast: bool,
     reprove: bool,
@@ -131,6 +132,12 @@ impl Verifier {
     /// Compatibility spelling for final proof output.
     pub fn with_verbose(self, enabled: bool) -> Self {
         self.with_print_proof(enabled)
+    }
+
+    /// Include activated clauses in output for a single selected line.
+    pub fn with_activation_trace(mut self, enabled: bool) -> Self {
+        self.options.trace_steps = enabled;
+        self
     }
 
     /// Supply proof lines for one selected obligation in strict replay mode.
@@ -230,6 +237,13 @@ impl Verifier {
 
     /// Validate input policy before discovery or any reads from standard input.
     fn prepare(&self, start: &Path) -> Result<PreparedVerification<'static>, String> {
+        if self.options.trace_steps
+            && (self.options.line.is_none()
+                || self.options.range_end.is_some()
+                || self.config.verify)
+        {
+            return Err("--verbose requires a single line and an active proof search".into());
+        }
         if let Some(t) = self.options.timeout {
             if !t.is_finite() || t <= 0.0 || self.config.verify {
                 return Err(
@@ -373,6 +387,7 @@ impl PreparedVerification<'_> {
         builder.verbose = self.options.print_proof;
         builder.exit_on_warning = self.options.fail_fast;
         builder.timeout = self.options.timeout;
+        builder.trace_steps = self.options.trace_steps;
         builder.fresh_certificates = self.options.reprove;
         builder.operation = if self.options.reprove {
             "reproved"
@@ -479,6 +494,10 @@ pub struct VerificationArgs {
     /// Reprove every goal using saved premise hints. Warn if full search was needed.
     #[clap(long, visible_alias="nohash", conflicts_with_all = ["cache", "no_cache"])]
     filtered: bool,
+
+    /// Show activated clauses for one source line.
+    #[clap(long)]
+    verbose: bool,
 
     /// Override the time allowed for each full proof search.
     #[clap(long, value_name = "SECONDS")]
@@ -647,6 +666,7 @@ impl VerificationArgs {
         verifier.options.strict = self.strict;
         verifier.options.fail_fast = self.fail_fast;
         verifier.options.timeout = self.timeout;
+        verifier.options.trace_steps = self.verbose;
         verifier.options.training_dir = self.generate_training;
         verifier.append_to = self.append_to;
         verifier

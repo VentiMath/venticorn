@@ -2304,3 +2304,31 @@ fn verification_probe_stops_early_and_leaves_the_cache_alone() {
         assert!(!f.0.join("library/.venticorn-cache").exists());
     }
 }
+
+#[test]
+fn verbose_search_is_limited_to_a_single_line() {
+    let f = Fixture::new("trace_one_line");
+    fs::write(f.0.join("library/main.ac"),"type Item: axiom\nlet p: Item -> Bool = axiom\naxiom every(x: Item) { p(x) }\ntheorem goal(a: Item) { p(a) }").unwrap();
+    for mode in ["verify", "reprove"] {
+        for target in ["main", "main:3-4"] {
+            let out = f.cli(&[mode, target, "--verbose"]);
+            assert!(
+                !out.status.success() && text(&out).contains("--verbose"),
+                "{}",
+                text(&out)
+            );
+        }
+        let out = f.cli(&[mode, "main:4", "--verbose"]);
+        assert!(
+            out.status.success() && text(&out).contains("Clause 0,"),
+            "{}",
+            text(&out)
+        );
+        let quiet = f.cli(&[mode, "main:4"]);
+        assert!(
+            quiet.status.success() && !text(&quiet).contains("Clause 0,"),
+            "{}",
+            text(&quiet)
+        );
+    }
+}
