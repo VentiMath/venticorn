@@ -286,3 +286,8 @@ fn later_family_parameters_see_only_the_prefix() {
     e.bad("let leaked: Fin[n] = axiom");
     e.add("let ok: At[j,b] = axiom");
 }
+
+#[test]
+fn a_witness_for_one_fiber_cannot_establish_a_claim_for_another() {
+    proof::verify_fails("type Nat: axiom\nstructure Box[n: Nat] {\n value: Nat\n}\nlet ok: Nat -> Bool = axiom\naxiom law(n: Nat, b: Box[n]) { ok(b.value) }\ntheorem wrong(k: Nat, b: Box[k], m: Nat) { ok(m) }");
+}

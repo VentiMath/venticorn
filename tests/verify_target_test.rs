@@ -3639,3 +3639,44 @@ fn replay_the_conjunction_of_two_universal_inverses() {
         "#,
     );
 }
+
+#[test]
+fn an_indexed_witness_retains_the_outer_argument() {
+    check_fresh_replay(
+        "4321_0",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+type Nat: axiom
+type Int: axiom
+
+define rel(n: Nat, a: Int, b: Int) -> Bool {
+    axiom
+}
+
+define equivalence_class(n: Nat, a: Int) -> Set[Int] {
+    Set[Int].new(function(x: Int) { rel(n, a, x) })
+}
+
+structure Zmod[n: Nat] {
+    carrier: Set[Int]
+}
+
+axiom has_representative(n: Nat, z: Zmod[n]) {
+    exists(a: Int) {
+        z.carrier = equivalence_class(n, a)
+    }
+}
+
+theorem dependent_satisfy_keeps_outer_param(n: Nat, z: Zmod[n]) {
+    true
+} by {
+    let a: Int satisfy {
+        z.carrier = equivalence_class(n, a)
+    }
+}
+"#,
+    );
+}

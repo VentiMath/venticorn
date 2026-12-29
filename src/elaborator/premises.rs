@@ -129,6 +129,8 @@ pub struct PremiseIndex {
     wrapped: Arc<HashMap<GlobalName, Vec<ConstantInstance>>>,
     aliases: Arc<HashMap<ConstantInstance, GlobalName>>,
     expanded_at: HashMap<GlobalName, u8>,
+    // Preserve dependent quantifiers until a closed index is available.
+    indexed_laws: Vec<Arc<Proposition>>,
     indexed_definitions: HashMap<GlobalName, Arc<Proposition>>,
     requested_calls: std::collections::HashSet<AcornValue>,
 }
@@ -154,6 +156,7 @@ impl PremiseIndex {
             wrapped: Arc::default(),
             aliases: Arc::default(),
             expanded_at: HashMap::new(),
+            indexed_laws: Vec::new(),
             indexed_definitions: HashMap::new(),
             requested_calls: Default::default(),
         }
@@ -338,6 +341,16 @@ impl PremiseIndex {
                     return;
                 }
             }
+        }
+        if !proposition.has_generic()
+            && matches!(
+                proposition.source.source_type,
+                crate::source::SourceType::Axiom(_) | crate::source::SourceType::Theorem(_)
+            )
+            && matches!(&proposition.value, AcornValue::ForAll(types,_) if types.iter().any(AcornType::has_open_index))
+        {
+            self.indexed_laws.push(proposition);
+            return;
         }
         let i = self.prop_info.len();
         let mut instances = vec![];
@@ -749,7 +762,57 @@ impl PremiseIndex {
         }
     }
 
+    // For forall(n, x: F[n]), expose forall(x: F[k]) only when k is
+    // closed and has the declared type. Keep every remaining binder,
+    // including existential witnesses, and validate the whole result.
+    fn specialize_law_indices(&mut self, value: &AcornValue) {
+        let mut indices = Vec::new();
+        value.visit_until(&mut |term| {
+            if let AcornValue::Constant(c) = term {
+                for ty in &c.params {
+                    if let AcornType::Index(v) = ty {
+                        if !v.is_generic() && v.validate().is_ok() && !indices.contains(v) {
+                            indices.push(v.clone());
+                        }
+                    }
+                }
+            }
+            false
+        });
+        for k in indices {
+            for p in &self.indexed_laws {
+                let AcornValue::ForAll(types, body) = &p.value else {
+                    continue;
+                };
+                let Some((first, rest)) = types.split_first() else {
+                    continue;
+                };
+                if !k.is_type(first) {
+                    continue;
+                }
+                let bind = |v: AcornValue| v.bind_values(0, 0, std::slice::from_ref(&*k));
+                let args: Vec<_> = rest.iter().map(|t| t.map_indices(&bind)).collect();
+                if args.iter().any(AcornType::has_open_index) {
+                    continue;
+                }
+                let result = AcornValue::forall(args, bind((**body).clone()));
+                if result.validate().is_err() {
+                    continue;
+                }
+                let mut fact = p.with_value(result);
+                fact.arg_count = fact.arg_count.saturating_sub(1);
+                if let Ok(checked) = fact.into_monomorphic() {
+                    self.output.push(checked)
+                }
+            }
+        }
+    }
+
     pub fn add_monomorphs(&mut self, value: &AcornValue) {
+        if !self.indexed_laws.is_empty() {
+            self.specialize_law_indices(value);
+        }
+
         if !self.indexed_definitions.is_empty() {
             value.visit_until(&mut |term| {
                 if let AcornValue::Application(call) = term {
