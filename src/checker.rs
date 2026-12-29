@@ -2836,3 +2836,25 @@ fn a_visible_example_adds_no_evidence_to_replay() {
     assert!(!checker.has_contradiction());
     assert_eq!(table.witness_counts(), (0, 0));
 }
+
+#[test]
+fn an_explicit_constant_function_argument_still_requires_its_premise() {
+    let project = Project::new_mock();
+    let env = crate::environment::Environment::new_test();
+    let code = "function(f: Bool -> Bool, x: Bool) { f(x) }(function(y: Bool) { true }, true)";
+    let value = Checker::evaluate_source(code, &project, &env.bindings).unwrap();
+    let code = env.bindings.value_to_code(&value).unwrap();
+    let mut n = crate::kernel::kernel_context::KernelContext::new();
+    n.register_value(&value, crate::symbol_table::NewConstantType::Global)
+        .unwrap();
+    let (key, _) = n.applied_premise(&value).unwrap().unwrap();
+    let mut scope = std::borrow::Cow::Borrowed(&env.bindings);
+    let mut checker = Checker::new();
+    assert!(checker
+        .check_code(&code, &project, &mut scope, &n, &mut n.clone())
+        .is_err());
+    checker.insert_clause(&key);
+    checker
+        .check_code(&code, &project, &mut scope, &n, &mut n.clone())
+        .unwrap();
+}

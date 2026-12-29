@@ -2274,6 +2274,9 @@ fn a_constant_function_argument_is_not_a_first_order_atom() {
     );
     k.register_value(&claim, NewConstantType::Global).unwrap();
     assert!(k.value_to_exact_term(&example).is_err());
+    let (premise, instance) = k.applied_premise(&claim).unwrap().unwrap();
+    assert!(premise.has_any_variable());
+    assert!(!instance.has_any_variable());
     assert_eq!(claim.clone().expand_lambdas(0), AcornValue::Bool(true));
     assert_eq!(k.witness_counts(), (0, 0));
 }
