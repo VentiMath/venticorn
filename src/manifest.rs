@@ -13,7 +13,8 @@ use std::path::Path;
 // Choice expressions require readers to validate the selected predicate.
 // A direct disequality and a pointwise witness have different premises.
 // Only explicit witness declarations can bind names in a certificate.
-const VERSION: u32 = 20 + cfg!(feature = "nocnf") as u32;
+// Direct forwarders now share a normal form with the function they call.
+const VERSION: u32 = 22 + cfg!(feature = "nocnf") as u32;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
