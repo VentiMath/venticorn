@@ -107,6 +107,9 @@ enum Command {
         /// Show activated clauses and the final contradiction for one source line.
         #[arg(long)]
         verbose: bool,
+        /// Show the detailed derivation found for a single goal.
+        #[arg(long)]
+        print_proof: bool,
         /// Limit nonfactual activations in each full search.
         #[arg(long,value_name="COUNT",value_parser=clap::value_parser!(i32).range(1..))]
         activations: Option<i32>,
@@ -302,6 +305,7 @@ fn main() -> ExitCode {
             timeout,
             activations,
             verbose,
+            print_proof,
             line,
         }) => {
             let (line, end) = parse_location(&mut target, position, line);
@@ -314,10 +318,14 @@ fn main() -> ExitCode {
                 .with_range_end(end)
                 .with_fail_fast(fail_fast)
                 .with_activation_trace(verbose)
+                .with_found_proof(print_proof)
                 .with_activations(activations)
                 .with_timeout(timeout);
             return match line {
-                Some(line) => verifier.with_line(line).with_print_proof(true).run(),
+                Some(line) => verifier
+                    .with_line(line)
+                    .with_print_proof(!print_proof)
+                    .run(),
                 None => verifier.run(),
             };
         }
