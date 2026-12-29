@@ -212,7 +212,7 @@ fn generated_nonempty_proof_replays_at_its_original_position_with_future_names_i
         .find(|node| node.proof_insertion_line().unwrap() == 2)
         .unwrap();
     let goal = node.goal_context().unwrap();
-    assert!(!node.goal_env().unwrap().implicit);
+    assert!(!node.needs_proof_block());
     assert_eq!(node.proof_insertion_line().unwrap(), 2);
     let mut prover = p.prover_for_node(&node, false);
     prover.set_goal(&goal);

@@ -198,7 +198,7 @@ fn nested_class_declarations_are_located_and_cannot_escape_or_conflate() {
     let mut parent = Environment::new_test();
     parent.add("let keep: Bool = true");
     for _ in 0..2 {
-        let mut child = parent.child(0, false);
+        let mut child = parent.child(0);
         child.add("let local: Bool = true");
         let nodes = child.nodes.len();
         let last_line = child.last_line();

@@ -830,7 +830,7 @@ impl Environment {
 
         // Stage only the new binding and range. Existing proof nodes are not cloned.
         // A malformed body must not leave an axiom-like theorem name behind.
-        let mut staged = self.child(statement.first_line(), true);
+        let mut staged = self.child(statement.first_line());
         // This transaction stays in the caller's lexical scope. Actual proof
         // blocks still create child environments with top_level set to false.
         staged.top_level = self.top_level;
@@ -2417,7 +2417,7 @@ impl Environment {
                 .error("typeclass declarations are only supported at the top level"));
         }
         let (scope, param, members) = self.prepare_typeclass(project, ts)?;
-        let mut staged = self.child(statement.first_line(), true);
+        let mut staged = self.child(statement.first_line());
         // This transaction stays in the caller's lexical scope. Actual proof
         // blocks still create child environments with top_level set to false.
         staged.top_level = self.top_level;
@@ -3351,7 +3351,7 @@ impl Environment {
             } else {
                 conditions
             };
-            let mut proof_env = self.child(statement.first_line(), instance.proof.is_none());
+            let mut proof_env = self.child(statement.first_line());
             // This denied-scope overlay stages the same declaration; Block creates the lexical child.
             proof_env.depth = self.depth;
             // Permit the concrete implementation namespace in the proof body,

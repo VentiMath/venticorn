@@ -87,10 +87,6 @@ pub struct Environment {
     first_line: u32,
     line_types: Vec<LineType>,
 
-    /// Implicit blocks aren't written in the code; they are created for theorems that
-    /// the user has asserted without proof.
-    pub implicit: bool,
-
     /// Whether this environment is at the top level of a module.
     pub top_level: bool,
 
@@ -114,14 +110,13 @@ impl Environment {
             includes_explicit_false: false,
             first_line: 0,
             line_types: Vec::new(),
-            implicit: false,
             top_level: true,
             depth: 0,
         }
     }
 
     /// Create a child environment.
-    pub fn child(&self, first_line: u32, implicit: bool) -> Self {
+    pub fn child(&self, first_line: u32) -> Self {
         Environment {
             module_id: self.module_id,
             bindings: self.bindings.clone(),
@@ -136,7 +131,6 @@ impl Environment {
             includes_explicit_false: false,
             first_line,
             line_types: Vec::new(),
-            implicit,
             top_level: false,
             depth: self.depth + 1,
         }
