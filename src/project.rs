@@ -456,7 +456,24 @@ impl Project {
             })?,
         };
         // Both discovery paths already selected and canonicalized the source tree.
+        #[cfg(test)]
+        Self::check_test_library(
+            &root,
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .with_file_name("acornlib")
+                .join("src"),
+        )?;
         Ok(Self::with_source_directory(root))
+    }
+
+    #[cfg(test)]
+    fn check_test_library(root: &Path, sibling: &Path) -> Result<(), LoadError> {
+        if sibling.canonicalize().is_ok_and(|path| path == root) {
+            return Err(LoadError(
+                "unit tests must use an isolated library fixture".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Compatibility entry point for callers that want process-based discovery.
