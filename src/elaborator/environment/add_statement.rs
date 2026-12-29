@@ -744,7 +744,7 @@ impl Environment {
                 type_params.clone(),
                 lambda_claim.get_type(),
                 Some(lambda_claim),
-                statement.to_string(),
+                ts.statement_string(),
             );
             staged
                 .bindings

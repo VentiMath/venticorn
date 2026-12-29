@@ -847,3 +847,27 @@ fn implicit_test_discovery_excludes_the_sibling_library() {
     assert!(Project::check_test_library(&source, &checkout.join("src/../src")).is_err());
     assert!(Project::check_test_library(&source, &checkout.join("tests")).is_ok());
 }
+
+#[test]
+fn theorem_declarations_omit_proof_locals() {
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        "theorem helper(p: Bool) { p = p } by {
+ let hidden: Bool = true
+}
+",
+    );
+    let id = project.expect_ok("main");
+    let text = project
+        .get_env_by_id(id)
+        .unwrap()
+        .bindings
+        .declaration_text(&crate::names::LocalName::unqualified("helper"))
+        .unwrap();
+    assert!(
+        text.contains("theorem helper(p: Bool)") && text.contains("p = p"),
+        "{text}"
+    );
+    assert!(!text.contains(" by") && !text.contains("hidden"), "{text}");
+}

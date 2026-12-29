@@ -99,6 +99,25 @@ pub struct TheoremStatement {
 }
 
 impl TheoremStatement {
+    fn declaration<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
+        let mut head = a.text(if self.axiomatic { "axiom" } else { "theorem" });
+        if let Some(name) = self.name() {
+            head = head.append(" ").append(name);
+        }
+        head.append(params(a, &self.type_params, "[", "]"))
+            .append(Declaration::arguments(a, &self.args))
+            .append(braced(a, [self.claim.layout(a)]))
+    }
+
+    pub(crate) fn statement_string(&self) -> String {
+        let arena = Arena::new();
+        let mut out = String::new();
+        self.declaration(&arena)
+            .render_fmt(PRINT_WIDTH, &mut out)
+            .expect("writing into a string");
+        out
+    }
+
     pub fn name(&self) -> Option<&str> {
         self.name_token.as_ref().map(Token::text)
     }
@@ -1255,16 +1274,7 @@ impl Statement {
                 .append(" -> ")
                 .append(s.return_type.layout(a))
                 .append(value(&s.return_value)),
-            Theorem(s) => {
-                let mut head = a.text(if s.axiomatic { "axiom" } else { "theorem" });
-                if let Some(name) = s.name() {
-                    head = head.append(" ").append(name);
-                }
-                head.append(types(&s.type_params))
-                    .append(args(&s.args))
-                    .append(value(&s.claim))
-                    .append(proof(&s.body))
-            }
+            Theorem(s) => s.declaration(a).append(proof(&s.body)),
             Claim(s) => s.claim.layout(a),
             Type(s) => a
                 .text("type ")
