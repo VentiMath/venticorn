@@ -550,3 +550,18 @@ fn a_curried_logical_argument_keeps_the_correct_slots() {
     let canonical = |v: &AcornValue| quote(&to_term(v).unwrap()).unwrap();
     assert_eq!(canonical(&value), canonical(&parse(&proof)));
 }
+
+#[test]
+fn preserve_negated_operands_in_boolean_inequality() {
+    let mut p = Project::new_mock();
+    p.mock(
+        "/mock/main.ac",
+        r#"
+        let r: (Bool, Bool) -> Bool = axiom
+        theorem goal(a: Bool, b: Bool, q: Bool) {
+            (not r(a,b)) != q
+        }
+    "#,
+    );
+    p.check_goal_code("main", "goal", "(not r(a, b)) != q");
+}
