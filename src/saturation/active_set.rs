@@ -284,8 +284,7 @@ impl ActiveSet {
                 &self.positive_res_targets
             };
 
-            let targets = target_map.find_unifying(&new_literal.left);
-            for target in targets {
+            target_map.visit_unifying(&new_literal.left, |target| {
                 let old_step = self.get_step(target.step_index);
                 let flipped = !target.left;
 
@@ -295,7 +294,7 @@ impl ActiveSet {
                     && !Self::projects_function(old_step, new_step, i)
                 {
                     // Skip unrelated library resolutions
-                    continue;
+                    return;
                 }
 
                 let step = if new_literal.positive {
@@ -324,7 +323,7 @@ impl ActiveSet {
                     let old = &old_step.clause.literals[target.literal_index];
                     emit(step, &new_literal.left, old.oriented_terms(target.left).0);
                 }
-            }
+            });
         }
     }
 
@@ -608,12 +607,9 @@ impl ActiveSet {
             }
 
             // Look for existing subterms that match s
-            let subterm_ids: Vec<usize> = self
-                .subterm_unifier
-                .find_unifying(s)
-                .iter()
-                .map(|&x| *x)
-                .collect();
+            let mut subterm_ids = Vec::new();
+            self.subterm_unifier
+                .visit_unifying(s, |&id| subterm_ids.push(id));
 
             for subterm_id in subterm_ids {
                 let subterm_info = &self.subterms[subterm_id];
