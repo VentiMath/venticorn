@@ -37,3 +37,5 @@ pub mod stack;
 pub mod termination_checker;
 
 pub mod to_term;
+
+pub(crate) mod term_bridge;
