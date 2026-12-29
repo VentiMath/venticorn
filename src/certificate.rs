@@ -544,7 +544,8 @@ impl Certificate {
         let mut value = crate::evaluator::Evaluator::for_scope(project, bindings, None)
             .with_choices(premises.unwrap_or(symbols))
             .evaluate_value(&claim, Some(&AcornType::Bool))?;
-        crate::elaborator::to_term::normalize_boolean_terms(&mut value);
+        crate::elaborator::to_term::normalize_claim_arguments(&mut value)
+            .map_err(CheckError::Normalization)?;
         // Only the deterministic example for a slot may be absent from
         // the premise universe. Intern that value on the private replay copy
         // without introducing any facts or registering the surrounding claim.

@@ -395,6 +395,22 @@ fn binary_head(op: BinaryOp) -> (Logic, bool) {
     }
 }
 
+/// Normalize each closed argument independently so reducing nested calls
+/// cannot erase the outer premise or its binder positions.
+pub(crate) fn normalize_claim_arguments(value: &mut Value) -> Result<(), String> {
+    if let Value::Application(app) = value {
+        if app.function.is_lambda() {
+            for arg in &mut app.args {
+                if arg.contains_lambda() {
+                    *arg = normalize_term(&to_term(arg)?)?;
+                }
+            }
+        }
+    }
+    normalize_boolean_terms(value);
+    Ok(())
+}
+
 /// Clean up Boolean subterms in a checked value. Keep binder levels and
 /// connective order intact. De Morgan expansion belongs to clausification.
 pub(crate) fn normalize_boolean_terms(value: &mut Value) {
@@ -619,4 +635,13 @@ fn canonical_terms_agree_with_the_beta_entry_point() {
     let first = normalize_term(&term).unwrap();
     assert_eq!(first, beta_reduce(&term).unwrap());
     assert_eq!(first, normalize_term(&to_term(&first).unwrap()).unwrap());
+}
+
+#[test]
+fn reducing_an_argument_keeps_the_proof_function() {
+    let identity = Value::lambda(vec![Type::Bool], Value::Variable(0, Type::Bool));
+    let apply = |x| Value::apply(identity.clone(), vec![x]);
+    let mut line = apply(apply(Value::Bool(true)));
+    normalize_claim_arguments(&mut line).unwrap();
+    assert_eq!(line, apply(Value::Bool(true)));
 }
