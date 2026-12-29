@@ -155,6 +155,7 @@ impl Block {
         // Block obligations are proved with the interior declarations in scope.
         let goal_depth = subenv.depth;
         let mut requirements = Vec::new();
+        let mut theorem_alias = None;
         let mut goal = match params {
             BlockParams::Conditional(condition, range) => {
                 subenv.push_node(Node::structural(
@@ -200,6 +201,23 @@ impl Block {
                     unbound_goal
                         .instantiate(&param_pairs)
                         .bind_values(0, 0, &internal_args);
+                // Keep the local spelling available as a specialization hint.
+                // A label does not establish the proposition it names.
+                if let Some(name) = theorem_name {
+                    if !internal_args.is_empty() {
+                        if let Some((crate::potential_value::PotentialValue::Resolved(value), _)) =
+                            subenv
+                                .bindings
+                                .definition_entry(&LocalName::unqualified(name))
+                        {
+                            theorem_alias = Some(std::sync::Arc::new(value.clone().check_apply(
+                                internal_args.clone(),
+                                Some(&AcornType::Bool),
+                                first_token,
+                            )?));
+                        }
+                    }
+                }
                 Some(Proposition::new(
                     bound_goal,
                     Source::theorem(
@@ -299,7 +317,11 @@ impl Block {
         let goals = goal
             .into_iter()
             .chain(requirements)
-            .map(|g| Goal::block(&subenv, g))
+            .map(|g| {
+                let mut result = Goal::block(&subenv, g)?;
+                result.theorem_alias = theorem_alias.take();
+                Ok::<_, String>(result)
+            })
             .collect::<Result<Box<[_]>, _>>()
             .map_err(|message| first_token.error(&message))?;
         Ok(Block {

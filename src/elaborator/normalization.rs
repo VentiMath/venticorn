@@ -861,6 +861,14 @@ impl KernelContext {
         let mut negated = prop.with_value(counterfactual);
         negated.source = prop.source.as_negated_goal();
         self.append_fact(Fact::new(negated, Truthiness::Counterfactual), &mut steps)?;
+        // Demand the same instances as an explicit use of the local predicate.
+        // Its negation is not a replay premise and must not enter the proof.
+        if let Some(alias) = &goal.theorem_alias {
+            for fact in self.monomorphize_for_value(alias) {
+                self.append_monomorphic_fact(fact, &mut steps)
+                    .map_err(|message| BuildError::new(goal.range(), message))?;
+            }
+        }
         Ok(NormalizedGoal { goal, steps })
     }
 

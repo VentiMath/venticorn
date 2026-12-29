@@ -20,6 +20,9 @@ pub struct Goal {
 
     // The goal itself.
     pub proposition: Arc<Proposition>,
+    // A local, fully applied predicate naming this theorem.
+    // Only the elaborator may supply this additional form for proof search.
+    pub(crate) theorem_alias: Option<Arc<AcornValue>>,
 
     // Whether it's okay if we discover an inconsistency in the provided facts.
     // If it's not okay, we warn the user.
@@ -112,6 +115,7 @@ impl Goal {
         };
         Ok(Goal {
             cache_modules: None,
+            theorem_alias: None,
             proof_scope: env.bindings.proof_scope().clone(),
             module_id: env.module_id,
             name,
