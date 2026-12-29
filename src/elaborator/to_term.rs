@@ -232,9 +232,6 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
         Some(Head::Boolean(b)) => Value::Bool(b),
         Some(Head::Domain(_)) => return Err("domain in value position".into()),
         Some(Head::Operator(op)) => {
-            if op == Logic::Choose {
-                return Err("a choice requires an existential premise".into());
-            }
             // Only these operators have a known domain without an operand.
             if matches!(op, Logic::Not | Logic::And | Logic::Or)
                 && supplied < if op == Logic::Not { 1 } else { 2 }
