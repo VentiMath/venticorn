@@ -191,9 +191,13 @@ impl Certificate {
         {
             return Ok(ParsedStep::Application { premise, instance });
         }
-        let clauses = symbols.checker_clauses(value).map_err(|why| {
+        let invalid = |why: String| {
             CheckError::Normalization(format!("invalid explicit claim {code:?}: {why}"))
-        })?;
+        };
+        if let Some(clause) = symbols.read_single_claim(value).map_err(invalid)? {
+            return Ok(ParsedStep::Claim(clause));
+        }
+        let clauses = symbols.checker_clauses(value).map_err(invalid)?;
         Ok(if clauses.len() == 1 {
             ParsedStep::Claim(clauses.into_iter().next().unwrap())
         } else {
