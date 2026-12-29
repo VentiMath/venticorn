@@ -839,3 +839,11 @@ fn test_import_normalization_handles_conflicting_typeclass_attribute_ids() {
     assert!(p.add_target_by_name("main"));
     p.expect_build_ok();
 }
+
+#[test]
+fn implicit_test_discovery_excludes_the_sibling_library() {
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = checkout.join("src").canonicalize().unwrap();
+    assert!(Project::check_test_library(&source, &checkout.join("src/../src")).is_err());
+    assert!(Project::check_test_library(&source, &checkout.join("tests")).is_ok());
+}
