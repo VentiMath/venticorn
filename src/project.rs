@@ -734,6 +734,72 @@ impl Project {
         self.open_files.get(path).map(|(_, version)| *version)
     }
 
+    // Only reuse environments after a complete load. A failed import or
+    // a changed module inventory can invalidate edges we cannot observe.
+    fn affected_workspace_targets(&self, changed: &ModuleRef) -> Option<HashSet<ModuleRef>> {
+        if !self.workspace_targets.contains(changed)
+            || self.open_files.keys().any(|p| {
+                !self
+                    .module_ref_from_path(p)
+                    .is_ok_and(|m| self.workspace_targets.contains(&m))
+            })
+        {
+            return None;
+        }
+        let names = self.source_modules().ok()?;
+        if names.len() != self.workspace_targets.len()
+            || names
+                .iter()
+                .any(|s| !self.workspace_targets.contains(&ModuleRef::named(s)))
+        {
+            return None;
+        }
+        let mut affected = HashSet::from([*self.module_map.get(changed)?]);
+        for target in &self.workspace_targets {
+            let env = self.get_env_by_ref(target)?;
+            let path = self.resolve_module_path(target).ok()?;
+            if self.module_source(env.module_id)? != self.read_file(&path).ok()? {
+                affected.insert(env.module_id);
+            }
+        }
+        let mut targets = HashSet::new();
+        for target in &self.workspace_targets {
+            let id = *self.module_map.get(target)?;
+            if self
+                .open_files
+                .contains_key(&self.resolve_module_path(target).ok()?)
+                || affected.contains(&id)
+                || self
+                    .all_proof_dependencies(id)
+                    .iter()
+                    .any(|d| affected.contains(d))
+            {
+                targets.insert(target.clone());
+            }
+        }
+        Some(targets)
+    }
+
+    fn reload_affected(&mut self, affected: HashSet<ModuleRef>) {
+        self.scanned_library = false;
+        let mut order: Vec<_> = affected.iter().cloned().collect();
+        order.sort();
+        // Invalidate the entire closure before following any new imports.
+        // Retain each slot so independent modules keep their identities.
+        for target in &order {
+            let id = self
+                .module_map
+                .remove(target)
+                .expect("loaded workspace target");
+            self.modules[id.index()] = ModuleRecord::anonymous();
+            self.reserved.insert(target.clone(), id);
+        }
+        self.targets = affected;
+        for target in order {
+            self.add_target_by_ref(&target);
+        }
+    }
+
     // Updating a file makes us treat it as "open". When a file is open, we use the
     // content in memory for it, rather than the content on disk.
     // Updated files are also added as build targets.
@@ -748,11 +814,19 @@ impl Project {
             return Ok(());
         }
         let module_ref = self.module_ref_from_path(&path)?;
-        // Cached modules may depend on this file, even if its earlier load failed
-        // or it is being opened in the editor for the first time.
-        // For now, drop everything and reload the targets.
-        self.drop_modules();
         self.open_files.insert(path, (content.to_string(), version));
+        if self.builds_workspace() {
+            if let Some(affected) = self.affected_workspace_targets(&module_ref) {
+                self.reload_affected(affected);
+                return Ok(());
+            }
+            self.targets.extend(self.workspace_targets.iter().cloned());
+            for file in self.open_files.keys() {
+                self.targets
+                    .insert(Self::module_ref_from_path_in_root(file, &self.src_dir)?);
+            }
+        }
+        self.drop_modules();
         // Load the changed source first, then each remaining target once.
         self.targets.remove(&module_ref);
         let mut reload_modules: Vec<_> = self.targets.iter().cloned().collect();
@@ -771,6 +845,7 @@ impl Project {
         }
         let module_ref = self.module_ref_from_path(&path)?;
         self.open_files.remove(&path);
+        self.targets.extend(self.workspace_targets.iter().cloned());
         self.drop_modules();
         if !self.workspace_targets.contains(&module_ref) {
             self.targets.remove(&module_ref);
