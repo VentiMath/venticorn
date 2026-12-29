@@ -12,7 +12,7 @@ use std::path::Path;
 // Binder-aware application decoding requires rechecking older proof text.
 // Choice expressions require readers to validate the selected predicate.
 // A direct disequality and a pointwise witness have different premises.
-const VERSION: u32 = 8;
+const VERSION: u32 = if cfg!(feature = "nocnf") { 9 } else { 8 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
