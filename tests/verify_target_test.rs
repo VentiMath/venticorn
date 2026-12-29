@@ -5647,3 +5647,73 @@ theorem local_match_some(x: Nat, fallback: Nat) {
 "#,
     );
 }
+
+#[test]
+fn local_pattern_constructed_value() {
+    check_fresh_replay(
+        "l6",
+        r#"
+type Nat: axiom
+
+inductive Option[T] {
+    none
+    some(T)
+}
+
+define local_unwrap_constructed(n: Nat) -> Nat {
+    let Option.some(x) = Option.some(n)
+    x
+}
+
+theorem local_unwrap_constructed_reduces(n: Nat) {
+    local_unwrap_constructed(n) = n
+}
+"#,
+    );
+}
+
+#[test]
+fn local_pattern_generic_constructor() {
+    check_fresh_replay(
+        "l7",
+        r#"
+inductive Option[T] {
+    none
+    some(T)
+}
+
+define local_generic_rebuild[T](value: T) -> Option[T] {
+    let Option.some(x) = Option.some(value)
+    Option.some(x)
+}
+
+theorem local_generic_rebuild_reduces[T](value: T) {
+    local_generic_rebuild(value) = Option.some(value)
+}
+"#,
+    );
+}
+
+#[test]
+fn local_pattern_structure_fields() {
+    check_fresh_replay(
+        "l15",
+        r#"
+type Nat: axiom
+
+structure Pair {
+    first: Nat
+    second: Nat
+}
+
+define local_pair_rebuild(a: Nat, b: Nat) -> Pair {
+    let Pair.new(x, y) = Pair.new(a, b)
+    Pair.new(x, y)
+}
+
+theorem local_pair_rebuild_reduces(a: Nat, b: Nat) {
+    local_pair_rebuild(a, b) = Pair.new(a, b)
+}
+"#,
+    );
+}
