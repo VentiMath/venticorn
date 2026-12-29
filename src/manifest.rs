@@ -22,7 +22,8 @@ use std::path::Path;
 // Optional construction permits empty constrained structures.
 // Checked constructor names are now canonical.
 // Ordered dependent annotations and proof import scope must be rechecked.
-const VERSION: u32 = 33;
+// Empty-domain discharge and Boolean elimination now use scoped evidence.
+const VERSION: u32 = 34;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
