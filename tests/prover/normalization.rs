@@ -575,3 +575,30 @@ fn conditional_witness_cannot_inhabit_an_empty_structure() {
     "#;
     verify_fails(text);
 }
+
+#[test]
+fn a_conditional_existential_does_not_provide_an_unconditional_witness() {
+    let text = r#"
+    structure Foo[T] {
+        item: T
+    }
+
+    let bar[T]: T -> Bool = axiom
+    let baz[T]: Foo[T] -> Bool = axiom
+
+    axiom ax1[T] {
+        exists(t: T) {
+            bar(t)
+        } implies exists(f: Foo[T]) {
+            baz(f)
+        }
+    }
+
+    theorem goal[T] {
+        exists(f: Foo[T]) {
+            true
+        }
+    }
+    "#;
+    verify_fails(text);
+}
