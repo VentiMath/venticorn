@@ -2132,3 +2132,26 @@ fn false_as_data_round_trips_without_a_witness() {
     assert_eq!(k.proof_condition(&v).unwrap(), cs);
     assert_eq!(k.value_to_exact_term(&v).unwrap(), cs[0].literals[0].left);
 }
+
+#[test]
+fn inline_one_ground_connective_and_recheck_both_branches() {
+    let mut k = KernelContext::new();
+    let a = AcornValue::constant(ModuleId(2), "a".into(), vec![], AcornType::Bool);
+    let b = AcornValue::constant(ModuleId(2), "b".into(), vec![], AcornType::Bool);
+    let f = AcornValue::constant(
+        ModuleId(2),
+        "f".into(),
+        vec![],
+        AcornType::functional(vec![AcornType::Bool], AcornType::Bool),
+    );
+    for v in [AcornValue::and(a.clone(), b.clone()), AcornValue::or(a, b)] {
+        let applied = AcornValue::apply(f.clone(), vec![v]);
+        let clauses = k.normalize_value(&applied, true).unwrap();
+        assert_eq!(clauses.len(), 3);
+        assert_eq!(k.witness_counts(), (0, 0));
+        for clause in clauses {
+            let value = k.denormalize(&clause);
+            assert_eq!(k.proof_condition(&value).unwrap(), vec![clause]);
+        }
+    }
+}

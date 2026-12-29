@@ -414,7 +414,36 @@ impl<'a> Clausifier<'a> {
             return Ok(heads.apply(&args, ty));
         }
         let head = self.branching_term(&app.function)?;
-        let arguments = app.args.iter().map(|arg| self.branching_term(arg));
+        // Split one ground Boolean argument on its truth value. Keep
+        // a shared definition for predicates with captured variables. Avoid
+        // cross products with other compound arguments and never duplicate
+        // a quantifier, a match or a computation with scoped witnesses.
+        let mut inline = None;
+        if self.stack.is_empty() && self.external_vars.is_empty() && app.function.is_term() {
+            for (index, arg) in app.args.iter().enumerate() {
+                if arg.is_term() {
+                    continue;
+                }
+                if inline.is_some()
+                    || !matches!(arg,AcornValue::Binary(crate::acorn_value::BinaryOp::And|crate::acorn_value::BinaryOp::Or,a,b) if a.is_term() && b.is_term() && a.is_bool_type() && b.is_bool_type())
+                {
+                    inline = None;
+                    break;
+                }
+                inline = Some(index);
+            }
+        }
+        let arguments = app.args.iter().enumerate().map(|(index, arg)| {
+            if inline == Some(index) {
+                Ok(Branching::If(Box::new((
+                    self.guard(arg)?,
+                    Branching::Plain(Term::boolean_data(true)),
+                    Branching::Plain(Term::boolean_data(false)),
+                ))))
+            } else {
+                self.branching_term(arg)
+            }
+        });
         head.apply_branches(arguments, ty)
     }
 
