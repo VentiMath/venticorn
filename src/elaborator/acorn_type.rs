@@ -902,29 +902,52 @@ impl AcornType {
         &'a self,
         args: &[crate::acorn_value::AcornValue],
     ) -> std::borrow::Cow<'a, Self> {
-        use crate::acorn_value::AcornValue;
         use std::borrow::Cow;
         if args.is_empty() || !self.has_indices() {
             return Cow::Borrowed(self);
         }
-        Cow::Owned(self.map_indices(&|mut v| {
-            if let AcornValue::Constant(c) = &mut v {
-                if c.name.module_id == ModuleId::UNUSED {
-                    if let crate::names::LocalName::Unqualified(name) = &mut c.name.local_name {
-                        if let Some(i) = name
-                            .strip_prefix("$arg")
-                            .and_then(|n| n.parse::<usize>().ok())
-                        {
-                            if let Some(actual) = args.get(i) {
-                                return actual.clone();
+        Cow::Owned(self.map_inputs(args))
+    }
+
+    fn map_inputs(&self, args: &[crate::acorn_value::AcornValue]) -> Self {
+        use crate::acorn_value::AcornValue;
+        match self {
+            Self::Data(d, ts) => {
+                Self::Data(d.clone(), ts.iter().map(|t| t.map_inputs(args)).collect())
+            }
+            Self::Function(f) => Self::functional(
+                f.arg_types.iter().map(|t| t.map_inputs(args)).collect(),
+                f.return_type.map_inputs(args),
+            ),
+            Self::Index(index) => {
+                let mut v = (**index).clone();
+                if let AcornValue::Constant(c) = &mut v {
+                    if c.name.module_id == ModuleId::UNUSED {
+                        if let crate::names::LocalName::Unqualified(name) = &mut c.name.local_name {
+                            if let Some(i) = name
+                                .strip_prefix("$arg")
+                                .and_then(|n| n.parse::<usize>().ok())
+                            {
+                                if let Some(actual) = args.get(i) {
+                                    if let AcornValue::Constant(c) = actual {
+                                        if matches!(&c.name.local_name,crate::names::LocalName::Unqualified(s) if s=="$index")
+                                        {
+                                            if let [slot] = c.params.as_slice() {
+                                                return slot.clone();
+                                            }
+                                        }
+                                    }
+                                    return Self::Index(Box::new(actual.clone()));
+                                }
+                                *name = format!("$arg{}", i - args.len());
                             }
-                            *name = format!("$arg{}", i - args.len());
                         }
                     }
                 }
+                Self::Index(Box::new(v))
             }
-            v
-        }))
+            _ => self.clone(),
+        }
     }
 }
 

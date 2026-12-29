@@ -648,6 +648,16 @@ impl AcornValue {
         )
     }
 
+    /// A lexical index is a value in the body of a generic member.
+    /// Its single parameter becomes the actual index on specialization.
+    pub(crate) fn index_parameter(module: ModuleId, slot: AcornType, ty: AcornType) -> Self {
+        Self::constant_named(
+            GlobalName::unqualified(module, "$index".into()),
+            vec![slot],
+            ty,
+        )
+    }
+
     pub fn constant_named(
         name: GlobalName,
         params: Vec<AcornType>,
@@ -1695,7 +1705,18 @@ impl AcornValue {
                 AcornValue::Try(Box::new(x.instantiate(params)), t.instantiate(params))
             }
             AcornValue::Not(x) => AcornValue::Not(Box::new(x.instantiate(params))),
-            AcornValue::Constant(c) => AcornValue::Constant(c.instantiate(params)),
+            AcornValue::Constant(c) => {
+                let actual = c.instantiate(params);
+                if matches!(&actual.name.local_name,LocalName::Unqualified(name) if name=="$index")
+                {
+                    if let [AcornType::Index(v)] = actual.params.as_slice() {
+                        if v.is_type(&actual.instance_type) {
+                            return (**v).clone();
+                        }
+                    }
+                }
+                AcornValue::Constant(actual)
+            }
             AcornValue::Bool(_) => self.clone(),
         }
     }

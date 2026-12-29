@@ -871,6 +871,12 @@ impl<'ctx> Evaluator<'ctx> {
                         } else if let Some((i, t)) = stack.get(name) {
                             // This is a stack variable
                             Ok(NamedEntity::Value(AcornValue::Variable(*i, t.clone())))
+                        } else if let Some((ty, slot)) = self.bindings.index_binders.get(name) {
+                            Ok(NamedEntity::Value(AcornValue::index_parameter(
+                                self.bindings.module_id(),
+                                slot.clone(),
+                                ty.clone(),
+                            )))
                         } else {
                             Ok(NamedEntity::new(
                                 self.bindings.checked_identifier(name, name_token)?,
