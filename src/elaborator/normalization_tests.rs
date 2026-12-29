@@ -2392,3 +2392,19 @@ fn a_closed_counterexample_to_disequality_needs_no_allocated_name() {
     assert!(k.proof_condition(&claim(BinaryOp::Equals)).is_err());
     assert_eq!(k.witness_counts(), (0, 0));
 }
+
+#[test]
+fn negated_conjunction_in_an_implication_keeps_three_alternatives() {
+    let mut k = KernelContext::new();
+    let x = |i| AcornValue::Variable(i, AcornType::Bool);
+    let v = AcornValue::forall(
+        vec![AcornType::Bool; 3],
+        AcornValue::implies(AcornValue::and(x(0), x(1)), x(2)),
+    );
+    let rows = k.normalize_value(&v, true).unwrap();
+    assert_eq!(rows.len(), 1);
+    let literals = &rows[0].literals;
+    assert_eq!(literals.len(), 3);
+    assert_eq!(literals.iter().filter(|l| l.positive).count(), 1);
+    assert_eq!(k.proof_condition(&v).unwrap(), rows);
+}
