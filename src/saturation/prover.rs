@@ -44,6 +44,9 @@ pub struct Processor {
 /// Saturate normalized clauses using superposition and search for a contradiction.
 #[derive(Clone)]
 struct SearchState {
+    // Allocated only for a measured search. Ordinary verification and
+    // certificate checking never read a phase clock.
+    measurement: Option<Box<SearchMeasurement>>,
     /// Either project shutdown or request cancellation stops the next iteration.
     cancellation_tokens: Vec<CancellationToken>,
     // The "active" clauses are the ones we use for reasoning.
@@ -136,6 +139,7 @@ impl SearchState {
             passive_set: PassiveSet::new(),
             final_step: None,
             useful_passive: vec![],
+            measurement: None,
             nonfactual_activations: 0,
             expansion_threshold: None,
             initial_queue: 0,
@@ -596,12 +600,19 @@ impl SearchState {
         }
 
         // Generate new clauses
+        let start = self.measurement.as_ref().map(|_| std::time::Instant::now());
         let (alt_activated_id, generated_steps) = self.active_set.activate(activated_step);
+        if let (Some(start), Some(stats)) = (start, self.measurement.as_mut()) {
+            stats.inference += start.elapsed();
+        }
         assert_eq!(activated_id, alt_activated_id);
         self.process_generated(generated_steps)
     }
     fn process_generated(&mut self, generated_steps: Vec<ProofStep>) -> bool {
         let mut new_steps = vec![];
+        if let Some(m) = self.measurement.as_mut() {
+            m.generated += generated_steps.len();
+        }
         for step in generated_steps {
             if step.finishes_proof() {
                 self.final_step = Some(step);
@@ -609,6 +620,9 @@ impl SearchState {
             }
 
             if step.automatic_reject() {
+                if let Some(m) = self.measurement.as_mut() {
+                    m.rejected += 1;
+                }
                 continue;
             }
 
@@ -618,9 +632,18 @@ impl SearchState {
                     return true;
                 }
                 new_steps.push(simple_step);
+            } else if let Some(m) = self.measurement.as_mut() {
+                m.simplified += 1;
             }
         }
+        let queued = new_steps.len();
+        let start = self.measurement.as_ref().map(|_| std::time::Instant::now());
         self.passive_set.push_batch(new_steps);
+        if let (Some(start), Some(stats)) = (start, self.measurement.as_mut()) {
+            stats.enqueue += start.elapsed();
+            stats.submitted += queued;
+            stats.peak = stats.peak.max(self.passive_set.len());
+        }
 
         // Sometimes we find a bunch of contradictions at once.
         // It doesn't really matter what we pick, so we guess which is most likely
@@ -2261,4 +2284,45 @@ fn trace_labels_preserve_the_opening_and_boolean_branch() {
     assert!(Processor::trace_rule(&step).contains("clause 11, literal 1 (negative left)"));
     step.shallow = Shallow::Deep;
     assert!(Processor::depth_label(&step).starts_with("depth "));
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct SearchMeasurement {
+    pub(crate) generated: usize,
+    pub(crate) submitted: usize,
+    pub(crate) rejected: usize,
+    pub(crate) simplified: usize,
+    pub(crate) activations: usize,
+    pub(crate) nonfactual: usize,
+    pub(crate) peak: usize,
+    pub(crate) inference: std::time::Duration,
+    pub(crate) enqueue: std::time::Duration,
+}
+impl SearchMeasurement {
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.generated += other.generated;
+        self.submitted += other.submitted;
+        self.rejected += other.rejected;
+        self.simplified += other.simplified;
+        self.activations += other.activations;
+        self.nonfactual += other.nonfactual;
+        self.peak = self.peak.max(other.peak);
+        self.inference += other.inference;
+        self.enqueue += other.enqueue;
+    }
+}
+impl Processor {
+    pub(crate) fn measured_search(&mut self, params: ProverParams) -> (Outcome, SearchMeasurement) {
+        let active = self.num_activated();
+        let local = self.search.nonfactual_activations;
+        self.search.measurement = Some(Box::new(SearchMeasurement {
+            peak: self.num_passive(),
+            ..Default::default()
+        }));
+        let outcome = self.search(params);
+        let mut stats = *self.search.measurement.take().unwrap();
+        stats.activations = self.num_activated().saturating_sub(active);
+        stats.nonfactual = (self.search.nonfactual_activations - local) as usize;
+        (outcome, stats)
+    }
 }
