@@ -500,11 +500,11 @@ fn nested_boolean_normalization_keeps_the_connective_and_its_scope() {
 pub fn normalize_term(term: &ValueTerm<'_>) -> Result<Value, String> {
     let value = quote(term)?;
     let ty = value.get_type();
-    let mut reduced = value.expand_lambdas(0);
+    let mut reduced = value.reduce_lambdas(0, true);
     normalize_boolean_terms(&mut reduced);
     reduced.validate()?;
     if !reduced.is_type(&ty) {
-        return Err("beta reduction changed the result type".into());
+        return Err("lambda reduction changed the result type".into());
     }
     Ok(reduced)
 }
@@ -738,7 +738,7 @@ fn quoting_an_operator_counts_even_an_unused_outer_slot() {
 }
 
 #[test]
-fn forwarding_a_final_argument_preserves_the_outer_capture() {
+fn shortening_a_forwarder_exposes_the_next_forwarded_argument() {
     let b = Type::Bool;
     let f = Value::constant(
         crate::module::ModuleId(2),
@@ -750,7 +750,7 @@ fn forwarding_a_final_argument_preserves_the_outer_capture() {
     let bind = |v| Value::lambda(vec![b.clone()], v);
     let call = |x, y| Value::apply(f.clone(), vec![x, y]);
     let input = bind(bind(call(var(0), var(1))));
-    let expected = bind(Value::apply(f.clone(), vec![var(0)]));
+    let expected = f.clone();
     let normalize = |v: &Value| normalize_term(&to_term(v).unwrap()).unwrap();
     assert_eq!(normalize(&input), expected);
     for body in [call(var(1), var(1)), call(var(1), var(0))] {
@@ -799,4 +799,32 @@ fn a_shortened_match_handler_reapplies_only_the_bound_fields() {
         Value::Match(Box::new(Value::Bool(true)), cases.clone())
     );
     assert!(quote(&branch(Expression::atom(Head::Boolean(true)))).is_err());
+}
+
+#[test]
+fn direct_forwarders_reduce_under_binders_without_capturing_their_arguments() {
+    let b = Type::Bool;
+    let op = Type::functional(vec![b.clone(); 2], b.clone());
+    let f = Value::Variable(0, op.clone());
+    let x = |i| Value::Variable(i, Type::Bool);
+    let outer = |v| Value::lambda(vec![op.clone()], v);
+    let wrap = |args| {
+        outer(Value::lambda(
+            vec![b.clone(); 2],
+            Value::apply(f.clone(), args),
+        ))
+    };
+    let normalize = |v: &Value| normalize_term(&to_term(v).unwrap()).unwrap();
+    assert_eq!(normalize(&wrap(vec![x(1), x(2)])), outer(f.clone()));
+    for v in [wrap(vec![x(2), x(1)]), wrap(vec![x(1), x(1)])] {
+        assert_eq!(normalize(&v), quote(&to_term(&v).unwrap()).unwrap());
+    }
+    let captured = Value::lambda(
+        vec![b],
+        Value::apply(
+            Value::constant(crate::module::ModuleId(2), "op".into(), vec![], op),
+            vec![x(0), x(0)],
+        ),
+    );
+    assert_eq!(normalize(&captured), captured);
 }

@@ -1048,9 +1048,15 @@ impl AcornValue {
     ///
     /// stack_size is the number of variables that are already on the stack.
     pub fn expand_lambdas(self, stack_size: AtomId) -> AcornValue {
+        self.reduce_lambdas(stack_size, false)
+    }
+
+    /// Canonical terms may drop direct forwarders. Proof rendering must
+    /// keep a single forwarded function in its declared witness group.
+    pub(crate) fn reduce_lambdas(self, stack_size: AtomId, direct: bool) -> AcornValue {
         match self {
             AcornValue::Application(app) => {
-                let function = app.function.expand_lambdas(stack_size);
+                let function = app.function.reduce_lambdas(stack_size, direct);
                 if let AcornValue::Lambda(mut params, return_value) = function {
                     // Under-application leaves a lambda over the unused parameters.
                     // Extra arguments apply to the returned function, not its binders.
@@ -1059,65 +1065,71 @@ impl AcornValue {
                     let mut args: Vec<_> = app
                         .args
                         .into_iter()
-                        .map(|arg| arg.expand_lambdas(stack_size))
+                        .map(|arg| arg.reduce_lambdas(stack_size, direct))
                         .collect();
                     let count = params.len().min(args.len());
                     let remaining = args.split_off(count);
                     let unused = params.split_off(count);
                     let body = return_value.bind_values(stack_size, stack_size, &args);
-                    Self::apply(Self::lambda(unused, body), remaining).expand_lambdas(stack_size)
+                    Self::apply(Self::lambda(unused, body), remaining)
+                        .reduce_lambdas(stack_size, direct)
                 } else {
                     AcornValue::Application(FunctionApplication {
                         function: Box::new(function),
                         args: app
                             .args
                             .into_iter()
-                            .map(|x| x.expand_lambdas(stack_size))
+                            .map(|x| x.reduce_lambdas(stack_size, direct))
                             .collect(),
                     })
                 }
             }
             AcornValue::Binary(op, left, right) => AcornValue::Binary(
                 op,
-                Box::new(left.expand_lambdas(stack_size)),
-                Box::new(right.expand_lambdas(stack_size)),
+                Box::new(left.reduce_lambdas(stack_size, direct)),
+                Box::new(right.reduce_lambdas(stack_size, direct)),
             ),
-            AcornValue::Try(x, t) => AcornValue::Try(Box::new(x.expand_lambdas(stack_size)), t),
-            AcornValue::Not(x) => AcornValue::Not(Box::new(x.expand_lambdas(stack_size))),
+            AcornValue::Try(x, t) => {
+                AcornValue::Try(Box::new(x.reduce_lambdas(stack_size, direct)), t)
+            }
+            AcornValue::Not(x) => AcornValue::Not(Box::new(x.reduce_lambdas(stack_size, direct))),
             AcornValue::ForAll(quants, value) => {
                 let new_stack_size = stack_size + quants.len() as AtomId;
                 AcornValue::ForAll(
                     quants.clone(),
-                    Box::new(value.expand_lambdas(new_stack_size)),
+                    Box::new(value.reduce_lambdas(new_stack_size, direct)),
                 )
             }
             AcornValue::Exists(quants, value) => {
                 let new_stack_size = stack_size + quants.len() as AtomId;
-                AcornValue::Exists(quants, Box::new(value.expand_lambdas(new_stack_size)))
+                AcornValue::Exists(
+                    quants,
+                    Box::new(value.reduce_lambdas(new_stack_size, direct)),
+                )
             }
             AcornValue::Lambda(args, value) => {
                 let new_stack_size = stack_size + args.len() as AtomId;
-                let body = value.expand_lambdas(new_stack_size);
-                if let Some(short) = Self::eta_prefix(&args, &body, stack_size) {
+                let body = value.reduce_lambdas(new_stack_size, direct);
+                if let Some(short) = Self::eta_prefix(&args, &body, stack_size, direct) {
                     return short;
                 }
                 AcornValue::Lambda(args, Box::new(body))
             }
             AcornValue::IfThenElse(cond, if_value, else_value) => AcornValue::IfThenElse(
-                Box::new(cond.expand_lambdas(stack_size)),
-                Box::new(if_value.expand_lambdas(stack_size)),
-                Box::new(else_value.expand_lambdas(stack_size)),
+                Box::new(cond.reduce_lambdas(stack_size, direct)),
+                Box::new(if_value.reduce_lambdas(stack_size, direct)),
+                Box::new(else_value.reduce_lambdas(stack_size, direct)),
             ),
             AcornValue::Match(scrutinee, cases) => {
-                let new_scrutinee = scrutinee.expand_lambdas(stack_size);
+                let new_scrutinee = scrutinee.reduce_lambdas(stack_size, direct);
                 let new_cases = cases
                     .into_iter()
                     .map(|(new_vars, pattern, result)| {
                         let new_stack_size = stack_size + new_vars.len() as AtomId;
                         (
                             new_vars,
-                            pattern.expand_lambdas(new_stack_size),
-                            result.expand_lambdas(new_stack_size),
+                            pattern.reduce_lambdas(new_stack_size, direct),
+                            result.reduce_lambdas(new_stack_size, direct),
                         )
                     })
                     .collect();
@@ -2120,13 +2132,15 @@ fn compare_nested_lambda_types_after_flattening() {
 impl AcornValue {
     // A forwarded suffix can span several applications. Restrict the
     // retained prefix to terms without binders so it needs no reindexing.
-    fn eta_prefix(types: &[AcornType], body: &Self, start: AtomId) -> Option<Self> {
-        // Keep a single, fully applied forwarding function available as
-        // a named member of its original witness group. Only shorten a
-        // partial application or a spine that crosses call boundaries.
-        if matches!(body,Self::Application(app) if app.args.len()==types.len() && !matches!(app.function.as_ref(),Self::Application(_)))
-        {
-            return None;
+    fn eta_prefix(types: &[AcornType], body: &Self, start: AtomId, direct: bool) -> Option<Self> {
+        if !direct {
+            if let Self::Application(app) = body {
+                if app.args.len() == types.len()
+                    && !matches!(app.function.as_ref(), Self::Application(_))
+                {
+                    return None;
+                }
+            }
         }
         let mut current = body;
         let mut suffix = types.len();

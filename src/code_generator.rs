@@ -1158,7 +1158,7 @@ fn a_witness_condition_preserves_functions_declared_in_its_group() {
     env.add("type Elem: axiom\nlet f: Elem -> Elem = axiom\nlet a: Elem = axiom\nlet p: (Elem, Elem -> Elem) -> Bool = axiom");
     let mut n = crate::kernel::kernel_context::KernelContext::new();
     let value = crate::checker::Checker::evaluate_source(
-        "exists(x: Elem) { p(x, f) } and p(a, function(i: Elem) { f(i) })",
+        "exists(x: Elem) { p(x, f) } and p(a, function(i: Elem) { f(f(i)) })",
         &project,
         &env.bindings,
     )
@@ -1428,4 +1428,21 @@ fn a_named_function_declaration_needs_no_invented_justification() {
         line.starts_with("let s0:") && line.contains("p(s0)"),
         "{line}"
     );
+}
+
+#[test]
+fn forwarding_an_existing_function_does_not_add_a_witness() {
+    let project = crate::project::Project::new_mock();
+    let mut env = crate::environment::Environment::new_test();
+    env.add("type Elem: axiom\nlet f: Elem -> Elem = axiom\nlet a: Elem = axiom\nlet p: (Elem, Elem -> Elem) -> Bool = axiom");
+    let mut kernel = crate::kernel::kernel_context::KernelContext::new();
+    let value = crate::checker::Checker::evaluate_source(
+        "exists(x: Elem) { p(x, f) } and p(a, function(i: Elem) { f(i) })",
+        &project,
+        &env.bindings,
+    )
+    .unwrap();
+    kernel.normalize_value(&value, true).unwrap();
+    assert_eq!(kernel.get_synthetic_info(0).unwrap().ids(), &[0]);
+    assert!(kernel.closed_lambda(1).is_none());
 }
