@@ -896,3 +896,33 @@ theorem goal { f(a) } by {
     assert!(p.select_citation(&module, 4).is_none());
     assert!(p.select_citation(&module, 6).is_none());
 }
+
+#[test]
+fn imported_instance_citations_show_the_public_operator() {
+    let mut p = Project::new_mock();
+    p.mock(
+        "/mock/number.ac",
+        r#"typeclass A: Add {
+    add: (A, A) -> A
+}
+type Num: axiom
+let plus: (Num, Num) -> Num = axiom
+instance Num: Add {
+    define add(self, other: Num) -> Num { plus(self, other) }
+}
+axiom twice(x: Num) { x + x = x }
+"#,
+    );
+    p.mock(
+        "/mock/main.ac",
+        r#"from number import Num, twice
+let a: Num = axiom
+theorem goal { a = a } by {
+    twice(a)
+}
+"#,
+    );
+    p.expect_ok("main");
+    let citation = p.select_citation(&ModuleRef::named("main"), 3).unwrap();
+    assert_eq!(citation.expansion, "a + a = a");
+}

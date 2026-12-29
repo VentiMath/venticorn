@@ -28,7 +28,7 @@ impl Project {
         let (scope, node, text, target) = self.get_env_by_ref(module)?.citation_at(line)?;
         let value = &node.proposition()?.value;
         let expansion = crate::code_generator::CodeGenerator::new(&scope.bindings)
-            .value_to_code(value)
+            .citation(self, value)
             .unwrap_or_else(|_| value.to_string());
         let theorem_location = target.and_then(|name| {
             let owner = self.get_env_by_id(name.module_id)?;
