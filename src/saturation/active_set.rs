@@ -243,6 +243,34 @@ impl ActiveSet {
     pub fn find_resolutions(&self, new_step: &ProofStep, output: &mut Vec<ProofStep>) {
         self.visit_resolutions(new_step, |step, _, _| output.push(step))
     }
+    // Resolve a constructor equation against a guarded projection law.
+    // The result can rewrite calls to a function stored in a structure.
+    fn projects_function(equation: &ProofStep, law: &ProofStep, pivot: usize) -> bool {
+        let [unit] = equation.clause.literals.as_slice() else {
+            return false;
+        };
+        if !unit.positive
+            || law.clause.len() != 2
+            || !equation.rule.is_assumption()
+            || !law.rule.is_assumption()
+        {
+            return false;
+        }
+        let guard = &law.clause.literals[pivot];
+        let body = &law.clause.literals[1 - pivot];
+        if guard.positive || !body.positive || guard.left.head() == guard.right.head() {
+            return false;
+        }
+        let ([a], [b]) = (guard.left.args(), guard.right.args()) else {
+            return false;
+        };
+        if !a.is_variable() || !b.is_variable() || a == b {
+            return false;
+        }
+        [&body.left, &body.right]
+            .iter()
+            .any(|side| !side.is_atomic() && (side.head() == a.head() || side.head() == b.head()))
+    }
     fn visit_resolutions(
         &self,
         new_step: &ProofStep,
@@ -263,8 +291,10 @@ impl ActiveSet {
 
                 if new_step.truthiness == Truthiness::Factual
                     && old_step.truthiness == Truthiness::Factual
+                    && !Self::projects_function(new_step, old_step, target.literal_index)
+                    && !Self::projects_function(old_step, new_step, i)
                 {
-                    // No global-global resolution
+                    // Skip unrelated library resolutions
                     continue;
                 }
 
@@ -1962,5 +1992,24 @@ fn cancellation_needs_all_three_laws() {
             set.try_inverse_contexts();
             assert_eq!(set.graph.has_contradiction_trace(), omit == 3, "{omit}");
         }
+    }
+}
+
+#[test]
+fn library_resolution_requires_an_applied_function_from_the_guard() {
+    let equation = ProofStep::mock("c0(c2(x0)) = c1(c3(x0))");
+    let admitted = |source: &str| {
+        let law = ProofStep::mock(source);
+        (0..law.clause.len()).any(|i| ActiveSet::projects_function(&equation, &law, i))
+    };
+    assert!(admitted("c0(x0) != c1(x1) or c4(x0, x2) = x1(x2)"));
+    for ordinary in [
+        "c0(x0) = c1(x1) or c4(x0, x2) = x1(x2)",
+        "c0(x0) != c1(x1) or c4(x0, x2) = c3(x2)",
+        "c0(x0) != c1(x1) or c4(x0, x2) = x1",
+        "c0(x0) != c1(x1) or c4(x0, x2) = x3(x2)",
+        "c0(x0) != c1(x1) or c4(x0, x2) = x1(x2) or c5",
+    ] {
+        assert!(!admitted(ordinary), "{ordinary}");
     }
 }
