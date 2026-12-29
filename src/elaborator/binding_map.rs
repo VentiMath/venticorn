@@ -66,11 +66,11 @@ pub struct BindingMap {
     /// Datatype names have their own kind, while sharing the declaration namespace.
     name_to_typeclass: BTreeMap<String, Typeclass>,
     /// Definitions owned by this module; imported aliases do not create new owners.
-    typeclass_definitions: HashMap<Typeclass, Arc<TypeclassInfo>>,
+    typeclass_definitions: Arc<HashMap<Typeclass, Arc<TypeclassInfo>>>,
 
     /// Successfully admitted concrete implementations, keyed by canonical local data
     /// name and canonical class. This records declarations, not bound membership.
-    instance_scopes: HashMap<(String, Typeclass), String>,
+    instance_scopes: Arc<HashMap<(String, Typeclass), String>>,
     /// Captured lexical membership authority and import frontier for proof construction.
     proof_scope: ProofScope,
 
@@ -297,8 +297,8 @@ impl BindingMap {
             datatype_aliases: HashMap::new(),
             typeclass_aliases: HashMap::new(),
             name_to_typeclass: BTreeMap::new(),
-            typeclass_definitions: HashMap::new(),
-            instance_scopes: HashMap::new(),
+            typeclass_definitions: Arc::default(),
+            instance_scopes: Arc::default(),
             proof_scope: ProofScope::default(),
             imported_instance_members: HashMap::new(),
             imported_inference_prefixes: HashMap::new(),
@@ -835,8 +835,7 @@ impl BindingMap {
     pub(crate) fn stage_typeclass_bases(&mut self, class: &Typeclass, info: &TypeclassInfo) {
         self.proof_scope.record_bases(class, &info.ancestors);
         if !info.bases.is_empty() {
-            assert!(self
-                .typeclass_definitions
+            assert!(Arc::make_mut(&mut self.typeclass_definitions)
                 .insert(class.clone(), Arc::new(info.clone()))
                 .is_none());
         }
@@ -845,7 +844,7 @@ impl BindingMap {
     pub(crate) fn add_typeclass_info(&mut self, class: Typeclass, info: TypeclassInfo) {
         assert_eq!(class.module_id, self.module_id);
         assert_eq!(info.instance_param.typeclass.as_ref(), Some(&class));
-        let staged = self.typeclass_definitions.insert(class, Arc::new(info));
+        let staged = Arc::make_mut(&mut self.typeclass_definitions).insert(class, Arc::new(info));
         debug_assert!(staged.is_none_or(|previous| !previous.bases.is_empty()));
     }
 
@@ -1089,8 +1088,7 @@ impl BindingMap {
         self.proof_scope
             .record_implementation(data, &class, self.module_id);
         assert!(!self.instance_scope_in_use(&scope));
-        assert!(self
-            .instance_scopes
+        assert!(Arc::make_mut(&mut self.instance_scopes)
             .insert((target.to_string(), class), scope)
             .is_none());
     }
@@ -1874,7 +1872,7 @@ impl BindingMap {
     }
 
     pub(crate) fn import_typeclass_signatures(&mut self, owner: &BindingMap) {
-        for (class, info) in &owner.typeclass_definitions {
+        for (class, info) in owner.typeclass_definitions.iter() {
             for (member, signature) in &info.attributes {
                 let AcornType::Function(function) = signature else {
                     continue;
@@ -5292,4 +5290,24 @@ fn constructor_fields_can_use_a_closed_predicate_over_an_unknown_domain() {
         .evaluate_value(&expr, Some(ty), &crate::project::Project::new_mock())
         .unwrap();
     assert_eq!(example, parsed);
+}
+
+#[test]
+fn lexical_copies_share_the_class_tables_until_a_write() {
+    let first = BindingMap::new(ModuleId::FIRST_NORMAL);
+    let mut second = first.clone();
+    assert!(Arc::ptr_eq(&first.instance_scopes, &second.instance_scopes));
+    assert!(Arc::ptr_eq(
+        &first.typeclass_definitions,
+        &second.typeclass_definitions
+    ));
+    Arc::make_mut(&mut second.instance_scopes);
+    assert!(!Arc::ptr_eq(
+        &first.instance_scopes,
+        &second.instance_scopes
+    ));
+    assert!(Arc::ptr_eq(
+        &first.typeclass_definitions,
+        &second.typeclass_definitions
+    ));
 }
