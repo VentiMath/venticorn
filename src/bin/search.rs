@@ -14,6 +14,6 @@ fn main() -> ExitCode {
     let args = Args::parse();
     Verifier::new(VerifierMode::Full, Some(args.target), false)
         .with_line(args.line)
-        .with_verbose(true)
+        .with_print_proof(true)
         .run()
 }

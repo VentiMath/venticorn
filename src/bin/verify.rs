@@ -29,7 +29,7 @@ fn main() -> std::process::ExitCode {
         Some(i) => verifier
             .with_range_end(end)
             .with_line(i)
-            .with_verbose(true)
+            .with_print_proof(true)
             .run(),
         None => verifier.run(),
     }

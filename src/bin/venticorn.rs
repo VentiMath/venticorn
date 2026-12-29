@@ -237,7 +237,7 @@ fn main() -> ExitCode {
                 .with_fail_fast(fail_fast)
                 .with_timeout(timeout);
             return match line {
-                Some(line) => verifier.with_line(line).with_verbose(true).run(),
+                Some(line) => verifier.with_line(line).with_print_proof(true).run(),
                 None => verifier.run(),
             };
         }
@@ -299,7 +299,7 @@ fn main() -> ExitCode {
         verifier = verifier.with_certificate(cert);
     }
     if let Some(line) = args.line {
-        return verifier.with_line(line).with_verbose(true).run();
+        return verifier.with_line(line).with_print_proof(true).run();
     }
     verifier.run()
 }
