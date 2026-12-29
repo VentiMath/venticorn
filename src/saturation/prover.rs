@@ -355,7 +355,10 @@ impl SearchState {
             && facts >= 2000
             && live >= 16_000
             && deferred < live
-            && Self::balanced_backlog(live, deferred)
+            // Unlike the general balance check, releasing before parity
+            // is speculative. Require the two queues to be within 1/32
+            // so a growing live frontier can keep its high-scoring work.
+            && live - deferred <= live / 32
         {
             return Some((1250, 8));
         }
@@ -2199,7 +2202,9 @@ fn large_frontiers_respect_early_release_and_ratio_boundaries() {
     assert_eq!(pick(3499, 15999, 16000, 1500), None);
     assert_eq!(pick(3500, 15999, 16000, 1500), Some((1250, 1)));
     assert_eq!(pick(2000, 16000, 14999, 1500), None);
-    assert_eq!(pick(2000, 16000, 15000, 1500), Some((1250, 8)));
+    assert_eq!(pick(2000, 16000, 15000, 1500), None);
+    assert_eq!(pick(2000, 16000, 15499, 1500), None);
+    assert_eq!(pick(2000, 16000, 15500, 1500), Some((1250, 8)));
     assert_eq!(pick(2000, 16000, 15999, 1500), Some((1250, 8)));
     assert_eq!(pick(1999, 16000, 15999, 1500), None);
     assert_eq!(pick(2000, 16000, 15999, 500), None);
