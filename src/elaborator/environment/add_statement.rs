@@ -1988,10 +1988,16 @@ impl Environment {
                 vec![],
             );
         }
-        let mut params = self
+        let (mut params, indices) = self
             .evaluator(project)
-            .evaluate_type_params(&attributes.type_params)?;
-        let mut actuals = Vec::with_capacity(params.len());
+            .family_signature(&attributes.type_params)?;
+        if let PotentialType::Unresolved(family) = &potential {
+            if family.indices != indices {
+                return Err(attributes
+                    .name_token
+                    .error("receiver index types must match the family declaration"));
+            }
+        }
         for ((param, expression), formal) in
             params.iter_mut().zip(&attributes.type_params).zip(declared)
         {
@@ -2005,8 +2011,8 @@ impl Environment {
                 // Unannotated members inherit the bound at this position.
                 param.typeclass = formal.typeclass.clone();
             }
-            actuals.push(self.bindings.add_arbitrary_type_param(param.clone()));
         }
+        let actuals = self.bindings.bind_family_formals(&params, &indices);
         let receiver_type = potential.resolve(actuals, &attributes.name_token)?;
         let AcornType::Data(family, _) = &receiver_type else {
             return Err(attributes.name_token.error("expected a data type"));
