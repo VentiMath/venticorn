@@ -1916,32 +1916,33 @@ fn witness_cover_expands_each_group_once() {
 }
 
 #[test]
-fn arbitrary_values_only_exist_on_a_rendering_copy() {
+fn registered_proof_examples_stay_local_to_the_copy() {
     let n = KernelContext::new();
     let mut rendering = n.clone();
-    assert!(rendering.arbitrary_for_proof(crate::term::EMPTY).is_err());
-    assert!(rendering.arbitrary_for_proof(ClosedType::MAX).is_err());
     let unknown = AcornType::Arbitrary(crate::acorn_type::TypeParam::unconstrained("T"));
-    let id = rendering.map.add_type(&unknown);
-    assert!(rendering.arbitrary_for_proof(id).is_err());
+    let arbitrary = rendering.map.add_type(&unknown);
+    for ty in [crate::term::EMPTY, ClosedType::MAX, arbitrary] {
+        assert!(rendering.symbol_table().registered_example(ty).is_none());
+    }
+    let example = rendering.test_symbol("example", AcornType::Bool);
+    assert_eq!(
+        rendering
+            .symbol_table()
+            .registered_example(crate::term::BOOL),
+        Some(example)
+    );
     assert_eq!(rendering.witness_counts(), (0, 0));
-    let value = rendering.arbitrary_for_proof(crate::term::BOOL).unwrap();
-    assert_eq!(
-        value.get_head(),
-        &Atom::Symbol(crate::atom::Symbol::Synthetic(0))
-    );
-    assert_eq!(
-        rendering.denormalize_synthetics(0).unwrap(),
-        AcornValue::Bool(true)
-    );
+    assert!(n
+        .symbol_table()
+        .registered_example(crate::term::BOOL)
+        .is_none());
     assert_eq!(n.witness_counts(), (0, 0));
 }
-
 #[test]
 fn proof_choices_do_not_capture_free_variables_of_the_same_type() {
     use crate::term::BOOL;
-    let mut n = KernelContext::new();
-    let chosen = n.arbitrary_for_proof(BOOL).unwrap();
+    let (n, examples) = KernelContext::test_constants(&[AcornType::Bool], true);
+    let chosen = examples[0].clone();
     let free = Term::atom(BOOL, Atom::Variable(0));
     let clause = Clause::new(vec![Literal::equals(chosen, free)]);
     let value = n.denormalize(&clause);

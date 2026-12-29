@@ -42,8 +42,6 @@ impl ProofChoices<'_> {
                         .and_then(|bindings| bindings.find_inhabitant(signature))
                     {
                         Some(value) => normalizer.to_mut().proof_example(value),
-                        #[cfg(test)]
-                        None if self.1.is_none() => normalizer.to_mut().arbitrary_for_proof(ty),
                         None => normalizer
                             .symbol_table()
                             .registered_example(ty)
@@ -1371,20 +1369,24 @@ mod tests {
     }
 
     #[test]
-    fn separately_reconstructed_instances_do_not_share_output_slots() {
+    fn separate_proof_instances_use_their_own_registered_examples() {
         use crate::{
+            acorn_type::AcornType,
             atom::Atom,
             term::{Term, BOOL},
         };
-        let n = KernelContext::new();
-        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
-        let mut a = VariableMap::new();
-        a.set(0, Term::atom(BOOL, Atom::Variable(0)));
-        let mut b = a.clone();
-        choices.ground(std::slice::from_mut(&mut a)).unwrap();
-        choices.ground(std::slice::from_mut(&mut b)).unwrap();
-        assert_ne!(a.get_mapping(0), b.get_mapping(0));
-        assert!(!a.output_has_any_variable() && !b.output_has_any_variable());
+        let mut heads = Vec::new();
+        for local in [true, false] {
+            let (n, examples) = KernelContext::test_constants(&[AcornType::Bool], local);
+            let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
+            let mut a = VariableMap::new();
+            a.set(0, Term::atom(BOOL, Atom::Variable(0)));
+            choices.ground(std::slice::from_mut(&mut a)).unwrap();
+            assert_eq!(a.get_mapping(0), Some(&examples[0]));
+            assert!(!a.output_has_any_variable());
+            heads.push(examples[0].head());
+        }
+        assert_ne!(heads[0], heads[1]);
     }
     #[test]
     fn conflicting_output_slots_fail_before_a_witness_is_allocated() {
@@ -1408,14 +1410,16 @@ mod tests {
             atom::Atom,
             term::{Term, BOOL},
         };
-        let n = KernelContext::new();
+        let (n, examples) =
+            KernelContext::test_constants(&[crate::acorn_type::AcornType::Bool], false);
         let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
         let mut maps = [VariableMap::new()];
         maps[0].set(0, Term::atom(BOOL, Atom::Variable(3)));
         maps[0].set(1, Term::atom(BOOL, Atom::Variable(4)));
         choices.ground(&mut maps).unwrap();
         assert_eq!(maps[0].get_mapping(0), maps[0].get_mapping(1));
-        assert!(choices.0.as_ref().unwrap().get_synthetic_type(1).is_none());
+        assert_eq!(maps[0].get_mapping(0), Some(&examples[0]));
+        assert!(choices.0.as_ref().unwrap().get_synthetic_type(0).is_none());
         assert!(n.get_synthetic_type(0).is_none());
     }
     #[test]
@@ -1424,7 +1428,8 @@ mod tests {
             atom::Atom,
             term::{Term, BOOL},
         };
-        let n = KernelContext::new();
+        let (n, examples) =
+            KernelContext::test_constants(&[crate::acorn_type::AcornType::Bool], false);
         let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
         let mut a = VariableMap::new();
         a.set(1, Term::atom(BOOL, Atom::Variable(2)));
@@ -1435,7 +1440,7 @@ mod tests {
         assert_eq!(maps[0].get_mapping(1), maps[1].get_mapping(4));
         assert_eq!(
             maps[0].get_mapping(1).unwrap().get_head(),
-            &Atom::Symbol(crate::atom::Symbol::Synthetic(0))
+            examples[0].get_head()
         );
         assert!(n.get_synthetic_type(0).is_none());
     }
