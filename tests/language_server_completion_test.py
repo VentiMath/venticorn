@@ -170,7 +170,7 @@ class CompletionTest(unittest.TestCase):
         previous = ""
         for version, (prefix, expected) in enumerate([
             ("😀 nat.", []),
-            ("😀 Nat.", ["induction", "suc", "zero"]),
+            ("😀 Nat.", ["induction", "match", "suc", "zero"]),
             ("😀 alias.", ["suc"]),
             ("😀 missing.", []),
             ("😀 Nat..", []),
