@@ -1033,6 +1033,7 @@ impl BuildMetrics {
         if status.is_error() {
             return writeln!(writer, "Build failed.");
         }
+        self.write_search_stats(writer)?;
         if self.pending_modules > 0 {
             writeln!(
                 writer,
@@ -1040,7 +1041,6 @@ impl BuildMetrics {
                 self.pending_goals, self.pending_modules
             )?;
         }
-        self.write_search_stats(writer)?;
         if status.is_good() {
             writeln!(writer, "Verification succeeded.")
         } else {
