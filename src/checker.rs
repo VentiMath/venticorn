@@ -672,7 +672,7 @@ impl Checker {
             }
             _ => None,
         };
-        self.check_step(step, code, bindings, symbols)?;
+        self.check_step(step, code, bindings, symbols, premises.unwrap_or(symbols))?;
         Ok(display)
     }
 
@@ -684,6 +684,7 @@ impl Checker {
         code: &str,
         bindings: &BindingMap,
         symbols: &crate::kernel::kernel_context::KernelContext,
+        premises: &crate::kernel::kernel_context::KernelContext,
     ) -> Result<(), CheckError> {
         let clauses: &[Clause] = match step {
             ParsedStep::Claim(ref clause) => std::slice::from_ref(clause),
@@ -691,8 +692,13 @@ impl Checker {
             ParsedStep::Application { premise, instance } => {
                 return self.check_application(premise, instance)
             }
-            ParsedStep::Witness { clauses, ids } => {
-                for clause in &clauses {
+            ParsedStep::Witness { ids } => {
+                let group = ids
+                    .first()
+                    .and_then(|id| premises.get_synthetic_info(*id))
+                    .filter(|group| group.ids() == ids.as_slice())
+                    .ok_or_else(|| CheckError::Unproved("unknown witness group".into()))?;
+                for clause in group.clauses() {
                     self.insert_typed(
                         clause,
                         Some(StepReason::Witness),
@@ -3211,4 +3217,17 @@ fn repeated_inputs_preserve_distinct_branches_and_step_ids() {
     }
     checker.insert_clause(&Clause::parse("not c0"));
     assert!(checker.has_contradiction());
+}
+
+#[test]
+fn missing_witness_identity_cannot_introduce_a_fact() {
+    let mut checker = Checker::new();
+    let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let k = crate::kernel::kernel_context::KernelContext::new();
+    for ids in [vec![], vec![0]] {
+        assert!(matches!(
+            checker.check_step(ParsedStep::Witness { ids }, "", &bindings, &k, &k),
+            Err(CheckError::Unproved(_))
+        ));
+    }
 }
