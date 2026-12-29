@@ -2854,3 +2854,26 @@ fn print_the_found_proof_for_one_line() {
     let range = f.cli(&["reprove", "main:2-4", "--print-proof"]);
     assert!(!range.status.success() && text(&range).contains("--print-proof"));
 }
+
+#[test]
+fn relative_line_targets_share_the_named_module_certificate_store() {
+    let fixture = Fixture::new("relative_nested_line");
+    let lib = fixture.0.join("library");
+    fs::create_dir(lib.join("foo")).unwrap();
+    fs::write(lib.join("foo/bar.ac"), "theorem nested { true }\n").unwrap();
+    let file = "./library/foo/../foo/bar.ac";
+    for args in [
+        vec!["--certs", file],
+        vec![file, "--line", "1"],
+        vec!["foo.bar", "--line", "1"],
+    ] {
+        let output = fixture.run(&args);
+        assert!(output.status.success(), "{args:?} {}", text(&output));
+    }
+    let root = lib.join(".venticorn-cache/certificates");
+    let (module, set) =
+        venticorn::certificate::CertificateSet::load_relative(&root, &root.join("foo/bar.jsonl"))
+            .unwrap();
+    assert_eq!(module, venticorn::module::ModuleRef::Name("foo.bar".into()));
+    assert_eq!(set.certs.len(), 1);
+}
