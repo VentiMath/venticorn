@@ -471,6 +471,11 @@ impl Certificate {
             &declaration.condition,
             Some(&AcornType::Bool),
         )?;
+        if cfg!(feature = "naw") && condition == AcornValue::Bool(true) {
+            return Err(CheckError::Unsupported(
+                "provide a concrete value instead of an arbitrary witness".into(),
+            ));
+        }
         // A fresh name with no condition needs only an inhabited type.
         // Do not generalize this exception to an arbitrary predicate.
         if condition == AcornValue::Bool(true)
