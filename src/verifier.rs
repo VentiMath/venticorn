@@ -90,6 +90,7 @@ struct RunOptions {
     dataset: bool,
     fail_fast: bool,
     force_search: bool,
+    update_version: bool,
     timeout: Option<f32>,
 }
 
@@ -387,6 +388,14 @@ impl Verifier {
         let setup_start = std::time::Instant::now();
         let mut project = Project::with_library(start, self.library.as_deref(), config)
             .map_err(|error| format!("error loading library: {}", error))?;
+        let writes = config.use_certs
+            && config.cache_policy == CachePolicy::ReadWrite
+            && !config.verify
+            && self.options.line.is_none();
+        if self.options.update_version && !writes {
+            return Err("--update-version requires a writable verification run".into());
+        }
+        project.check_project_format(writes, self.options.update_version)?;
         project.reject_axioms = self.options.strict;
         if self.options.strict {
             project.check_hashes = false;
@@ -599,6 +608,9 @@ impl PreparedVerification<'_> {
                 .load_failure
                 .unwrap_or_else(|| "verification failed".into()));
         }
+        if self.options.update_version {
+            project.update_project_format()?;
+        }
         if print_stats && fell_back {
             eprintln!(
                 "Warning: {} filtered searches required full search.",
@@ -616,6 +628,9 @@ pub struct VerificationArgs {
     /// Discover and check new proofs without using saved evidence.
     #[clap(long,conflicts_with_all=["cache","filtered","certs","verify","generate_training","no_cache","read_only","ignore_hash"])]
     force_search: bool,
+    /// Upgrade the source project format after successful verification.
+    #[clap(long, global = true)]
+    update_version: bool,
     /// Save fresh checked proofs for complete modules.
     #[clap(long, requires = "force_search")]
     save_results: bool,
@@ -893,6 +908,7 @@ impl VerificationArgs {
         verifier.options.goal_index = self.goal;
         verifier.options.found_proof = self.print_proof;
         verifier.options.force_search = self.force_search;
+        verifier.options.update_version = self.update_version;
         verifier.options.check_jobs = self.jobs.or_else(|| {
             if replay {
                 std::thread::available_parallelism().ok()
