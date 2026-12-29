@@ -6978,3 +6978,26 @@ let pick(flag: Bool) -> result: Bool satisfy {
         }
     }
 }
+
+#[test]
+fn proof_bodies_inside_contracts_are_invalid() {
+    let f = Fixture::new("proof_bodies_inside_contracts_are_invalid");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(
+        pkg.join("interface.ac"),
+        r#"
+theorem public { true } by {
+ true
+}
+"#,
+    )
+    .unwrap();
+    let r = f.run(&["pkg"]);
+    assert_eq!(r.status.code(), Some(1));
+    assert!(
+        text(&r).contains("cannot have proof bodies"),
+        "{}",
+        text(&r)
+    );
+}

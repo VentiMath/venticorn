@@ -115,6 +115,29 @@ impl Project {
             if matches!(&s.statement, StatementInfo::Theorem(t) if t.lemma) {
                 return Err(s.error("interface.ac cannot contain lemmas"));
             }
+            match &s.statement {
+                StatementInfo::Instance(i) if i.proof.is_some() => {
+                    return Err(s.error("interface instances cannot have proof bodies"))
+                }
+                StatementInfo::Structure(i) if i.body.is_some() => {
+                    return Err(s.error("interface structures cannot have proof bodies"))
+                }
+                StatementInfo::Attributes(a) => {
+                    for member in &a.body.statements {
+                        if !matches!(
+                            member.statement,
+                            StatementInfo::Let(_)
+                                | StatementInfo::Define(_)
+                                | StatementInfo::VariableSatisfy(_)
+                                | StatementInfo::FunctionSatisfy(_)
+                                | StatementInfo::DocComment(_)
+                        ) {
+                            return Err(member.error("only let, let ... satisfy, define, and doc comment statements are allowed in attributes bodies"));
+                        }
+                    }
+                }
+                _ => {}
+            }
             let members = match &s.statement {
                 StatementInfo::Attributes(a) => a.body.statements.as_slice(),
                 _ => std::slice::from_ref(&*s),
@@ -143,6 +166,9 @@ impl Project {
             if let StatementInfo::Theorem(t) = &mut s.statement {
                 t.interface_declaration = true;
             }
+        }
+        if let Some(token) = &source.proof_marker {
+            return Err(token.error("interfaces cannot contain by blocks"));
         }
         Ok(())
     }
