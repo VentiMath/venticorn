@@ -1075,13 +1075,36 @@ impl Processor {
         self.search.passive_set.len()
     }
 
-    /// Print a completed proof using the same scoped clauses and premises as the editor.
     fn depth_label(step: &ProofStep) -> String {
-        if step.is_shallow() {
-            "shallow".to_owned()
-        } else {
-            format!("depth {}", step.depth)
+        use crate::proof_step::Shallow;
+        match step.shallow {
+            Shallow::Resolution(a, b) => format!("shallow (spent on resolution {a}, {b})"),
+            Shallow::Rewrite(a, b) => format!("shallow (spent on rewrite {a}, {b})"),
+            _ if step.is_shallow() => "shallow".into(),
+            _ => format!("depth {}", step.depth),
         }
+    }
+
+    fn trace_rule(step: &ProofStep) -> String {
+        use crate::proof_step::DirectDetail;
+        if let Rule::BooleanReduction(info) = &step.rule {
+            if let Some(DirectDetail::Boolean {
+                literal,
+                left_positive,
+            }) = info.detail
+            {
+                let sign = if left_positive {
+                    "positive"
+                } else {
+                    "negative"
+                };
+                return format!(
+                    "Boolean Reduction of clause {}, literal {literal} ({sign} left)",
+                    info.id
+                );
+            }
+        }
+        step.rule.name().into()
     }
 
     pub(crate) fn activation_trace(&self) -> Vec<String> {
@@ -1091,7 +1114,7 @@ impl Processor {
                 "Clause {id}, {}, {:?}, by {}: {}",
                 Self::depth_label(step),
                 step.truthiness,
-                step.rule.name(),
+                Self::trace_rule(step),
                 step.clause
             ));
         }
@@ -1100,7 +1123,7 @@ impl Processor {
                 "final contradiction, {}, {:?}, by {}",
                 Self::depth_label(step),
                 step.truthiness,
-                step.rule.name()
+                Self::trace_rule(step)
             ));
             if matches!(step.rule, Rule::PassiveContradiction(_)) {
                 for (id, passive) in self.search.useful_passive.iter().enumerate() {
@@ -2181,4 +2204,25 @@ fn exhausting_a_shallow_slice_is_distinct_from_full_exhaustion() {
     let mut prover = Prover::new(&project, false);
     assert_eq!(prover.search(ProverParams::TEST), Outcome::ShallowExhausted);
     assert_eq!(prover.verification_search(), Outcome::Exhausted);
+}
+
+#[test]
+fn trace_labels_preserve_the_opening_and_boolean_branch() {
+    use crate::proof_step::{DirectDetail, DirectInfo, Shallow};
+    let mut step = ProofStep::mock("c1");
+    step.shallow = Shallow::Resolution(7, 4);
+    step.rule = Rule::BooleanReduction(DirectInfo {
+        id: 11,
+        detail: Some(DirectDetail::Boolean {
+            literal: 1,
+            left_positive: false,
+        }),
+    });
+    assert_eq!(
+        Processor::depth_label(&step),
+        "shallow (spent on resolution 7, 4)"
+    );
+    assert!(Processor::trace_rule(&step).contains("clause 11, literal 1 (negative left)"));
+    step.shallow = Shallow::Deep;
+    assert!(Processor::depth_label(&step).starts_with("depth "));
 }
