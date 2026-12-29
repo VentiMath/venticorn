@@ -2,7 +2,51 @@
 use super::*;
 use crate::statement::{Statement, StatementInfo};
 
+// A candidate is only a way to instantiate the condition. Always check
+// the full condition, including conjuncts unrelated to the chosen value.
+fn witness_expression<'a>(expr: &'a Expression, name: &str) -> Option<&'a Expression> {
+    let named = |v: &Expression| matches!(v,Expression::Singleton(t) if t.text()==name);
+    match expr {
+        Expression::Binary(a, op, b) if op.token_type == TokenType::Equals && named(a) => Some(b),
+        Expression::Binary(a, op, b) if op.token_type == TokenType::Equals && named(b) => Some(a),
+        Expression::Binary(a, op, b) if op.token_type == TokenType::And => {
+            witness_expression(a, name).or_else(|| witness_expression(b, name))
+        }
+        Expression::Grouping(_, e, _) => witness_expression(e, name),
+        _ => None,
+    }
+}
+
 impl Evaluator<'_> {
+    fn local_satisfy(
+        &self,
+        stack: &mut Stack,
+        statement: &Statement,
+        spec: &crate::statement::VariableSatisfyStatement,
+    ) -> elaboration::Result<()> {
+        let [Declaration::Typed(name, domain)] = spec.declarations.as_slice() else {
+            return Err(statement.error("expected one typed local witness"));
+        };
+        if !spec.type_params.is_empty() {
+            return Err(statement.error("local witnesses cannot have type parameters"));
+        }
+        self.check_local_name(stack, name)?;
+        let ty = self.type_in_stack(stack, domain)?;
+        let candidate = if let Some(expression) = witness_expression(&spec.condition, name.text()) {
+            self.evaluate_value_with_stack(stack, expression, Some(&ty))?
+        } else {
+            self.bindings
+                .find_inhabitant(&ty)
+                .ok_or_else(|| name.error("no concrete witness for this local condition"))?
+        };
+        candidate.check_type(Some(&ty), name)?;
+        self.local_proof(stack, &spec.proof)?;
+        stack.bind_local(name.to_string(), candidate);
+        let condition =
+            self.evaluate_value_with_stack(stack, &spec.condition, Some(&AcornType::Bool))?;
+        stack.require(statement, condition)
+    }
+
     fn check_local_name(&self, stack: &Stack, token: &Token) -> elaboration::Result<()> {
         token.check_not_reserved()?;
         self.bindings
@@ -49,6 +93,9 @@ impl Evaluator<'_> {
         stack: &mut Stack,
         statement: &Statement,
     ) -> elaboration::Result<()> {
+        if let StatementInfo::VariableSatisfy(spec) = &statement.statement {
+            return self.local_satisfy(stack, statement, spec);
+        }
         if let StatementInfo::Destructure(ds) = &statement.statement {
             if ds.body.is_some() {
                 return Err(statement.error("unexpected proof on a local pattern"));

@@ -158,6 +158,7 @@ pub struct IfStatement {
 
 /// A witness declaration such as `let a: Nat satisfy { a > 0 }`.
 pub struct VariableSatisfyStatement {
+    pub(crate) proof: Option<Body>,
     pub type_params: Vec<TypeParamExpr>,
     pub declarations: Vec<Declaration>,
     pub condition: Expression,
@@ -499,6 +500,7 @@ fn parse_theorem_statement(
 
 /// Finish the rest of a variable satisfy statement, after we've consumed the 'satisfy' keyword
 fn complete_variable_satisfy(
+    local: bool,
     keyword: Token,
     tokens: &mut TokenIter,
     type_params: Vec<TypeParamExpr>,
@@ -507,7 +509,13 @@ fn complete_variable_satisfy(
     tokens.expect_type(TokenType::LeftBrace)?;
     let (condition, last_token) =
         Expression::parse_value(tokens, Terminator::Is(TokenType::RightBrace))?;
+    let (proof, last_token) = if local {
+        parse_by_block(last_token, tokens)?
+    } else {
+        (None, last_token)
+    };
     let es = VariableSatisfyStatement {
+        proof,
         type_params,
         declarations,
         condition,
@@ -585,7 +593,7 @@ pub(crate) fn parse_let_statement(
             if token.token_type == TokenType::LeftParen {
                 // This is a parenthesized let..satisfy.
                 let (declarations, _) = parse_args(tokens, TokenType::Satisfy)?;
-                return complete_variable_satisfy(keyword, tokens, vec![], declarations);
+                return complete_variable_satisfy(local, keyword, tokens, vec![], declarations);
             }
         }
         None => return Err(tokens.error("unexpected end of file")),
@@ -631,6 +639,7 @@ pub(crate) fn parse_let_statement(
         )?;
         if middle_token.token_type == TokenType::Satisfy {
             return complete_variable_satisfy(
+                local,
                 keyword,
                 tokens,
                 type_params,
@@ -1347,6 +1356,7 @@ impl Statement {
                     .append(names)
                     .append(" satisfy")
                     .append(value(&s.condition))
+                    .append(proof(&s.proof))
             }
             FunctionSatisfy(s) => {
                 let (result, inputs) = s.declarations.split_last().expect("function has an output");
