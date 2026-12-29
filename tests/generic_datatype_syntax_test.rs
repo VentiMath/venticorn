@@ -94,3 +94,17 @@ fn legacy_type_arguments_generate_unambiguous_square_specialization() {
     assert_eq!(code, "witness[Bool]");
     assert_eq!(v, eval(&code));
 }
+
+#[test]
+fn type_and_value_parameters_round_trip_with_their_annotations() {
+    for text in [
+        "structure Fin[n: Nat] {\n value: Nat\n} constraint { value < n }",
+        "structure Vector[T, n: Nat] {\n data: T\n}",
+        "theorem goal[T, n: Nat](x: T) { x = x }",
+        "define append[T, m: Nat, n: Nat](a: T, b: T) -> T { a }",
+    ] {
+        let printed = Statement::parse_str(text).unwrap().to_string();
+        assert!(printed.contains("n: Nat"), "{printed}");
+        assert_eq!(Statement::parse_str(&printed).unwrap().to_string(), printed);
+    }
+}
