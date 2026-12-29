@@ -268,16 +268,12 @@ impl Environment {
                     ls,
                     statement.range(),
                 )?;
-                if let Some(offset) = self.nodes[start..].iter().position(Node::has_goal) {
-                    self.add_node_lines(start + offset, &statement.range());
-                } else {
-                    self.add_other_lines(statement);
-                }
+                self.index_local_goals(statement, start);
                 Ok(())
             }
 
             StatementInfo::Define(ds) => {
-                self.add_other_lines(statement);
+                let start = self.nodes.len();
                 self.add_define_statement(
                     project,
                     GlobalName::unqualified(self.module_id, ds.name_token.text().to_owned()).into(),
@@ -285,7 +281,9 @@ impl Environment {
                     &[],
                     ds,
                     statement.range(),
-                )
+                )?;
+                self.index_local_goals(statement, start);
+                Ok(())
             }
 
             StatementInfo::Theorem(ts) => self.add_theorem_statement(project, statement, ts),
