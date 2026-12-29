@@ -403,7 +403,7 @@ impl SearchState {
 
     // Activates the next clause from the queue, unless we're already done.
     // Returns whether the prover finished.
-    fn activate_next(&mut self, threshold: i32) -> bool {
+    fn activate_next(&mut self, threshold: i32, shallow_only: bool) -> bool {
         if self.setup.is_err() || self.final_step.is_some() {
             return true;
         }
@@ -526,7 +526,12 @@ impl SearchState {
         let sample_deep = threshold > 0
             && n >= ProverParams::QUICK.activation_limit
             && n % self.deep_interval == 0;
-        let (step, shallow) = match self.passive_set.pop_scored(sample_deep) {
+        let next = if shallow_only {
+            self.passive_set.pop_shallow().map(|s| (s, true))
+        } else {
+            self.passive_set.pop_scored(sample_deep)
+        };
+        let (step, shallow) = match next {
             Some(step) => step,
             None => {
                 tracing::trace!(target:"venticorn::prover::activation",goal=self.trace_goal(), activations=n, "passive set exhausted");
@@ -644,7 +649,7 @@ impl SearchState {
             if params.shallow_only && !self.passive_set.all_shallow {
                 return Outcome::Exhausted;
             }
-            if self.activate_next(threshold) {
+            if self.activate_next(threshold, params.shallow_only) {
                 // The prover terminated. Determine which outcome that is.
                 if let Some(final_step) = &self.final_step {
                     if final_step.truthiness == Truthiness::Counterfactual {
@@ -1986,7 +1991,7 @@ fn no_search_can_exhaust_with_pending_expansions() {
     search.active_set.activate(target);
     assert!(search.passive_set.is_empty());
     assert!(search.active_set.expansions_pending());
-    search.activate_next(1000);
+    search.activate_next(1000, false);
     assert!(!search.active_set.expansions_pending());
 }
 

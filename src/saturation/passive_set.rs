@@ -212,9 +212,11 @@ impl PassiveSet {
                 .singles
                 .entry((literal.left.clone(), literal.right.clone()))
             {
-                Entry::Occupied(e) => {
+                Entry::Occupied(mut e) => {
                     let (existing_positive, existing_id) = e.get();
-                    if *existing_positive != literal.positive {
+                    if self.clauses[*existing_id].is_none() {
+                        e.insert((literal.positive, id));
+                    } else if *existing_positive != literal.positive {
                         // We have a contradiction.
                         self.contradiction = Some((*existing_id, id));
                     }
@@ -230,14 +232,29 @@ impl PassiveSet {
 
     // Whether the next activation stays within the shallow-only search boundary.
     pub fn can_pop_shallow(&self) -> bool {
-        if !self.all_shallow {
-            return false;
-        }
-        if let Some((score, _)) = self.queue.iter().next_back() {
-            score.is_shallow()
-        } else {
-            false
-        }
+        self.all_shallow && self.next_shallow().is_some()
+    }
+
+    // Keep the short depth budget and also admit reductions sharing a single
+    // opening, even when their depth grows. Full searches continue
+    // to use the scorer's depth bucket and sampling order.
+    fn next_shallow(&self) -> Option<(Score, usize)> {
+        self.queue
+            .iter()
+            .rev()
+            .find(|(score, id)| {
+                score.is_shallow()
+                    || self.clauses[*id]
+                        .as_ref()
+                        .is_some_and(|(step, _)| step.is_shallow())
+            })
+            .copied()
+    }
+
+    pub(super) fn pop_shallow(&mut self) -> Option<ProofStep> {
+        let key = self.next_shallow()?;
+        self.queue.remove(&key);
+        Some(self.clauses[key.1].take()?.0)
     }
 
     // Compatibility alias for the explicitly shallow search boundary.
@@ -297,6 +314,7 @@ impl PassiveSet {
                 .expect("selected entry must be present"),
             None => self.queue.pop_last()?,
         };
+        // Sampling a deep bucket in full search closes the resumable shallow pass.
         if !score.is_shallow() {
             self.all_shallow = false;
         }
@@ -377,24 +395,17 @@ impl PassiveSet {
 
     // Read the contradiction already detected during insertion without copying steps.
     pub(crate) fn has_contradiction(&self) -> bool {
-        self.contradiction.is_some()
+        self.live_pair().is_some()
     }
 
-    // If we don't have both of the clauses, we just return the ones we have.
-    // This is wrong but I'm not sure if we'll ever run into it.
+    fn live_pair(&self) -> Option<(&ProofStep, &ProofStep)> {
+        let (a, b) = self.contradiction?;
+        Some((&self.clauses[a].as_ref()?.0, &self.clauses[b].as_ref()?.0))
+    }
+
     pub fn get_contradiction(&self) -> Option<Vec<ProofStep>> {
-        match self.contradiction {
-            None => None,
-            Some((id1, id2)) => {
-                let mut steps = vec![];
-                for id in &[id1, id2] {
-                    if let Some((step, _)) = &self.clauses[*id] {
-                        steps.push(step.clone());
-                    }
-                }
-                Some(steps)
-            }
-        }
+        let (a, b) = self.live_pair()?;
+        Some(vec![a.clone(), b.clone()])
     }
 
     // Called when we activate a new true literal.
@@ -437,6 +448,33 @@ impl PassiveSet {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn passive_contradictions_need_two_live_premises() {
+        let mut queue = PassiveSet::new();
+        queue.push_batch(vec![ProofStep::mock("c0"), ProofStep::mock("not c0")]);
+        assert_eq!(queue.get_contradiction().unwrap().len(), 2);
+        queue.pop().unwrap();
+        assert!(!queue.has_contradiction());
+        assert!(queue.get_contradiction().is_none());
+        queue.pop().unwrap();
+        queue.push_batch(vec![ProofStep::mock("c0"), ProofStep::mock("not c0")]);
+        assert!(queue.has_contradiction());
+    }
+
+    #[test]
+    fn shallow_selection_uses_inference_history() {
+        let mut queue = PassiveSet::new();
+        let mut deep = ProofStep::mock("c0");
+        deep.depth = 3;
+        deep.shallow = crate::proof_step::Shallow::Deep;
+        let mut fresh = ProofStep::mock("c1");
+        fresh.depth = 3;
+        queue.push_batch(vec![deep, fresh]);
+        assert_eq!(queue.pop_shallow().unwrap().depth, 3);
+        assert!(queue.pop_shallow().is_none());
+        assert_eq!(queue.len(), 1);
+    }
+
     use super::*;
 
     #[test]
