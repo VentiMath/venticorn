@@ -176,7 +176,6 @@ type TermView<'a> = View<'a, Head<'a>>;
 
 /// Quote a universal in literal position without turning its binder into a
 /// leading clause parameter. Plain grouping has no semantic effect.
-#[cfg(feature = "kfc")]
 pub fn literal_value(value: Value) -> Value {
     if matches!(value, Value::ForAll(..)) {
         Value::equals(value, Value::Bool(true))

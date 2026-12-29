@@ -1056,7 +1056,7 @@ fn sibling_binders_keep_distinct_variables_when_distributed() {
     assert_ne!(literals[0].left.head(), literals[1].left.head());
 
     let facts = n.normalize_value(&value, false).unwrap();
-    if cfg!(feature = "kfc") {
+    {
         // Each binder has its own predicate and both defining implications.
         assert_eq!(facts.len(), 5);
         let conclusion = &facts[4];
@@ -1076,8 +1076,6 @@ fn sibling_binders_keep_distinct_variables_when_distributed() {
                 1
             );
         }
-    } else {
-        assert_eq!(facts, distributed);
     }
 }
 #[test]
