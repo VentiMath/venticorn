@@ -1,0 +1,42 @@
+# Measuring proof search
+
+Use a fixed source tree, certificate store and scorer for each comparison.
+Run these commands from a library with checked certificates.
+
+    venticorn check --timing -j 1
+    venticorn eval --timing --skip 0 -j 1
+    venticorn eval --timing --skip 0,1
+
+The first command measures replay and never searches. The second starts
+new searches on goals with nonempty proof records. The third also
+withholds a preceding anonymous claim when one is available. It includes
+empty proof records for that experiment, so the two denominators can
+differ. A declaration or a scope boundary makes a goal ineligible for a
+given skip count. Evaluation leaves the store unchanged.
+
+## Reading the counters
+
+Start with solved goals and the failure breakdown. Check individual
+losses even when the total improves. Keep the activation limit and
+timeout fixed. Compare the same eligible goals before drawing conclusions
+from totals.
+
+* Activated clauses enter the active set. Nonfactual selections consume
+  the activation budget and can terminate a search immediately.
+* Generated clauses are the inputs to simplification. Some are rejected
+  automatically, some simplify away, and others are submitted to the
+  passive queue. A contradiction can end a batch before it is fully
+  processed, so these numbers need not sum to the input count.
+* Peak queue size is the largest sample at search start or after a batch
+  submission across all goals.
+* Inference and queue insertion times accumulate across workers.
+  Insertion includes scoring and indexing. These two timers cover only
+  part of search and can overlap across modules.
+
+## Experiments
+
+Compare scorer changes on a fixed premise set. Fewer generated clauses
+per solved goal can explain a speedup even if each score costs more.
+Test premise selection separately by keeping the scorer fixed and
+tracking any goals lost when inputs are removed. In both experiments,
+replay the resulting certificates against the original sources.
