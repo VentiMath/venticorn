@@ -1399,6 +1399,18 @@ impl BindingMap {
         Some((&info.value, info.definition.as_ref()?))
     }
 
+    /// During instance elaboration only earlier, canonical definitions have
+    /// entries. Public member lookup also requires the completed instance.
+    pub(crate) fn defined_instance_member(&self, name: &LocalName) -> Option<AcornValue> {
+        if !matches!(name, LocalName::Instance(..)) {
+            return None;
+        }
+        let (PotentialValue::Resolved(value), _) = self.definition_entry(name)? else {
+            return None;
+        };
+        Some(value.clone())
+    }
+
     /// Read definition metadata only for this exact canonical declaration identity.
     /// Prepared instance definitions do not require published membership here.
     pub fn get_definition_named(&self, name: &LocalName) -> Option<&AcornValue> {

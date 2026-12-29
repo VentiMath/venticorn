@@ -76,3 +76,16 @@ fn explicit_class_calls_are_recursive_only_for_the_pending_member() {
     env.add("theorem step(n: Nat) { Walk.walk[Nat](Nat.suc(n)) = Walk.walk[Nat](n) }");
     env.bad("theorem escaped { Other.walk[Nat](Nat.zero) = Nat.zero }");
 }
+
+#[test]
+fn an_explicit_call_can_use_only_an_earlier_method_of_this_instance() {
+    let mut env = Environment::new_test();
+    env.add(
+        "inductive State {\n only\n}\ntypeclass T: Paint {\n red: T -> Bool\n blue: T -> Bool\n}",
+    );
+    env.add("typeclass T: Other {\n red: T -> Bool\n}");
+    env.bad("instance State: Paint {\n define blue(self) -> Bool { Paint.red[State](self) }\n define red(self) -> Bool { true }\n}");
+    env.bad("instance State: Paint {\n define red(self) -> Bool { true }\n define blue(self) -> Bool { Other.red[State](self) }\n}");
+    env.add("instance State: Paint {\n define red(self) -> Bool { true }\n define blue(self) -> Bool { Paint.red[State](self) }\n}");
+    env.add("theorem agrees(s: State) { s.red = s.blue }");
+}
