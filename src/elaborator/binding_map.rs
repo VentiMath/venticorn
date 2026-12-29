@@ -5136,7 +5136,9 @@ impl BindingMap {
             let AcornType::Function(f) = candidate.get_type() else {
                 continue;
             };
-            if f.return_type.as_ref() != ty {
+            // An argument of the requested type would just repeat this
+            // lookup. Exact values and fieldless providers win separately.
+            if f.return_type.as_ref() != ty || f.arg_types.contains(ty) {
                 continue;
             }
             fields.push((candidate, f));
@@ -5216,4 +5218,20 @@ fn a_class_value_cannot_escape_its_bound() {
         .unwrap();
     assert_eq!(read, v);
     assert!(env.bindings.find_inhabitant(&u).is_none());
+}
+
+#[test]
+fn a_binary_operation_does_not_supply_its_own_operands() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("typeclass P: Product {\n    mul: (P, P) -> P\n}");
+    let class = env
+        .bindings
+        .get_typeclass_for_name("Product")
+        .unwrap()
+        .clone();
+    let t = env
+        .bindings
+        .add_arbitrary_type_with_class("T", Some(&class));
+    assert!(env.bindings.find_inhabitant(&t).is_none());
+    assert!(!env.bindings.proof_scope().inhabited(&t));
 }
