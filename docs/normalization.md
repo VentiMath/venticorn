@@ -11,9 +11,9 @@ including those under applications. An empty disjunction prints as false.
 
 ## Applications in certificates
 
-A line of the form \`function(x: T, y: T) { p(y, x) }(a, b)\` makes two demands.
+A line of the form `function(x: T, y: T) { p(y, x) }(a, b)` makes two demands.
 The checker must establish the universal premise, then instantiate it as
-\`p(b, a)\`. Reducing the outer call before checking the premise discards this
+`p(b, a)`. Reducing the outer call before checking the premise discards this
 distinction.
 
 * Reduce nested applications inside each argument independently.

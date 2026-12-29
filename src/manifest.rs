@@ -13,7 +13,8 @@ use std::path::Path;
 // Choice expressions require readers to validate the selected predicate.
 // A direct disequality and a pointwise witness have different premises.
 // Separate incompatible witness and Boolean lowering modes.
-const VERSION: u32 = 8 + cfg!(feature = "nocnf") as u32 + 2 * cfg!(feature = "nwit") as u32;
+// Canonical nested disequalities can change explicit claim arguments.
+const VERSION: u32 = 12 + cfg!(feature = "nocnf") as u32 + 2 * cfg!(feature = "nwit") as u32;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -428,8 +428,11 @@ pub(crate) fn normalize_boolean_terms(value: &mut Value) {
         }
         Not(body) => {
             normalize_boolean_terms(body);
-            if let Not(inner) = body.as_mut() {
-                *value = std::mem::replace(inner.as_mut(), Bool(false));
+            if matches!(
+                body.as_ref(),
+                Not(_) | Binary(BinaryOp::Equals | BinaryOp::NotEquals, ..)
+            ) {
+                *value = std::mem::replace(body.as_mut(), Bool(false)).negate();
             }
         }
         Binary(op, x, y) => {
@@ -644,4 +647,26 @@ fn reducing_an_argument_keeps_the_proof_function() {
     let mut line = apply(apply(Value::Bool(true)));
     normalize_claim_arguments(&mut line).unwrap();
     assert_eq!(line, apply(Value::Bool(true)));
+}
+
+#[test]
+fn nested_disequality_has_one_spelling_inside_a_claim_argument() {
+    let x = Value::Variable(0, Type::Bool);
+    let y = Value::Variable(1, Type::Bool);
+    let wrap = |body| {
+        Value::lambda(
+            vec![Type::Bool, Type::Bool],
+            Value::and(Value::Bool(true), body),
+        )
+    };
+    let mut direct = wrap(Value::not_equals(x.clone(), y.clone()));
+    let mut negative = wrap(Value::Not(Box::new(Value::equals(y, x))));
+    normalize_boolean_terms(&mut direct);
+    normalize_boolean_terms(&mut negative);
+    assert_eq!(negative, direct);
+    // Kernel lambda nodes bind one argument at a time.
+    let canonical = |v: &Value| normalize_term(&to_term(v).unwrap()).unwrap();
+    let term = canonical(&direct);
+    assert_eq!(term, canonical(&negative));
+    assert_eq!(term, canonical(&term));
 }
