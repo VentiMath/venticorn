@@ -508,6 +508,26 @@ impl Proof<'_> {
                         [unit] => unit,
                         [a, b]
                             if is_pivot
+                                && !flipped
+                                && base.len() == 2
+                                && !base.iter().any(|l| l.has_any_variable())
+                                && other_clause.has_any_variable() =>
+                        {
+                            let shared = &base[1 - position];
+                            let matches =
+                                crate::saturation::active_set::ActiveSet::matches_boolean_pair;
+                            if matches(a, b, original, shared) {
+                                a
+                            } else if matches(b, a, original, shared) {
+                                b
+                            } else {
+                                return Err(CodeGenError::internal(
+                                    "binary premises disagree on the shared instance",
+                                ));
+                            }
+                        }
+                        [a, b]
+                            if is_pivot
                                 && base.len() == 2
                                 && !base.iter().any(|l| l.has_any_variable())
                                 && !other_clause.has_any_variable() =>
