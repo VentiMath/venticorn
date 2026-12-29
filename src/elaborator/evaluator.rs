@@ -1662,18 +1662,9 @@ impl<'ctx> Evaluator<'ctx> {
                         variables.push(AcornValue::Variable(index, arg_type.clone()));
                     }
                     let pattern = AcornValue::apply(constructor, variables);
-                    let stack_len = stack.len();
-                    let result = stack.under_guard(
-                        || {
-                            AcornValue::equals(
-                                scrutinee
-                                    .clone()
-                                    .insert_stack((stack_len - args.len()) as _, args.len() as _),
-                                pattern.clone(),
-                            )
-                        },
-                        |s| self.evaluate_value_with_stack(s, result_exp, result_type.as_ref()),
-                    );
+                    let result = stack.under_match(&scrutinee, &pattern, args.len(), |s| {
+                        self.evaluate_value_with_stack(s, result_exp, result_type.as_ref())
+                    });
                     let mut arg_types = Vec::with_capacity(args.len());
                     for (name, arg_type) in args {
                         stack.remove(&name);
