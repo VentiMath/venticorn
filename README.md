@@ -242,7 +242,7 @@ Follow a command from [the CLI](src/bin/venticorn.rs) through [project preparati
 
 ### Reproving from scratch
 
-Use `venticorn reprove [TARGET]` to search and check fresh certificates without reading or updating the proof cache. Add `--line N` for a single source line. A proof must replay in the goal’s scope before it counts as verified.
+Use `venticorn verify --force-search [TARGET]` to search and check fresh certificates without reading or updating the proof cache. Add `--line N` for a single source line. A proof must replay in the goal’s scope before it counts as verified.
 
 ## Measuring certificate replay
 
@@ -250,7 +250,7 @@ Run these commands in a library with a known source revision. Replace `main` wit
 
 ```sh
 cargo build --locked --release --bin venticorn --bin profile_check
-target/release/venticorn reprove main --save-results
+target/release/venticorn verify --force-search main --save-results
 target/release/profile_check main
 ```
 

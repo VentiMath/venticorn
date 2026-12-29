@@ -49,7 +49,7 @@ impl BuildError {
                 .all(|part| crate::project::check_valid_module_part(part, name).is_ok())
             {
                 message.push_str(&format!(
-                    "\nReproduce with venticorn reprove {name} --line {}",
+                    "\nReproduce with venticorn verify --force-search {name} --line {}",
                     line.saturating_add(1)
                 ));
             }
@@ -1155,7 +1155,7 @@ mod tests {
     #[test]
     fn a_failed_certificate_identifies_a_reproducible_source_location() {
         let render = |module| BuildError::certificate_failure(&module, 113, "missing input");
-        assert_eq!(render(ModuleRef::Name("real.double_sum".into())),"proof certificate check failed: missing input\nReproduce with venticorn reprove real.double_sum --line 114");
+        assert_eq!(render(ModuleRef::Name("real.double_sum".into())),"proof certificate check failed: missing input\nReproduce with venticorn verify --force-search real.double_sum --line 114");
         for module in [
             ModuleRef::Anonymous,
             ModuleRef::Name("bad path".into()),

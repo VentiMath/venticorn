@@ -86,7 +86,7 @@ struct RunOptions {
     activations: Option<i32>,
     dataset: bool,
     fail_fast: bool,
-    reprove: bool,
+    force_search: bool,
     timeout: Option<f32>,
 }
 
@@ -159,7 +159,7 @@ impl Verifier {
 
     /// Deliver proof output through the same handler as other build messages.
     pub fn with_print_proof(mut self, enabled: bool) -> Self {
-        self.options.print_proof = enabled;
+        self.options.print_proof = enabled && !self.options.found_proof;
         self
     }
 
@@ -201,18 +201,6 @@ impl Verifier {
     /// Supply proof lines for one selected obligation in strict replay mode.
     pub fn with_certificate(mut self, cert: crate::certificate::Certificate) -> Self {
         self.options.certificate = Some(cert);
-        self
-    }
-
-    /// Publish newly discovered certificates without using the prior store as evidence.
-    pub fn with_reprove_output(mut self, save: bool) -> Self {
-        if self.options.reprove {
-            self.config.cache_policy = if save {
-                CachePolicy::ReadWrite
-            } else {
-                CachePolicy::Disabled
-            };
-        }
         self
     }
 
@@ -352,7 +340,7 @@ impl Verifier {
                 );
             }
         }
-        if self.options.reprove
+        if self.options.force_search
             && self.config.cache_policy == CachePolicy::ReadWrite
             && (self.options.line.is_some() || self.target.as_deref() == Some("-"))
         {
@@ -527,8 +515,8 @@ impl PreparedVerification<'_> {
         builder.trace_steps = self.options.trace_steps;
         builder.found_proof = self.options.found_proof;
         builder.goal_index = self.options.goal_index;
-        builder.fresh_certificates = self.options.reprove;
-        builder.operation = if self.options.reprove {
+        builder.fresh_certificates = self.options.force_search;
+        builder.operation = if self.options.force_search {
             "reproved"
         } else if self.options.training_dir.is_some() {
             "reverified"
@@ -609,6 +597,19 @@ impl PreparedVerification<'_> {
 
 #[derive(Default, clap::Args)]
 pub struct VerificationArgs {
+    /// Discover and check new proofs without using saved evidence.
+    #[clap(long,conflicts_with_all=["cache","filtered","certs","verify","generate_training","no_cache","read_only","ignore_hash"])]
+    force_search: bool,
+    /// Save fresh checked proofs for complete modules.
+    #[clap(long, requires = "force_search")]
+    save_results: bool,
+    /// Limit a single source line to one obligation, counting from one.
+    #[clap(long)]
+    goal: Option<std::num::NonZeroUsize>,
+    /// Display the proof found for a single goal.
+    #[clap(long)]
+    print_proof: bool,
+
     /// Report wall time for setup, source loading and verification.
     #[clap(long)]
     timing: bool,
@@ -799,16 +800,6 @@ impl VerificationArgs {
         Ok(crate::project::Selection::Goals(goals))
     }
 
-    /// Force proof discovery and checking with no saved evidence or cache writes.
-    pub fn reprove(self, target: Option<String>) -> Verifier {
-        let mut config = ProjectConfig::fresh();
-        config.use_certs = true;
-        let mut verifier = Verifier::with_config(config, target, false);
-        verifier.options.reprove = true;
-        verifier.library = self.library;
-        verifier
-    }
-
     /// Construct a read-only replay without inheriting any search flags.
     pub fn replay(self, target: Option<String>, training_dir: Option<std::path::PathBuf>) -> Self {
         Self {
@@ -844,7 +835,8 @@ impl VerificationArgs {
     /// Line searches and dataset collection need actual search output.
     pub fn verifier_for_run(self, search_output: bool) -> Verifier {
         let replay = self.verify || self.generate_training.is_some();
-        let fresh = search_output
+        let fresh = self.force_search
+            || search_output
             || self.target.as_deref() == Some("-")
             || self.cache
             || self.filtered
@@ -855,7 +847,10 @@ impl VerificationArgs {
         } else {
             ProjectConfig::default()
         };
-        config.use_certs |= self.certs || replay;
+        config.use_certs |= self.force_search || self.certs || replay;
+        if self.save_results {
+            config.cache_policy = CachePolicy::ReadWrite;
+        }
         if self.filtered || self.cache || (self.certs && !self.no_cache) {
             config.cache_policy = CachePolicy::ReadWrite;
             config.check_hashes = self.cache;
@@ -876,6 +871,9 @@ impl VerificationArgs {
         verifier.library = self.library;
         verifier.options.strict = self.strict;
         verifier.options.timing = self.timing;
+        verifier.options.goal_index = self.goal;
+        verifier.options.found_proof = self.print_proof;
+        verifier.options.force_search = self.force_search;
         if replay {
             verifier.options.check_jobs = self
                 .jobs
