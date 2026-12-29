@@ -58,7 +58,7 @@ pub struct Environment {
     /// Each node depends only on the nodes before it.
     pub nodes: Vec<Node>,
     // Written citations only. Structural facts may also be generated internally.
-    citations: Vec<(u32, String)>,
+    citations: Vec<(u32, String, Option<GlobalName>)>,
 
     // Source locations belong to this scope and must not follow cloned bindings.
     module_docs: String,
@@ -219,17 +219,25 @@ impl Environment {
         self.push_node(node)
     }
 
-    fn record_citation(&mut self, statement: &Statement) {
+    fn record_citation(&mut self, statement: &Statement, target: Option<GlobalName>) {
         let text = statement
             .to_string()
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
-        self.citations.push((statement.first_line() + 1, text));
+        self.citations
+            .push((statement.first_line() + 1, text, target));
+    }
+
+    /// Resolved identities before a citation expands to its proposition.
+    pub(crate) fn cited_theorems(&self) -> impl Iterator<Item = &GlobalName> {
+        self.citations
+            .iter()
+            .filter_map(|(_, _, name)| name.as_ref())
     }
 
     pub(crate) fn visit_citations(&self, visit: &mut impl FnMut(u32, &str)) {
-        for (line, text) in &self.citations {
+        for (line, text, _) in &self.citations {
             visit(*line, text);
         }
         for block in self.nodes.iter().filter_map(Node::block) {

@@ -681,6 +681,11 @@ impl Environment {
 
         // Resolve a direct citation before wrapping declaration arguments in
         // a forall. Check exported bounds on the instantiated statement.
+        let cited_name = if is_citation {
+            unbound_claim.unapply().constant_name().cloned()
+        } else {
+            None
+        };
         let unbound_claim = if is_citation {
             self.bindings
                 .expand_citation(
@@ -819,7 +824,7 @@ impl Environment {
         let index = self.push_node(node);
         self.add_node_lines(index, &statement.range());
         if is_citation {
-            self.record_citation(statement);
+            self.record_citation(statement, cited_name);
         }
         if let Some(name) = theorem {
             self.bindings.mark_as_theorem_named(&name);
@@ -3197,8 +3202,9 @@ impl Environment {
                 .bindings
                 .expand_citation(&proposition.value, project, 0)
                 .ok_or_else(|| ps.claim.error("could not instantiate the cited theorem"))?;
+            let cited_name = proposition.value.unapply().constant_name().cloned();
             let proposition = proposition.with_value(value);
-            self.record_citation(statement);
+            self.record_citation(statement, cited_name);
             self.push_node(Node::structural(project, self, proposition));
             self.add_other_lines(statement);
         } else {
