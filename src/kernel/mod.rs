@@ -69,3 +69,5 @@ pub use term_graph as equality_graph;
 pub(crate) mod certificate_step;
 
 pub mod logic;
+
+pub mod synthetic;
