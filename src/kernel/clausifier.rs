@@ -526,7 +526,7 @@ impl<'a> Clausifier<'a> {
         if app.args.is_empty() || app.args.len() > signature.arg_types.len() {
             return Err("wrong argument count in term application".into());
         }
-        let result = signature.applied_type(app.args.len());
+        let result = signature.result_for(&app.args);
         check_normalized_type(&result)?;
         let ty = self.symbols.get().map.get_closed_type(&result)?;
         if matches!(app.function.as_ref(), AcornValue::IfThenElse(..))

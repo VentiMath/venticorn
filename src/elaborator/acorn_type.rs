@@ -837,8 +837,17 @@ fn bound_parameter_declarations_keep_the_source_spelling() {
 }
 
 impl AcornType {
-    /// Only descend into a type if it contains a term. Ordinary proof terms
-    /// can move between stacks without allocating copies of their types.
+    /// An index with a free variable cannot be exported to a new binder scope.
+    pub(crate) fn has_open_index(&self) -> bool {
+        match self {
+            Self::Index(v) => v.validate().is_err(),
+            Self::Data(_, ts) => ts.iter().any(Self::has_open_index),
+            Self::Function(f) => {
+                f.arg_types.iter().any(Self::has_open_index) || f.return_type.has_open_index()
+            }
+            _ => false,
+        }
+    }
     pub(crate) fn has_indices(&self) -> bool {
         match self {
             Self::Index(_) => true,

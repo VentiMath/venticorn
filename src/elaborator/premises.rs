@@ -129,6 +129,8 @@ pub struct PremiseIndex {
     wrapped: Arc<HashMap<GlobalName, Vec<ConstantInstance>>>,
     aliases: Arc<HashMap<ConstantInstance, GlobalName>>,
     expanded_at: HashMap<GlobalName, u8>,
+    indexed_definitions: HashMap<GlobalName, Arc<Proposition>>,
+    requested_calls: std::collections::HashSet<AcornValue>,
 }
 
 // Generation zero is requested by a goal or local fact. Only following
@@ -152,6 +154,8 @@ impl PremiseIndex {
             wrapped: Arc::default(),
             aliases: Arc::default(),
             expanded_at: HashMap::new(),
+            indexed_definitions: HashMap::new(),
+            requested_calls: Default::default(),
         }
     }
 
@@ -320,6 +324,21 @@ impl PremiseIndex {
             self.add_monomorphs(&proposition.value);
         }
 
+        if let crate::source::SourceType::ConstantDefinition(head, _) =
+            &proposition.source.source_type
+        {
+            if let AcornValue::Constant(head) = head.as_ref() {
+                if head.instance_type.has_indices()
+                    && matches!(&proposition.value,AcornValue::ForAll(ts,_) if ts.iter().any(AcornType::has_open_index))
+                {
+                    // A first-order clause cannot quantify an argument over a type
+                    // that varies with an earlier argument. Keep its defining law
+                    // and instantiate it only at fully checked, closed applications.
+                    self.indexed_definitions.insert(head.key(), proposition);
+                    return;
+                }
+            }
+        }
         let i = self.prop_info.len();
         let mut instances = vec![];
         proposition
@@ -620,7 +639,76 @@ impl PremiseIndex {
         }
     }
 
+    fn specialize_call(
+        &self,
+        law: &Proposition,
+        c: &ConstantInstance,
+        args: &[AcornValue],
+    ) -> Option<MonomorphicProposition> {
+        if law.params.len() != c.params.len() {
+            return None;
+        }
+        let substitutions = law
+            .params
+            .iter()
+            .zip(&c.params)
+            .map(|(p, t)| (p.name.clone(), t.clone()))
+            .collect::<Vec<_>>();
+        let applied = law.try_instantiate(&substitutions, &self.scope).ok()?;
+        let crate::source::SourceType::ConstantDefinition(head, _) = &applied.source.source_type
+        else {
+            return None;
+        };
+        let AcornValue::Constant(head) = head.as_ref() else {
+            return None;
+        };
+        if head != c {
+            return None;
+        }
+        let AcornValue::ForAll(types, body) = &applied.value else {
+            return None;
+        };
+        if types.len() != args.len() {
+            return None;
+        }
+        for (i, (ty, arg)) in types.iter().zip(args).enumerate() {
+            let expected = if ty.has_indices() {
+                ty.map_indices(&|v| v.bind_values(0, 0, &args[..i]))
+            } else {
+                ty.clone()
+            };
+            if !arg.is_type(&expected) {
+                return None;
+            }
+        }
+        let value = (**body).clone().bind_values(0, 0, args);
+        value.validate().ok()?;
+        let mut p = applied.with_value(value);
+        p.arg_count = 0;
+        p.into_monomorphic().ok()
+    }
+
     pub fn add_monomorphs(&mut self, value: &AcornValue) {
+        if !self.indexed_definitions.is_empty() {
+            value.visit_until(&mut |term| {
+                if let AcornValue::Application(call) = term {
+                    if let AcornValue::Constant(c) = call.function.as_ref() {
+                        if let Some(p) = self.indexed_definitions.get(&c.name) {
+                            if !c.is_generic()
+                                && term.validate().is_ok()
+                                && !self.requested_calls.contains(term)
+                            {
+                                if let Some(fact) = self.specialize_call(p, c, &call.args) {
+                                    self.requested_calls.insert(term.clone());
+                                    self.output.push(fact);
+                                }
+                            }
+                        }
+                    }
+                }
+                false
+            });
+        }
         self.expand(value, 0);
     }
 
@@ -629,6 +717,12 @@ impl PremiseIndex {
     }
 
     fn demand_constant(&mut self, c: &ConstantInstance, generation: u8) {
+        // An index referring to a quantified variable in the requesting
+        // expression cannot escape into a separately quantified fact.
+        if c.params.iter().any(AcornType::has_open_index) {
+            return;
+        }
+
         if c.params.is_empty() {
             if self.dependencies.contains_key(c.global_name()) {
                 if self
