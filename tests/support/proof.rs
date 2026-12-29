@@ -89,6 +89,10 @@ pub(super) fn prove_text(text: &str, goal_name: &str) -> Outcome {
 
 // Verifies all the goals in the provided text, returning any non-Success outcome.
 pub(super) fn verify(text: &str) -> Result<Outcome, String> {
+    verify_with_trace(text, false)
+}
+
+fn verify_with_trace(text: &str, trace: bool) -> Result<Outcome, String> {
     init_test_tracing();
     let mut project = Project::new_mock();
     project.mock("/mock/main.ac", text);
@@ -107,6 +111,17 @@ pub(super) fn verify(text: &str) -> Result<Outcome, String> {
         }
         prover.try_set_goal(&goal)?;
         let outcome = prover.quick_verification_search();
+        if trace && outcome != Outcome::Success {
+            eprintln!(
+                "Goal {} returned {outcome:?} after {} activations with {} pending",
+                goal.name,
+                prover.num_activated(),
+                prover.num_passive()
+            );
+            for (id, step) in prover.iter_active_steps() {
+                eprintln!("{id} {} {}", step.rule.name(), step.clause);
+            }
+        }
         if outcome != Outcome::Success {
             return Ok(outcome);
         }
@@ -122,7 +137,7 @@ pub(super) fn verify(text: &str) -> Result<Outcome, String> {
 
 pub(super) fn verify_succeeds(text: &str) {
     assert_eq!(
-        verify(text).expect("normalization failed"),
+        verify_with_trace(text, true).expect("verification failed"),
         Outcome::Success
     );
 }
