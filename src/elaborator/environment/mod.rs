@@ -351,6 +351,9 @@ impl Environment {
         definition: Option<AcornValue>,
         range: Range,
     ) -> Result<(), String> {
+        if self.top_level && params.is_empty() {
+            self.bindings.record_exported_input(&constant_type);
+        }
         self.bindings.insert_declaration(
             GlobalName::new(self.module_id, name.clone()),
             params,
