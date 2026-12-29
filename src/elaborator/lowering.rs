@@ -315,6 +315,29 @@ impl KernelContext {
         }
     }
 
+    /// Resolve arguments in the existing namespace without introducing symbols.
+    fn lower_claim_arguments(
+        &self,
+        params: &[crate::acorn_type::AcornType],
+        args: &[AcornValue],
+    ) -> Result<crate::variable_map::VariableMap, String> {
+        if params.len() != args.len() {
+            return Err("incomplete premise application".into());
+        }
+        let mut substitution = crate::variable_map::VariableMap::new();
+        for (i, (ty, arg)) in params.iter().zip(args).enumerate() {
+            if ty != &arg.get_type() {
+                return Err("mistyped premise argument".into());
+            }
+            let term = self.value_to_exact_term(arg)?;
+            substitution.set(
+                AtomId::try_from(i).map_err(|_| "too many premise arguments")?,
+                term,
+            );
+        }
+        Ok(substitution)
+    }
+
     /// Decode a fully applied certificate function. Preserve the argument
     /// slots through substitution, before canonicalizing the lookup key.
     pub(crate) fn applied_premise(
@@ -361,17 +384,7 @@ impl KernelContext {
             }
             return Ok(Some((premise, instance)));
         }
-        let mut substitution = crate::variable_map::VariableMap::new();
-        for (i, (ty, arg)) in params.iter().zip(&app.args).enumerate() {
-            if ty != &arg.get_type() {
-                return Err("mistyped premise argument".into());
-            }
-            let term = self.value_to_exact_term(arg)?;
-            substitution.set(
-                AtomId::try_from(i).map_err(|_| "too many premise arguments")?,
-                term,
-            );
-        }
+        let substitution = self.lower_claim_arguments(params, &app.args)?;
         let instance = crate::kernel::certificate_step::Application::new(&premise, &substitution)?
             .specialize_for_display()?;
         Ok(Some((premise, instance)))
@@ -434,4 +447,18 @@ impl KernelContext {
             .map(|literals| Clause { literals })
             .collect())
     }
+}
+
+#[test]
+fn claim_arguments_require_the_existing_namespace_and_exact_arity() {
+    use crate::{acorn_type::AcornType, module::ModuleId};
+    let arg = AcornValue::constant(ModuleId(2), "flag".into(), vec![], AcornType::Bool);
+    let args = std::slice::from_ref(&arg);
+    let params = &[AcornType::Bool];
+    let mut k = KernelContext::new();
+    assert!(k.lower_claim_arguments(params, args).is_err());
+    k.register_value(&arg, NewConstantType::Local).unwrap();
+    assert!(k.lower_claim_arguments(&[], args).is_err());
+    assert!(k.lower_claim_arguments(params, &[]).is_err());
+    assert!(k.lower_claim_arguments(params, args).is_ok());
 }
