@@ -187,8 +187,13 @@ impl<'a> Clausifier<'a> {
     }
 
     pub(crate) fn cnf(&mut self, value: &AcornValue) -> Result<Cnf, String> {
-        if let Some(cnf) = self.shallow(value)? {
-            return Ok(cnf);
+        if matches!(
+            value,
+            AcornValue::Binary(crate::acorn_value::BinaryOp::Or, ..)
+        ) {
+            if let Some(cnf) = self.shallow(value)? {
+                return Ok(cnf);
+            }
         }
         self.term_cnf(value, false)
     }
