@@ -604,17 +604,9 @@ impl Certificate {
         {
             return Ok(ParsedStep::Application { premise, instance });
         }
-        // Standalone terms use structural parsing. The ordinary lambda
-        // lifter still handles closures nested in ground arguments, and a
-        // literal true is a no-op rather than a new piece of evidence.
-        let clauses = if value.contains_lambda() || matches!(value, AcornValue::Bool(_)) {
-            symbols.proof_clauses(value)
-        } else {
-            symbols
-                .value_to_exact_clauses(value)
-                .map_err(|why| format!("invalid explicit claim {code:?}: {why}"))
-        }
-        .map_err(CheckError::Normalization)?;
+        let clauses = symbols.checker_clauses(value).map_err(|why| {
+            CheckError::Normalization(format!("invalid explicit claim {code:?}: {why}"))
+        })?;
         Ok(if clauses.len() == 1 {
             ParsedStep::Claim(clauses.into_iter().next().unwrap())
         } else {

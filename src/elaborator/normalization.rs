@@ -621,6 +621,17 @@ impl KernelContext {
         Clausifier::proof(self).clauses(value)
     }
 
+    /// Preserve the literal multiplicity used to check an explicit line.
+    /// The read-only clausifier handles lifted closures and Boolean constants.
+    /// Ordinary source claims must already have clause shape.
+    pub(crate) fn checker_clauses(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
+        if value.contains_lambda() || matches!(value, AcornValue::Bool(_)) {
+            self.proof_clauses(value)
+        } else {
+            self.value_to_exact_clauses(value)
+        }
+    }
+
     /// Sort for matching, without removing duplicate or reflexive literals.
     pub(crate) fn proof_clauses(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
         Self::validate_statement(value)?;
@@ -2109,6 +2120,7 @@ fn exact_parsing_preserves_function_literals_and_source_multiplicity() {
     let eq = AcornValue::equals(f, g);
     let both = AcornValue::or(eq.clone(), eq.clone());
     let clause = n.value_to_exact_clause(&both).unwrap();
+    assert_eq!(n.checker_clauses(&both).unwrap(), vec![clause.clone()]);
     assert_eq!(clause.len(), 2);
     assert_eq!(clause.literals[0], clause.literals[1]);
     assert!(!clause.has_any_variable());
