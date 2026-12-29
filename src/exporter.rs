@@ -409,7 +409,13 @@ impl Context<'_> {
                 continue;
             }
             let first = first_doc.take().unwrap_or(&s.first_token);
-            let block = || self.source_block(first, &s.last_token);
+            let block = || {
+                let source = self.source_block(first, &s.last_token);
+                match self.env.bindings.default_numerals() {
+                    Some(ty) => qualify_numerals(&source, &ty.name),
+                    None => source,
+                }
+            };
             let definition = |token: &Token, body: String| {
                 let name = format!("{prefix}{}", token.text());
                 let sig = self
@@ -604,4 +610,35 @@ fn walk_proof(block: &crate::block::Block, visit: &mut impl FnMut(&AcornValue, &
             visit(&prop.value, &block.env);
         }
     }
+}
+
+// Qualify numeric values for use outside the declaring module. Rely on the
+// lexer so identifiers, comments and multibyte characters retain their spelling.
+fn qualify_numerals(source: &str, ty: &str) -> String {
+    use crate::token::TokenType::*;
+    let mut lines: Vec<_> = source.lines().map(str::to_owned).collect();
+    let mut previous = None;
+    let mut places = Vec::new();
+    for token in Token::scan(source) {
+        if token.token_type == Numeral && !matches!(previous, Some(Dot | Let | Define)) {
+            places.push((token.line_number as usize, token.start as usize));
+        }
+        if token.token_type != NewLine {
+            previous = Some(token.token_type);
+        }
+    }
+    let prefix = format!("{ty}.");
+    for (line, offset) in places.into_iter().rev() {
+        lines[line].insert_str(offset, &prefix);
+    }
+    lines.join("\n")
+}
+
+#[test]
+fn qualify_only_numeric_values() {
+    let text = "/// 2\nlet 2: Nat = Nat.1.suc\nlet x2 = f(0, 12) // 3";
+    assert_eq!(
+        qualify_numerals(text, "Nat"),
+        "/// 2\nlet 2: Nat = Nat.1.suc\nlet x2 = f(Nat.0, Nat.12) // 3"
+    );
 }
