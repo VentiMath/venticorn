@@ -7263,6 +7263,10 @@ fn export_evaluation_trace_and_keep_existing_files() {
         text(&r)
     );
     let path = f.0.join("run.jsonl");
+    let metadata: serde_json::Value =
+        serde_json::from_slice(&fs::read(f.0.join("run.meta.json")).unwrap()).unwrap();
+    assert_eq!(metadata["schema"], "acorn-activated-step-trace-v2");
+    assert_eq!(metadata["feature_vector"][8], "depth");
     let raw = fs::read_to_string(&path).unwrap();
     let rows: Vec<serde_json::Value> = raw
         .lines()
@@ -7271,10 +7275,15 @@ fn export_evaluation_trace_and_keep_existing_files() {
     assert!(!rows.is_empty(), "{}", text(&r));
     for (i, row) in rows.iter().enumerate() {
         assert_eq!(row["activation_index"], i);
+        assert_eq!(row["schema"], metadata["schema"]);
+        assert!(row.get("features").is_none());
         assert_eq!(row["feature_vector"].as_array().unwrap().len(), 9);
         assert_eq!(row["policy"], "handcrafted");
         assert!(row["used_in_final_proof"].is_boolean());
     }
     assert!(!f.cli(&args).status.success());
-    assert_eq!(raw, fs::read_to_string(path).unwrap());
+    assert_eq!(raw, fs::read_to_string(&path).unwrap());
+    fs::remove_file(&path).unwrap();
+    assert!(!f.cli(&args).status.success());
+    assert!(!path.exists());
 }
