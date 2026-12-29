@@ -233,3 +233,13 @@ fn checked_empty_structure_has_neither_existence_goal_nor_implicit_witness() {
         venticorn::prover::Outcome::Exhausted | venticorn::prover::Outcome::ShallowExhausted
     ));
 }
+
+#[test]
+fn explicit_checked_structure_proofs_still_use_the_prior_scope() {
+    let mut env = Environment::new_test();
+    env.add(OPTION);
+    env.bad("structure Checked {\n flag: Bool\n} constraint { flag } by { Checked.new(true) = Checked.new(true) }");
+    env.add("structure Checked {\n flag: Bool\n} constraint { flag } by { true }");
+    assert_eq!(env.iter_goals().count(), 2);
+    env.check_lines();
+}

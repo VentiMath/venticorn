@@ -378,18 +378,17 @@ inductive Option[T] {
     none
 }
 
-// TODO: move this after FooNat once empty constrained types are allowed
-axiom foo_zero {
-    foo(zero)
-}
-
 structure FooNat {
     n: Nat
 } constraint {
     foo(n)
 }
 
-let Option.some(bar) = FooNat.new_option(zero)
+axiom foo_zero {
+    foo(zero)
+}
+
+let Option.some(bar) = FooNat.new(zero)
 ```
 
 ## Lambda With If Then Else
