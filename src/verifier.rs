@@ -734,6 +734,12 @@ impl VerificationArgs {
         }
     }
 
+    /// Check source policy even when a stored certificate and its hash match.
+    pub fn strict_replay(mut self, enabled: bool) -> Self {
+        self.strict = enabled;
+        self
+    }
+
     pub fn verifier(self) -> Verifier {
         self.verifier_for_run(false)
     }

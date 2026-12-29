@@ -31,6 +31,14 @@ impl Fixture {
         .unwrap();
         Self(root)
     }
+    fn check_strict(&self, target: &str) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&self.0)
+            .env("VENTICORN_LIBRARY", self.0.join("library"))
+            .args(["check", "--strict", target])
+            .output()
+            .unwrap()
+    }
     fn run(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_verify"))
             .current_dir(&self.0)
@@ -2918,4 +2926,25 @@ fn lint_checks_the_selected_file_without_requiring_proofs() {
     let clean = f.cli(&["lint", "main"]);
     assert!(clean.status.success(), "{}", text(&clean));
     assert!(!f.cli(&["lint", "-"]).status.success());
+}
+
+#[test]
+fn check_strict_rejects_axioms_even_under_a_warm_import() {
+    let fixture = Fixture::new("reject_cached_axiom");
+    assert!(fixture.run(&["--certs", "main"]).status.success());
+    let result = fixture.check_strict("main");
+    assert!(!result.status.success());
+    assert!(
+        text(&result).contains("axiom keyword is not allowed"),
+        "{}",
+        text(&result)
+    );
+    fs::write(
+        fixture.0.join("library/clean.ac"),
+        "// axiom\ntheorem honest { true }",
+    )
+    .unwrap();
+    assert!(fixture.run(&["--certs", "clean"]).status.success());
+    let result = fixture.check_strict("clean");
+    assert!(result.status.success(), "{}", text(&result));
 }

@@ -128,6 +128,9 @@ enum Command {
     /// Check saved proofs without running search.
     #[command(visible_alias = "check")]
     Reverify {
+        /// Reject the axiom keyword throughout the selected dependency graph.
+        #[arg(long)]
+        strict: bool,
         /// Module name or file to replay. Omit to check the whole library.
         target: Option<String>,
         position: Option<u32>,
@@ -367,6 +370,7 @@ fn main() -> ExitCode {
             };
         }
         Some(Command::Reverify {
+            strict,
             target,
             position,
             line,
@@ -384,6 +388,7 @@ fn main() -> ExitCode {
             args.verification = args
                 .verification
                 .replay(target, None)
+                .strict_replay(strict)
                 .with_position(position);
             args.line = line;
         }
