@@ -130,7 +130,7 @@ fn imported_family_aliases_and_reexports_keep_canonical_bounds_and_spelling() {
     }
     prover.set_goal(&node.goal_context().unwrap());
     assert_eq!(prover.quick_search(), Outcome::Success);
-    let mut scope = env.child(0, false);
+    let mut scope = env.child(0);
     for source in [
         "let bad: Alias<Bool> = axiom",
         "define bad<T: right.Magma>(a: T) -> Reexport<T> { axiom }",

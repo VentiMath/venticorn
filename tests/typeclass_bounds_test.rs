@@ -155,7 +155,7 @@ fn imports_and_aliases_keep_phantom_bounds_and_defining_module_identity() {
         "from left import phantom, Magma\nimport right\nlet good<T: Magma>: Bool = phantom<T>",
     );
     let id = project.expect_ok("main");
-    let mut env = project.get_env_by_id(id).unwrap().child(0, false);
+    let mut env = project.get_env_by_id(id).unwrap().child(0);
     for source in [
         "let bad: Bool = phantom<Bool>",
         "define bad<T: right.Magma>(value: T) -> Bool { phantom<T> }",

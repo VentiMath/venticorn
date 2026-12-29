@@ -84,7 +84,7 @@ fn zero_argument_condition_callables_preserve_phantom_actuals_and_class_ownershi
         .unwrap()
         .clone();
     assert_ne!(left_class, right_class);
-    let mut env = project.get_env_by_id(main).unwrap().child(0, false);
+    let mut env = project.get_env_by_id(main).unwrap().child(0);
     let actual = env.bindings.add_arbitrary_type_param(TypeParam {
         name: "F".into(),
         typeclass: Some(left_class.clone()),

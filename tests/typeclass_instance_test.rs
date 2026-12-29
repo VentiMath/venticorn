@@ -247,7 +247,7 @@ fn instance_targets_are_canonical_nongeneric_types() {
         .contains("instance is missing required member 'flag'")));
     let mut parent = Environment::new_test();
     parent.add("typeclass T: Empty {\n flag: Bool\n}\ninductive State {\n clean\n}");
-    let mut child = parent.child(0, false);
+    let mut child = parent.child(0);
     let nodes = child.nodes.len();
     let error = child
         .add_statement(
@@ -272,7 +272,7 @@ fn instance_class_lookup_is_canonical_and_display_collisions_are_rejected() {
     project.mock("/mock/right.ac", "typeclass T: Marked {\n flag: T\n}");
     project.mock("/mock/main.ac", "import left\nimport right\ninductive State {\n clean\n}\ninstance State: left.Marked {\n let flag: Bool = true\n}");
     let module = project.expect_ok("main");
-    let mut env = project.get_env_by_id(module).unwrap().child(0, false);
+    let mut env = project.get_env_by_id(module).unwrap().child(0);
     env.top_level = true;
     let nodes = env.nodes.len();
     let statement =

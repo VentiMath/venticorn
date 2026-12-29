@@ -267,7 +267,7 @@ fn adjacent_documentation_is_stored_once_per_binding() {
         env.bindings.documentation(&LocalName::unqualified("other")),
         None
     );
-    let mut child = env.child(5, false);
+    let mut child = env.child(5);
     child.add("/// Child\nlet local: Bool = axiom");
     assert_eq!(
         child.bindings.documentation(&flag),
@@ -327,7 +327,7 @@ fn rejected_statement_does_not_publish_partial_references() {
     env.add("let p: Bool = axiom\nlet q: Bool = p");
     let reference = env.get_token_info(1, 14).unwrap();
     assert_eq!(reference.text, "p");
-    let child = env.child(2, false);
+    let child = env.child(2);
     assert!(child.get_token_info(1, 14).is_none());
     let tokens = Token::scan("\n\nlet r: Bool = q and missing");
     assert!(env.add_tokens(&mut Project::new_mock(), tokens).is_err());
@@ -352,7 +352,7 @@ fn witness_binders_record_each_annotation_and_only_the_selected_values() {
 fn declaration_ranges_follow_scope_snapshots() {
     let mut env = Environment::test();
     env.add("let p = true");
-    let mut child = env.child(1, false);
+    let mut child = env.child(1);
     child.add("let q = false");
     let p = LocalName::unqualified("p");
     let q = LocalName::unqualified("q");

@@ -292,7 +292,7 @@ fn module_preamble_and_first_declaration_have_distinct_docs() {
     let env = p.get_env_by_id(id).unwrap();
     assert_eq!(documented(&p, env, 0, 6).1, "Module\nSecond line");
     assert_eq!(documented(&p, env, 0, 17).1, "Element");
-    assert!(env.child(1, false).module_docs().is_none());
+    assert!(env.child(1).module_docs().is_none());
 }
 
 #[test]

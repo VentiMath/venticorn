@@ -91,7 +91,7 @@ fn explicit_instance_equation_replays_at_its_goal() {
         .unwrap();
     let lines = text.lines().collect::<Vec<_>>();
     let insertion = node.proof_insertion_line().unwrap() as usize;
-    assert!(node.goal_env().unwrap().implicit);
+    assert!(node.needs_proof_block());
     assert_eq!(lines[insertion].trim(), "}");
     let suffix = lines[insertion + 1..].join("\n");
     for (body, valid) in [(code.join("\n"), true), ("false".into(), false)] {

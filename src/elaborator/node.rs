@@ -689,6 +689,10 @@ impl<'a> NodeCursor<'a> {
         }
     }
 
+    pub fn needs_proof_block(&self) -> bool {
+        self.node().get_block().is_some_and(|b| b.needs_proof_block)
+    }
+
     /// Insert before the closing line of a block, or above a standalone claim.
     pub fn proof_insertion_line(&self) -> Result<u32, String> {
         let env = self.goal_env()?;

@@ -21,6 +21,8 @@ use crate::token::Token;
 /// A proof scope with its own declarations and obligations. The enclosing
 /// environment sees the exported claim, while local helpers stay in the block.
 pub struct Block {
+    /// Proof insertion needs a new block only when the source omitted it.
+    pub needs_proof_block: bool,
     // Advice identity does not require an exported Boolean fact.
     advisory_name: Option<String>,
     // Scope before entering any child; the containing goal uses the final block scope.
@@ -120,7 +122,7 @@ impl Block {
         body: Option<&Body>,
     ) -> elaboration::Result<Block> {
         let (first_line, last_line) = (first_token.line_number, last_token.line_number);
-        let mut subenv = env.child(first_line, body.is_none());
+        let mut subenv = env.child(first_line);
 
         // Inside the block, each declared type parameter is fixed but arbitrary.
         let param_pairs: Vec<(String, AcornType)> = type_params
@@ -336,6 +338,7 @@ impl Block {
             .collect::<Result<Box<[_]>, _>>()
             .map_err(|message| first_token.error(&message))?;
         Ok(Block {
+            needs_proof_block: body.is_none(),
             advisory_name: None,
             proof_scope: env.bindings.proof_scope().clone(),
             type_params: type_params.into_iter().map(|p| p.name).collect(),
