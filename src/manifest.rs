@@ -12,9 +12,8 @@ use std::path::Path;
 // Binder-aware application decoding requires rechecking older proof text.
 // Choice expressions require readers to validate the selected predicate.
 // A direct disequality and a pointwise witness have different premises.
-// Separate incompatible witness and Boolean lowering modes.
-// Negated existential claims now retain their binder slots on replay.
-const VERSION: u32 = 16 + cfg!(feature = "nocnf") as u32 + 2 * cfg!(feature = "nwit") as u32;
+// Only explicit witness declarations can bind names in a certificate.
+const VERSION: u32 = 20 + cfg!(feature = "nocnf") as u32;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

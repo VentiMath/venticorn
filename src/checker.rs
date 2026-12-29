@@ -2970,7 +2970,7 @@ fn an_explicit_constant_function_argument_still_requires_its_premise() {
 }
 
 #[test]
-fn a_certificate_choice_requires_an_exact_premise_and_the_claim_still_needs_evidence() {
+fn only_an_explicit_declaration_can_open_a_witness_premise() {
     let project = Project::new_mock();
     let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
     let mut scope = std::borrow::Cow::Borrowed(&bindings);
@@ -2991,32 +2991,19 @@ fn a_certificate_choice_requires_an_exact_premise_and_the_claim_still_needs_evid
         checker.insert_clause(clause);
     }
     let result = checker.check_code(code, &project, &mut scope, &premises, &mut premises.clone());
-    if cfg!(feature = "nwit") {
-        assert!(result.is_err());
-        checker
-            .check_code(
-                "let y: Bool satisfy { y }",
-                &project,
-                &mut scope,
-                &premises,
-                &mut premises.clone(),
-            )
-            .unwrap();
-        checker
-            .check_code("y", &project, &mut scope, &premises, &mut premises.clone())
-            .unwrap();
-    } else {
-        result.unwrap();
-        checker
-            .check_code(
-                "choose(x: Bool) { function(y: Bool) { y }(x) }",
-                &project,
-                &mut scope,
-                &premises,
-                &mut premises.clone(),
-            )
-            .unwrap();
-    }
+    assert!(result.is_err());
+    checker
+        .check_code(
+            "let y: Bool satisfy { y }",
+            &project,
+            &mut scope,
+            &premises,
+            &mut premises.clone(),
+        )
+        .unwrap();
+    checker
+        .check_code("y", &project, &mut scope, &premises, &mut premises.clone())
+        .unwrap();
     for bad in [
         "choose(x: Bool) { function(y: Bool) { not y }(x) }",
         "choose(x: Bool) { not x }",
