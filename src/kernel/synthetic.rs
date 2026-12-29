@@ -108,3 +108,24 @@ pub(crate) fn generalize_witnesses(
         .map(|clause| clause.with_variable_prefix(&prefix).map_err(str::to_owned))
         .collect()
 }
+
+#[test]
+fn witness_keys_ignore_order_but_keep_multiplicity_and_prefix() {
+    use crate::{
+        literal::Literal,
+        term::{Term, BOOL},
+    };
+    let clause = |id| {
+        Clause::new(vec![Literal::positive(Term::atom(
+            BOOL,
+            Atom::Symbol(crate::atom::Symbol::Synthetic(id)),
+        ))])
+    };
+    let key = |rows: &[Clause], ids: &[AtomId]| {
+        SyntheticKey::new(rows, ids, &[AcornType::Bool, AcornType::Bool]).unwrap()
+    };
+    let a = key(&[clause(3), clause(4), clause(4)], &[3, 4]);
+    assert_eq!(a, key(&[clause(9), clause(9), clause(8)], &[8, 9]));
+    assert_ne!(a, key(&[clause(9), clause(9), clause(8)], &[9, 8]));
+    assert_ne!(a, key(&[clause(8), clause(9)], &[8, 9]));
+}
