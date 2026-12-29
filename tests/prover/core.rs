@@ -3019,3 +3019,38 @@ fn branch_equality_can_rewrite_both_sides_of_an_enclosing_fact() {
         Err(venticorn::checker::CheckError::Unsupported(reason)) if reason=="inconsistent starting premises")
     );
 }
+
+#[test]
+fn a_conflicting_branch_can_apply_an_explicit_local_implication() {
+    use venticorn::checker::Checker;
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        r#"
+        let a: Bool = axiom
+        let b: Bool = axiom
+        let c: Bool = axiom
+        let d: Bool = axiom
+        let u: Bool = axiom
+        if c {
+            if u {
+                if u = (a or b) {
+                    if not a {
+                        if c and b implies a {
+                            a
+                            d
+                        }
+                    }
+                }
+            }
+        }
+    "#,
+    );
+    let id = project.expect_ok("main");
+    let env = project.get_env_by_id(id).unwrap();
+    let nodes = env.iter_goals().collect::<Vec<_>>();
+    assert_eq!(nodes.len(), 2);
+    Checker::check_refutation(&project, &nodes[0], &[]).unwrap();
+    assert!(Checker::check_refutation(&project, &nodes[0], &["(".into()]).is_err());
+    assert!(Checker::check_refutation(&project, &nodes[1], &[]).is_err());
+}

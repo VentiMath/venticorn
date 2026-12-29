@@ -369,6 +369,89 @@ impl<'a> NodeCursor<'a> {
         }
     }
 
+    // Recover a local implication by forward reasoning on statements
+    // that precede the claim. No global contradiction or negated goal is
+    // available here. A branch conflict can justify only its actual
+    // consequences, never an arbitrary conclusion.
+    fn has_local_implication(&self, goal: &AcornValue) -> bool {
+        use crate::acorn_value::{AcornValue::*, BinaryOp::*};
+        use std::collections::HashSet;
+        let mut facts = HashSet::new();
+        for (env, index) in &self.annotated_path {
+            if env.top_level {
+                continue;
+            }
+            for prior in &env.nodes[..*index] {
+                match &prior.kind {
+                    NodeKind::Structural(Fact::Proposition(p)) | NodeKind::Claim(p)
+                        if !matches!(
+                            p.source.source_type,
+                            crate::source::SourceType::ConstantDefinition(..)
+                                | crate::source::SourceType::NegatedGoal
+                        ) =>
+                    {
+                        facts.insert(&p.value);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // Restrict this fallback to an explicitly stated implication.
+        // Each step introduces only a subexpression of an earlier fact.
+        let antecedents: Vec<_> = facts
+            .iter()
+            .filter_map(|&v| match v {
+                Binary(Implies, left, right) if right.as_ref() == goal => Some(left.as_ref()),
+                _ => None,
+            })
+            .collect();
+        if antecedents.is_empty() {
+            return false;
+        }
+        loop {
+            if antecedents.iter().any(|&v| match v {
+                Binary(And, a, b) => facts.contains(a.as_ref()) && facts.contains(b.as_ref()),
+                _ => facts.contains(v),
+            }) {
+                return true;
+            }
+            let negatives: HashSet<_> = facts
+                .iter()
+                .filter_map(|&v| match v {
+                    Not(x) => Some(x.as_ref()),
+                    _ => None,
+                })
+                .collect();
+            let mut more = vec![];
+            for &v in &facts {
+                match v {
+                    Binary(Equals, a, b) if a.is_bool_type() => {
+                        if facts.contains(a.as_ref()) {
+                            more.push(b.as_ref());
+                        }
+                        if facts.contains(b.as_ref()) {
+                            more.push(a.as_ref());
+                        }
+                    }
+                    Binary(Or, a, b) => {
+                        if negatives.contains(a.as_ref()) {
+                            more.push(b.as_ref());
+                        }
+                        if negatives.contains(b.as_ref()) {
+                            more.push(a.as_ref());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let len = facts.len();
+            facts.extend(more);
+            if facts.len() == len {
+                return false;
+            }
+        }
+    }
+
     /// A claim established before entering this branch remains available.
     /// A branch equality can also rewrite an enclosing claim or assumption.
     /// This check never consults the graph containing the conflict.
@@ -433,7 +516,7 @@ impl<'a> NodeCursor<'a> {
                 }
             }
         }
-        false
+        self.has_local_implication(&goal.value)
     }
 
     pub fn env(&self) -> &'a Environment {
