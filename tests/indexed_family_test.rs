@@ -76,3 +76,14 @@ fn value_parameters_precede_ordinary_arguments_and_specialize_the_result() {
     env.bad("let wrong: Indexed[j] = select[Bool](k,true,z)");
     env.bad("let wrong: Indexed[k] = default(true)");
 }
+
+#[test]
+fn attributes_use_the_receiver_index_as_a_value() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom\nstructure Fin[n: Nat] {\n value: Nat\n}");
+    env.add("let choose_self[n: Nat](x: Fin[n]) -> result: Fin[n] satisfy { result = x }");
+    env.add("attributes Fin[n: Nat] {\n define bound(self) -> Nat { n }\n define again(self) -> Fin[n] { choose_self(n, self) }\n}");
+    env.add("theorem goal(n: Nat, x: Fin[n]) { x.bound = n and x.again = x }");
+    env.bad("let bad: Nat = n");
+    env.bad("attributes Fin[m: Nat] {\n define wrong(self) -> Bool { m }\n}");
+}
