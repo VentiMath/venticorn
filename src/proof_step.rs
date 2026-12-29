@@ -257,10 +257,31 @@ impl Rule {
     }
 }
 
+// Shallow search admits one opening inference and reductions that reuse it.
+// The origin distinguishes parallel reductions from two independent openings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shallow {
+    Fresh,
+    Resolution(usize, usize),
+    Rewrite(usize, usize),
+    Deep,
+}
+
+impl Shallow {
+    fn combine(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Fresh, x) | (x, Self::Fresh) => x,
+            (a, b) if a == b => a,
+            _ => Self::Deep,
+        }
+    }
+}
+
 // A proof is made up of ProofSteps.
 // Each ProofStep contains an output clause, plus a bunch of information we track about it.
 #[derive(Debug, Eq, PartialEq, Clone)]
 pub struct ProofStep {
+    pub(crate) shallow: Shallow,
     // The proof step is primarily defined by a clause that it proves.
     // Semantically, this clause is implied by the input clauses (activated and existing).
     pub clause: Clause,
@@ -303,6 +324,71 @@ impl fmt::Display for ProofStep {
 }
 
 impl ProofStep {
+    pub fn is_shallow(&self) -> bool {
+        self.shallow != Shallow::Deep || self.finishes_proof()
+    }
+
+    fn opening_root(&self, id: usize) -> usize {
+        match self.rule {
+            Rule::Resolution(_) | Rule::Rewrite(_) => id,
+            _ => self.rule.trace_source().unwrap_or(id),
+        }
+    }
+
+    fn resolution_status(
+        long_id: usize,
+        long: &Self,
+        short_id: usize,
+        short: &Self,
+        clause: &Clause,
+    ) -> Shallow {
+        use Shallow::*;
+        let long_goal = long.truthiness == Truthiness::Counterfactual;
+        let short_goal = short.truthiness == Truthiness::Counterfactual;
+        match (long.shallow, short.shallow) {
+            (Fresh, Fresh) if long_goal => Fresh,
+            (Fresh, Fresh) if short_goal => {
+                Resolution(long.opening_root(long_id), short.opening_root(short_id))
+            }
+            (Fresh, spent)
+                if !long_goal && short_goal && clause.atom_count() < long.clause.atom_count() =>
+            {
+                spent
+            }
+            (spent, Fresh)
+                if long_goal
+                    && !short_goal
+                    && clause.literals.len() < long.clause.literals.len() =>
+            {
+                spent
+            }
+            _ => Deep,
+        }
+    }
+
+    fn rewrite_status(
+        pattern_id: usize,
+        pattern: &Self,
+        target_id: usize,
+        target: &Self,
+        simplifying: bool,
+    ) -> Shallow {
+        use Shallow::*;
+        if pattern.shallow != Fresh || target.shallow != Fresh {
+            return Deep;
+        }
+        if target.truthiness != Truthiness::Counterfactual {
+            return if simplifying { Fresh } else { Deep };
+        }
+        if pattern.truthiness == Truthiness::Counterfactual {
+            return Deep;
+        }
+        Rewrite(
+            pattern.opening_root(pattern_id),
+            target.opening_root(target_id),
+        )
+    }
+
     /// Recover the premise before simplification. A reduced output alone
     /// cannot justify treating that output as an original assumption.
     pub(crate) fn initial_assumption(&self) -> Option<&Clause> {
@@ -389,6 +475,7 @@ impl ProofStep {
             defined_atom,
         });
         ProofStep {
+            shallow: Shallow::Fresh,
             clause,
             truthiness,
             rule,
@@ -419,6 +506,7 @@ impl ProofStep {
             activated_step.proof_size + u32::from(!matches!(rule, Rule::BooleanReduction(_)));
         let printable = clause.is_printable();
         ProofStep {
+            shallow: activated_step.shallow,
             clause,
             truthiness: activated_step.truthiness,
             rule,
@@ -460,6 +548,7 @@ impl ProofStep {
         clause: Clause,
     ) -> ProofStep {
         ProofStep {
+            shallow: pattern_step.shallow,
             clause,
             truthiness: pattern_step.truthiness,
             rule: Rule::Specialization(SpecializationInfo {
@@ -516,6 +605,7 @@ impl ProofStep {
         let printable = clause.is_printable();
 
         ProofStep {
+            shallow: Self::resolution_status(long_id, long_step, short_id, short_step, &clause),
             clause,
             truthiness,
             rule,
@@ -549,7 +639,9 @@ impl ProofStep {
         let mut simplification_rules = long_step.simplification_rules;
         let mut proof_size = long_step.proof_size;
         let mut depth = long_step.depth;
+        let mut shallow = long_step.shallow;
         for (short_id, short_step) in short_steps {
+            shallow = shallow.combine(short_step.shallow);
             truthiness = truthiness.combine(short_step.truthiness);
             simplification_rules.push(*short_id);
             proof_size += short_step.proof_size;
@@ -559,6 +651,7 @@ impl ProofStep {
         let printable = clause.is_printable();
 
         ProofStep {
+            shallow,
             clause,
             truthiness,
             rule: long_step.rule,
@@ -661,6 +754,13 @@ impl ProofStep {
         let printable = clause.is_printable();
 
         ProofStep {
+            shallow: Self::rewrite_status(
+                pattern_id,
+                pattern_step,
+                target_id,
+                target_step,
+                simplifying,
+            ),
             clause,
             truthiness,
             rule,
@@ -709,6 +809,7 @@ impl ProofStep {
 
         // proof size is wrong but we don't use it for a contradiction.
         ProofStep {
+            shallow: Shallow::Fresh,
             clause: Clause::impossible(),
             truthiness,
             rule,
@@ -744,6 +845,7 @@ impl ProofStep {
         }
 
         ProofStep {
+            shallow: Shallow::Fresh,
             clause: Clause::impossible(),
             truthiness,
             rule,
@@ -774,6 +876,7 @@ impl ProofStep {
             defined_atom: None,
         });
         ProofStep {
+            shallow: Shallow::Fresh,
             clause,
             truthiness,
             rule,
@@ -940,4 +1043,24 @@ fn mock_steps_handle_raw_repeated_literals() {
     let step = ProofStep::mock_from_clause(raw);
     assert!(step.clause.is_normalized());
     assert_eq!(step.clause, Clause::parse("c1(x0)"));
+}
+
+#[test]
+fn shallow_reductions_share_only_the_same_opening() {
+    let mut goal = ProofStep::mock("c0");
+    goal.truthiness = Truthiness::Counterfactual;
+    let fact = ProofStep::mock("c1");
+    let a = ProofStep::resolution_status(1, &fact, 2, &goal, &goal.clause);
+    assert_eq!(a, Shallow::Resolution(1, 2));
+    assert_eq!(a.combine(a), a);
+    assert_eq!(a.combine(Shallow::Fresh), a);
+    assert_eq!(a.combine(Shallow::Resolution(1, 3)), Shallow::Deep);
+    let b = ProofStep::rewrite_status(1, &fact, 2, &goal, false);
+    assert_eq!(b, Shallow::Rewrite(1, 2));
+    assert_eq!(a.combine(b), Shallow::Deep);
+    goal.shallow = b;
+    assert_eq!(
+        ProofStep::rewrite_status(1, &fact, 2, &goal, true),
+        Shallow::Deep
+    );
 }
