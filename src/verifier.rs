@@ -137,7 +137,7 @@ impl Verifier {
         }
     }
 
-    /// Bound parallel read-only module checks. Single-goal checks stay serial.
+    /// Bound parallel module checks and certificate generation. Single-goal checks stay serial.
     pub fn with_check_jobs(mut self, jobs: std::num::NonZeroUsize) -> Self {
         self.options.check_jobs = Some(jobs);
         self
@@ -629,7 +629,8 @@ pub struct VerificationArgs {
     /// Report wall time for setup, source loading and verification.
     #[clap(long)]
     timing: bool,
-    #[clap(skip)]
+    /// Maximum workers for loading sources and verifying certificate modules.
+    #[clap(short = 'j', long)]
     jobs: Option<std::num::NonZeroUsize>,
     /// Check unchanged modules even when their source hashes match.
     #[clap(long = "ignore-hash")]
@@ -892,11 +893,13 @@ impl VerificationArgs {
         verifier.options.goal_index = self.goal;
         verifier.options.found_proof = self.print_proof;
         verifier.options.force_search = self.force_search;
-        if replay {
-            verifier.options.check_jobs = self
-                .jobs
-                .or_else(|| std::thread::available_parallelism().ok());
-        }
+        verifier.options.check_jobs = self.jobs.or_else(|| {
+            if replay {
+                std::thread::available_parallelism().ok()
+            } else {
+                None
+            }
+        });
         verifier.options.fail_fast = self.fail_fast;
         verifier.options.timeout = self.timeout;
         verifier.options.activations = self.activations;

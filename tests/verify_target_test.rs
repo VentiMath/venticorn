@@ -5177,3 +5177,31 @@ theorem bad[T, U] {
     assert_eq!(out.status.code(), Some(1), "{report}");
     assert!(report.contains("bad could not be verified"), "{report}");
 }
+
+#[test]
+fn parallel_verify_publishes_all_checked_modules() {
+    let f = Fixture::new("parallel_generation");
+    fs::write(f.0.join("library/broken.ac"), "theorem repaired { true }").unwrap();
+    let first = f.run(&["--certs", "-j", "2"]);
+    let report = text(&first);
+    assert!(
+        first.status.success()
+            && report.contains("2/2 OK")
+            && report.contains("2 searches performed"),
+        "{report}"
+    );
+    for flags in [["--reverify", "-j", "1"], ["--certs", "--jobs", "3"]] {
+        let result = f.run(&flags);
+        let report = text(&result);
+        assert!(
+            result.status.success()
+                && report.contains("2/2 OK")
+                && report.contains("0 searches performed"),
+            "{report}"
+        );
+    }
+    fs::write(f.0.join("library/broken.ac"), "theorem repaired { false }").unwrap();
+    let out = f.run(&["--certs", "-j", "2"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(!f.run(&["--reverify"]).status.success());
+}

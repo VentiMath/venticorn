@@ -622,7 +622,7 @@ impl<'a> Builder<'a> {
 
     /// Publish a single worker's events only once earlier modules have
     /// succeeded. The parent owns the global build ID and progress counters.
-    pub(crate) fn accept_replay(
+    pub(crate) fn accept_module(
         &mut self,
         metrics: BuildMetrics,
         status: BuildStatus,
@@ -645,7 +645,18 @@ impl<'a> Builder<'a> {
             }
             (self.event_handler)(event);
         }
-        debug_assert_eq!(metrics.searches_total, 0);
+        // Totals and pending modules were counted once during loading.
+        self.metrics.modules_cached += metrics.modules_cached;
+        self.metrics.searches_total += metrics.searches_total;
+        self.metrics.hinted_searches += metrics.hinted_searches;
+        self.metrics.hinted_successes += metrics.hinted_successes;
+        self.metrics.hint_fallbacks += metrics.hint_fallbacks;
+        self.metrics.num_success += metrics.num_success;
+        self.metrics.certs_created += metrics.certs_created;
+        self.metrics.num_activated += metrics.num_activated;
+        self.metrics.sum_square_activated += metrics.sum_square_activated;
+        self.metrics.num_clauses += metrics.num_clauses;
+        self.metrics.search_time += metrics.search_time;
         self.metrics.goals_done += metrics.goals_done;
         self.metrics.num_cached += metrics.num_cached;
         self.metrics.cached_certs += metrics.cached_certs;
