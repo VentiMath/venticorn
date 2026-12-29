@@ -1468,7 +1468,15 @@ impl<'ctx> Evaluator<'ctx> {
                     let predicate =
                         self.evaluate_value_with_stack(stack, body, Some(&AcornType::Bool));
                     stack.remove_all(&names);
-                    let exists = AcornValue::exists(types.clone(), predicate?);
+                    // Reduce a wrapped predicate only inside the bound scope.
+                    // Keep the closed existential as the sole source of evidence.
+                    let predicate = predicate?;
+                    let predicate = if predicate.contains_lambda() {
+                        predicate.expand_lambdas(1)
+                    } else {
+                        predicate
+                    };
+                    let exists = AcornValue::exists(types.clone(), predicate);
                     let group = premises
                         .find_exact_synthetic_info(&exists)
                         .map_err(|why| token.error(&why))?
