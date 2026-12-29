@@ -219,3 +219,16 @@ fn checked_construction_has_no_total_fallback() {
     env.add("let result: Option[Checked] = Checked.new_option(false)");
     assert!(!env.bindings.has_identifier("Checked.new"));
 }
+
+#[test]
+fn checked_empty_structure_has_neither_existence_goal_nor_implicit_witness() {
+    let source =
+        format!("{OPTION}structure Void {{\n flag: Bool\n}} constraint {{ flag and not flag }}\n");
+    assert!(proof_outcomes(&source).is_empty());
+    let claims = proof_outcomes(&(source + "theorem fabricated { exists(v: Void) { true } }"));
+    assert_eq!(claims.len(), 1);
+    assert!(matches!(
+        claims[0],
+        venticorn::prover::Outcome::Exhausted | venticorn::prover::Outcome::ShallowExhausted
+    ));
+}

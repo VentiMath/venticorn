@@ -19,7 +19,8 @@ use std::path::Path;
 // Inline projections eliminate a private symbol from asserted pairs.
 // Captured universals and compound guards no longer introduce a private predicate.
 // Checked constructions no longer supply unconditional witnesses.
-const VERSION: u32 = 30;
+// Optional construction permits empty constrained structures.
+const VERSION: u32 = 31;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
