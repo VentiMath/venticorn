@@ -8,10 +8,7 @@ use std::path::Path;
 // Covers the arrangement of saved proof obligations as well as the file inventory.
 // Explicit universal applications require a reader that can verify their premise.
 // Shared Boolean heads change the premises available to certificates.
-#[cfg(feature = "ndc")]
 const VERSION: u32 = 4;
-#[cfg(not(feature = "ndc"))]
-const VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -124,9 +121,6 @@ impl Manifest {
         }
         // Older inventories still describe source files. Every certificate
         // must independently match and replay against the current goals.
-        // Check every source again on entry to non-distributive mode.
-        // The default reader already rejects newer inventories.
-        #[cfg(feature = "ndc")]
         if value.version < VERSION {
             value.modules.clear();
         }
@@ -161,13 +155,12 @@ mod tests {
         let hash = blake3::hash(b"source");
         let mut other = Manifest::new();
         other.insert("sample", hash).unwrap();
-        other.version = if cfg!(feature = "ndc") { 3 } else { 4 };
-        let loaded = Manifest::from_bytes(&other.to_bytes().unwrap());
-        if cfg!(feature = "ndc") {
-            assert!(!loaded.unwrap().matches_entry("sample", hash));
-        } else {
-            assert!(loaded.is_err());
-        }
+        other.version = 3;
+        assert!(!Manifest::from_bytes(&other.to_bytes().unwrap())
+            .unwrap()
+            .matches_entry("sample", hash));
+        other.version = VERSION + 1;
+        assert!(Manifest::from_bytes(&other.to_bytes().unwrap()).is_err());
     }
     #[test]
     fn sorted_entries_round_trip_and_invalid_names_are_rejected() {

@@ -241,7 +241,6 @@ impl KernelContext {
         &self,
         value: &AcornValue,
     ) -> Result<Option<&SyntheticDefinition>, String> {
-        #[cfg(feature = "ndc")]
         if let AcornValue::Binary(crate::acorn_value::BinaryOp::Or, left, right) = value {
             use crate::acorn_value::BinaryOp;
             let mut arity = 0;

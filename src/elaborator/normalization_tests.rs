@@ -2166,13 +2166,11 @@ fn ground_disjunction_keeps_both_directions_of_shared_conjunctions() {
         let mut k = KernelContext::new();
         let value = AcornValue::or(ab.clone(), right);
         let rows = k.normalize_value(&value, true).unwrap();
-        if cfg!(feature = "ndc") {
-            assert_eq!(rows.len(), 3 * count + 1);
-            assert_eq!(rows.last().unwrap().literals.len(), 2);
-            assert_eq!(rows.iter().filter(|c| c.literals.len() == 3).count(), count);
-        } else {
-            assert_eq!(rows.len(), 2 * count);
-        }
+
+        assert_eq!(rows.len(), 3 * count + 1);
+        assert_eq!(rows.last().unwrap().literals.len(), 2);
+        assert_eq!(rows.iter().filter(|c| c.literals.len() == 3).count(), count);
+
         // Reading a proof must never mint an abbreviation.
         let before = k.witness_counts();
         assert_eq!(k.proof_condition(&value).unwrap().len(), 2 * count);
