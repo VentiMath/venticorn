@@ -3228,3 +3228,26 @@ fn a_list_case_split_can_keep_the_element_witness_in_the_cons_branch() {
     "#,
     );
 }
+
+#[test]
+fn opposite_units_share_a_real_element_even_with_an_outer_predicate() {
+    for (declaration, parameter) in [
+        ("let p: Single -> Bool = axiom", ""),
+        ("", "(p: Single -> Bool)"),
+    ] {
+        verify_succeeds(&format!(
+            r#"
+            inductive Single {{
+                one
+            }}
+            {declaration}
+            theorem goal{parameter} {{
+                (forall(x: Single) {{ p(x) }}) implies exists(y: Single) {{ p(y) }}
+            }}
+        "#
+        ));
+    }
+    verify_fails(
+        "theorem goal[T](p: T -> Bool) { (forall(x: T) { p(x) }) implies exists(y: T) { p(y) } }",
+    );
+}
