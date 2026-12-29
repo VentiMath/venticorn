@@ -464,7 +464,7 @@ fn predicate_definition_keeps_both_directions() {
 impl Cnf {
     pub fn into_clauses_with_context(
         self,
-        context: &super::local_context::LocalContext,
+        context: &crate::kernel::local_context::LocalContext,
     ) -> Result<Vec<Clause>, &'static str> {
         self.into_iter()
             .map(|row| Clause::with_context(row, context))
@@ -473,7 +473,7 @@ impl Cnf {
 }
 #[test]
 fn refuse_an_out_of_scope_variable_before_renumbering() {
-    use super::local_context::LocalContext;
+    use crate::kernel::local_context::LocalContext;
     use crate::term::EMPTY;
     let c = Cnf::from_literal(Literal::parse("c0(x1)"));
     assert!(c

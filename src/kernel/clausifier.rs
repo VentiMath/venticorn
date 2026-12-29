@@ -2,6 +2,7 @@
 //! One clausifier owns the local variable stack and accumulated
 //! definitions for a single conversion. Only the facts constructor can
 //! allocate symbols. Proof decoding borrows a read-only context.
+pub mod cnf;
 use super::{
     extended_term::{Branching, ExtendedTerm, Guard},
     kernel_context::KernelContext,

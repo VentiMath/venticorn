@@ -17,7 +17,7 @@ pub use typed_clause as clause;
 
 pub mod atom;
 
-pub mod cnf;
+pub use clausifier::cnf;
 
 pub mod unifier;
 
