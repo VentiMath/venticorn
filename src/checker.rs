@@ -723,9 +723,23 @@ impl Checker {
                     .indexed
                     .iter()
                     .chain(inherited.into_iter().flat_map(|index| index.iter()))
-                    .filter(|candidate| candidate.len() == premise.len())
+                    .filter(|candidate| candidate.len() >= premise.len())
                     .find(|&candidate| {
                         let mut key = candidate.clone();
+                        // A later ground fact may now refute an alternative
+                        // that survived insertion. Never remove a variable
+                        // literal, an unknown literal or a literal merely
+                        // because it fails to match the requested instance.
+                        if key.len() > premise.len() {
+                            key.literals.retain(|lit| {
+                                lit.has_any_variable()
+                                    || self.graph.evaluate_literal(lit) != Some(false)
+                            });
+                            if key.len() != premise.len() {
+                                return false;
+                            }
+                            key.literals.sort();
+                        }
                         key.normalize_var_ids_no_flip();
                         key == premise
                     })
@@ -2883,4 +2897,25 @@ fn a_closed_projection_supplies_no_evidence_for_disequality() {
         .is_err());
     assert_eq!(table.witness_counts(), (0, 0));
     assert_eq!(premises.witness_counts(), (0, 0));
+}
+
+#[test]
+fn late_ground_facts_can_reduce_an_inherited_universal_without_mutating_it() {
+    let mut parent = Checker::new();
+    let source = Clause::parse("not m1(x0, c0) or c1");
+    parent.insert_clause(&source);
+    let key = Clause::parse("not m1(x0, c0)");
+    let instance = Clause::parse("not m1(c2, c0)");
+    for (fact, ok) in [("c1", false), ("not c2", false), ("not c1", true)] {
+        let mut child = parent.fork_for_goal();
+        child.insert_clause(&Clause::parse(fact));
+        assert_eq!(
+            child
+                .check_application(key.clone(), instance.clone())
+                .is_ok(),
+            ok
+        );
+    }
+    assert!(parent.check_application(key, instance).is_err());
+    assert!(parent.indexed.contains(&source));
 }
