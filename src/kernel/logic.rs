@@ -9,6 +9,8 @@ pub enum Logic {
     Or,
     Eq,
     Ite,
+    /// A proof-only choice operator. Its signature confers no evidence.
+    Choose,
 }
 impl Logic {
     /// Only polymorphic operators take a type argument.
@@ -18,6 +20,7 @@ impl Logic {
             (Self::Not, None) => (vec![Bool], Bool),
             (Self::And | Self::Or, None) => (vec![Bool, Bool], Bool),
             (Self::Eq, Some(t)) => (vec![t.clone(), t], Bool),
+            (Self::Choose, Some(t)) => (vec![AcornType::functional(vec![t.clone()], Bool)], t),
             (Self::Ite, Some(t)) => (vec![Bool, t.clone(), t.clone()], t),
             _ => return None,
         };
@@ -50,4 +53,15 @@ fn conditionals_preserve_the_branch_type() {
         ))
     );
     assert!(Logic::Ite.signature(None).is_none());
+}
+
+#[test]
+fn choice_takes_one_predicate_over_the_result_domain() {
+    let domain = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
+    let pred = AcornType::functional(vec![domain.clone()], AcornType::Bool);
+    assert_eq!(
+        Logic::Choose.signature(Some(domain.clone())),
+        Some(AcornType::functional(vec![pred], domain))
+    );
+    assert!(Logic::Choose.signature(None).is_none());
 }
