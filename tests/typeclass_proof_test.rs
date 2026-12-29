@@ -659,3 +659,24 @@ fn a_specialized_boolean_argument_keeps_its_own_typeclass_parameter() {
         (1, 1, 0)
     );
 }
+
+#[test]
+fn a_polymorphic_simplifier_uses_the_instance_in_the_current_proof() {
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        r#"
+        typeclass E: UnitLike {
+            point: E
+            same(x: E) { x = E.point }
+        }
+        let f[A]: A -> Bool = axiom
+        theorem equivalent[E: UnitLike](x: E) { f(x) = f(E.point) }
+    "#,
+    );
+    project.expect_ok("main");
+    project.set_cache_policy(CachePolicy::Disabled);
+    let report = project.sync_build_report();
+    assert_eq!(report.status, BuildStatus::Good);
+    assert_eq!((report.goals_done, report.num_success), (1, 1));
+}
