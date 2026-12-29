@@ -45,6 +45,7 @@ pub enum TokenType {
     Type,
     ForAll,
     Exists,
+    Choose,
     If,
     By,
     Function,
@@ -287,7 +288,7 @@ impl TokenType {
     pub fn is_binder(&self) -> bool {
         match self {
             TokenType::ForAll => true,
-            TokenType::Exists => true,
+            TokenType::Exists | TokenType::Choose => true,
             TokenType::Function => true,
             _ => false,
         }
@@ -393,6 +394,7 @@ impl TokenType {
             TokenType::Type => "type",
             TokenType::ForAll => "forall",
             TokenType::Exists => "exists",
+            TokenType::Choose => "choose",
             TokenType::If => "if",
             TokenType::By => "by",
             TokenType::Function => "function",
@@ -608,6 +610,7 @@ impl Token {
             | TokenType::Type
             | TokenType::ForAll
             | TokenType::Exists
+            | TokenType::Choose
             | TokenType::If
             | TokenType::By
             | TokenType::Function
@@ -855,6 +858,23 @@ impl TokenIter {
     }
 
     // Borrow bounded lookahead without copying the remaining document.
+    // Reserve only the binder shape. Existing libraries use choose as
+    // a binomial coefficient, both unqualified and as a method.
+    pub(crate) fn starts_choice(&self, token: &Token) -> bool {
+        token.token_type == TokenType::Identifier
+            && token.text() == "choose"
+            && self
+                .inner
+                .front()
+                .is_some_and(|t| t.token_type == TokenType::LeftParen)
+            && self
+                .peek_nth(1)
+                .is_some_and(|t| t.token_type == TokenType::Identifier)
+            && self
+                .peek_nth(2)
+                .is_some_and(|t| t.token_type == TokenType::Colon)
+    }
+
     pub(crate) fn peek_nth(&self, index: usize) -> Option<&Token> {
         self.inner.get(index)
     }
@@ -1080,4 +1100,18 @@ fn editor_columns_count_surrogate_pairs_on_both_edges() {
     assert_eq!(keyword.end_pos().character, 11);
     assert_eq!(tokens[0].start_pos().character, 0);
     assert_eq!(tokens[0].end_pos().character, 2);
+}
+
+#[test]
+fn reserve_the_choice_binder_without_masking_binomial_coefficients() {
+    for (code, is_binder) in [
+        ("choose(x: Bool) { x }", true),
+        ("choose(n, k)", false),
+        ("choose", false),
+        ("chooses(x: Bool)", false),
+    ] {
+        let mut tokens = TokenIter::new(Token::scan(code));
+        let head = tokens.next().unwrap();
+        assert_eq!(tokens.starts_choice(&head), is_binder);
+    }
 }
