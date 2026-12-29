@@ -5980,7 +5980,7 @@ theorem impossible {
     let out = f.run(&["--no-cache", "main"]);
     let msg = text(&out);
     assert_eq!(out.status.code(), Some(1), "{msg}");
-    assert!(msg.contains("no concrete witness"), "{msg}");
+    assert!(msg.contains("impossible could not be verified"), "{msg}");
 }
 
 #[test]
@@ -6321,6 +6321,51 @@ let copy: Nat = transport if true {
     x
 } else { zero }
 theorem result { copy = zero }
+"#,
+    );
+}
+
+#[test]
+fn discard_unreachable_witness_without_exporting_an_inhabitant() {
+    check_fresh_replay(
+        "l24",
+        r#"
+type Empty: axiom
+type Nat: axiom
+
+let seed: Nat = axiom
+
+define absurd(e: Empty) -> Nat {
+    axiom
+}
+
+let picked: Nat = if false {
+    let x: Empty satisfy {
+        true
+    }
+    absurd(x)
+} else {
+    seed
+}
+
+theorem picked_uses_else {
+    picked = seed
+}
+
+define choose_dead(p: Bool) -> Nat {
+    if false {
+        let x: Empty satisfy {
+            true
+        }
+        absurd(x)
+    } else {
+        seed
+    }
+}
+
+theorem choose_dead_uses_else(p: Bool) {
+    choose_dead(p) = seed
+}
 "#,
     );
 }
