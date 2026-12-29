@@ -1076,10 +1076,11 @@ impl Proof<'_> {
                 .and_then(|claims| claims.get(&instance.clause))
             {
                 if renderer.append_instance(
-                    crate::kernel::certificate_step::Application {
-                        premise: self.generic_clause(instance.id)?,
-                        substitution: map,
-                    },
+                    crate::kernel::certificate_step::Application::new(
+                        self.generic_clause(instance.id)?,
+                        map,
+                    )
+                    .map_err(CodeGenError::internal)?,
                     &instance,
                     &mut lines,
                 )? {
