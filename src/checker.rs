@@ -1683,15 +1683,20 @@ mod tests {
             )
             .is_err());
         assert!(!scope.name_in_use("invented"));
-        checker
-            .check_code(
-                "let invented: Bool satisfy { true }",
-                &project,
-                &mut scope,
-                &initial,
-                &mut n,
-            )
-            .unwrap();
+        let result = checker.check_code(
+            "let invented: Bool satisfy { true }",
+            &project,
+            &mut scope,
+            &initial,
+            &mut n,
+        );
+        if cfg!(feature = "naw") {
+            assert!(result.is_err());
+            assert!(!scope.name_in_use("invented"));
+            assert!(matches!(scope, Cow::Borrowed(_)));
+            return;
+        }
+        result.unwrap();
         assert!(!checker.has_contradiction());
         assert!(checker
             .check_code("not invented", &project, &mut scope, &initial, &mut n)
@@ -1904,14 +1909,20 @@ mod tests {
             )
             .is_err());
         assert!(matches!(scope, Cow::Borrowed(_)));
-        c.check_code(
+        let result = c.check_code(
             "let s: Bool satisfy { true }",
             &p,
             &mut scope,
             &n.clone(),
             &mut n,
-        )
-        .unwrap();
+        );
+        if cfg!(feature = "naw") {
+            assert!(result.is_err());
+            assert!(!scope.name_in_use("s"));
+            assert!(matches!(scope, Cow::Borrowed(_)));
+            return;
+        }
+        result.unwrap();
         assert!(scope.name_in_use("s"));
         assert!(!b.name_in_use("s"));
         assert!(c
@@ -1960,7 +1971,10 @@ mod tests {
         assert!(check("let chosen: T satisfy { true }").is_err());
         assert!(check("let (a: Bool, b: T) satisfy { true }").is_err());
         assert!(check("let (a: Bool, b: Bool) satisfy { true }").is_err());
-        assert!(check("let chosen: Bool satisfy { true }").is_ok());
+        assert_eq!(
+            check("let chosen: Bool satisfy { true }").is_ok(),
+            !cfg!(feature = "naw")
+        );
         assert!(check("let chosen: Bool satisfy { not chosen }").is_err());
         assert!(check("let chosen: Bool satisfy { absent }").is_err());
         assert!(check("let (x: Bool, x: Bool) satisfy { x }").is_err());
