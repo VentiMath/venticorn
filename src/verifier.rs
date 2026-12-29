@@ -540,8 +540,8 @@ pub struct VerificationArgs {
     #[clap(long)]
     fail_fast: bool,
 
-    /// Reject explicit axioms, including those in imported modules.
-    #[clap(long)]
+    // Source policy belongs to the read-only check command.
+    #[clap(skip)]
     strict: bool,
 
     /// Replay saved certificates read-only and export each checked proof to a new file.
