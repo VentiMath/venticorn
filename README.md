@@ -250,7 +250,7 @@ Run these commands in a library with a known source revision. Replace `main` wit
 
 ```sh
 cargo build --locked --release --bin venticorn --bin profile_reverify
-target/release/venticorn reprove main --write-cache
+target/release/venticorn reprove main --save-results
 target/release/profile_reverify main
 ```
 

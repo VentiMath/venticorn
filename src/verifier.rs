@@ -281,7 +281,7 @@ impl Verifier {
             && self.config.cache_policy == CachePolicy::ReadWrite
             && (self.options.line.is_some() || self.target.as_deref() == Some("-"))
         {
-            return Err("--write-cache requires complete modules".into());
+            return Err("--save-results requires complete modules".into());
         }
         if let Some(end) = self.options.range_end {
             if !self.options.line.is_some_and(|start| start <= end)
@@ -473,12 +473,12 @@ impl PreparedVerification<'_> {
 #[derive(Default, clap::Args)]
 pub struct VerificationArgs {
     /// Check unchanged modules even when their source hashes match.
-    #[clap(long)]
-    no_cache_skip: bool,
+    #[clap(long = "ignore-hash", alias = "no-cache-skip")]
+    ignore_hash: bool,
 
     /// Read existing certificates without saving changes.
-    #[clap(long)]
-    no_write_cache: bool,
+    #[clap(long = "read-only", alias = "no-write-cache")]
+    read_only: bool,
 
     /// Stop after the first verification warning.
     #[clap(long)]
@@ -681,10 +681,10 @@ impl VerificationArgs {
             config.cache_policy = CachePolicy::ReadWrite;
             config.check_hashes = self.cache;
         }
-        if self.no_cache_skip || self.strict {
+        if self.ignore_hash || self.strict {
             config.check_hashes = false;
         }
-        if self.no_write_cache && config.cache_policy == CachePolicy::ReadWrite {
+        if self.read_only && config.cache_policy == CachePolicy::ReadWrite {
             config.cache_policy = CachePolicy::ReadOnly;
         }
         if replay {

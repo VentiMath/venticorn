@@ -2155,11 +2155,11 @@ fn reprove_saves_checked_modules_only_on_request() {
     let f = Fixture::new("save_fresh");
     let saved = f.0.join("library/.venticorn-cache/certificates/main.jsonl");
     assert!(!f
-        .cli(&["reprove", "main:2", "--write-cache"])
+        .cli(&["reprove", "main:2", "--save-results"])
         .status
         .success());
     assert!(!saved.exists());
-    let out = f.cli(&["reprove", "main", "--write-cache"]);
+    let out = f.cli(&["reprove", "main", "--save-results"]);
     assert!(
         out.status.success() && text(&out).contains("1 searches performed"),
         "{}",
@@ -2196,7 +2196,7 @@ fn ranges_include_both_boundaries_and_exclude_other_claims() {
     let module = f.0.join("library/ranged.ac");
     fs::write(&module,"theorem first { true }\ntheorem second { true }\ntheorem third { true }\ntheorem fourth { true }").unwrap();
     assert!(f
-        .cli(&["reprove", "ranged", "--write-cache"])
+        .cli(&["reprove", "ranged", "--save-results"])
         .status
         .success());
     for mode in ["verify", "reprove", "reverify"] {
@@ -2212,7 +2212,7 @@ fn ranges_include_both_boundaries_and_exclude_other_claims() {
     }
     assert!(!f.cli(&["select", "ranged:2-3"]).status.success());
     assert!(!f
-        .cli(&["reprove", "ranged:2-3", "--write-cache"])
+        .cli(&["reprove", "ranged:2-3", "--save-results"])
         .status
         .success());
 }
@@ -2225,12 +2225,12 @@ fn writing_one_reproved_module_keeps_its_neighbors_in_the_manifest() {
     let store = dir.join(".venticorn-cache/certificates");
     let other = store.join("other.jsonl");
     assert!(f
-        .cli(&["reprove", "other", "--write-cache"])
+        .cli(&["reprove", "other", "--save-results"])
         .status
         .success());
     let before = fs::read(&other).unwrap();
     assert!(f
-        .cli(&["reprove", "main", "--write-cache"])
+        .cli(&["reprove", "main", "--save-results"])
         .status
         .success());
     let manifest = venticorn::manifest::Manifest::load(&store).unwrap();
@@ -2251,7 +2251,7 @@ fn rebuilding_never_reuses_a_prior_proof_even_when_it_is_valid() {
         if corrupt {
             fs::write(&saved, "malformed proof").unwrap();
         }
-        let out = f.cli(&["reprove", "main", "--write-cache"]);
+        let out = f.cli(&["reprove", "main", "--save-results"]);
         assert!(
             out.status.success() && text(&out).contains("1 searches performed"),
             "{}",
@@ -2262,7 +2262,7 @@ fn rebuilding_never_reuses_a_prior_proof_even_when_it_is_valid() {
     let before = fs::read(&saved).unwrap();
     fs::write(f.0.join("library/main.ac"), "theorem impossible { false }").unwrap();
     assert!(!f
-        .cli(&["reprove", "main", "--write-cache"])
+        .cli(&["reprove", "main", "--save-results"])
         .status
         .success());
     assert_eq!(fs::read(&saved).unwrap(), before);
@@ -2318,7 +2318,7 @@ fn verification_probe_stops_early_and_leaves_the_cache_alone() {
     )
     .unwrap();
     for (fast, count) in [(true, 1), (false, 2)] {
-        let mut args = vec!["verify", "pair", "--no-cache-skip", "--no-write-cache"];
+        let mut args = vec!["verify", "pair", "--ignore-hash", "--read-only"];
         if fast {
             args.push("--fail-fast");
         }
