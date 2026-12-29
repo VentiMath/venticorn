@@ -431,3 +431,55 @@ fn factoring_leaves_boolean_alternatives_to_propositional_reduction() {
         .equality_factorings()
         .is_empty());
 }
+
+impl Clause {
+    // Every variable in a peelable unit belongs to its shared suffix.
+    // A sibling mentioning such a variable would restrict the input
+    // domain, so the pointwise equality would not justify peeling.
+    pub(crate) fn guarded_extensionalities(
+        &self,
+        types: Option<&crate::type_store::TypeStore>,
+    ) -> Vec<Self> {
+        let mut out = vec![];
+        for (i, lit) in self.literals.iter().enumerate() {
+            if !lit.positive || !lit.left.has_any_variable() || !lit.right.has_any_variable() {
+                continue;
+            }
+            let unit = Self {
+                literals: vec![lit.clone()],
+            };
+            let Some(eq) = unit.extensionality_with(|ty, arg| ty.apply(types?, arg)) else {
+                continue;
+            };
+            if self.literals.iter().enumerate().any(|(j, other)| {
+                j != i
+                    && lit
+                        .left
+                        .iter_vars()
+                        .any(|(id, _)| other.left.has_variable(id) || other.right.has_variable(id))
+            }) {
+                continue;
+            }
+            let mut row = self.literals.clone();
+            row[i] = eq;
+            out.push(Self::new(row));
+        }
+        out
+    }
+}
+
+#[test]
+fn extensionality_keeps_independent_guards_and_rejects_shared_inputs() {
+    let guarded = Clause::parse("not c0 or c1(x0) = c2(x0)");
+    assert_eq!(
+        guarded.guarded_extensionalities(None),
+        [Clause::parse("not c0 or c1 = c2")]
+    );
+    for c in [
+        "not c0(x0) or c1(x0) = c2(x0)",
+        "c0 != c3(x0) or c1(x0) = c2(x0)",
+        "not c0 or c1(x0) != c2(x0)",
+    ] {
+        assert!(Clause::parse(c).guarded_extensionalities(None).is_empty());
+    }
+}
