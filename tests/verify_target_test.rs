@@ -3410,3 +3410,32 @@ fn a_parameterized_instance_cannot_assume_its_own_law() {
     );
     assert!(!f.run(&["main", "--reverify"]).status.success());
 }
+
+#[test]
+fn parallel_evaluation_reports_the_same_searches_as_one_worker() {
+    let f = Fixture::new("eval_parallel");
+    let root = f.0.join("library");
+    let dir = root.join(".venticorn-cache/certificates");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(root.join("broken.ac"), "theorem goal { true }").unwrap();
+    for (target, goal) in [("broken", "goal"), ("main", "identity")] {
+        fs::write(
+            dir.join(format!("{target}.jsonl")),
+            format!(r#"{{"goal":"{goal}","proof":["benchmark"]}}"#),
+        )
+        .unwrap();
+    }
+    let run = |jobs: &str| f.cli(&["eval", "-j", jobs]);
+    let serial = run("1");
+    let parallel = run("2");
+    assert!(
+        serial.status.success()
+            && parallel.status.success()
+            && text(&serial).contains("2/2 solved"),
+        "{} {}",
+        text(&serial),
+        text(&parallel)
+    );
+    assert_eq!(serial.stdout, parallel.stdout);
+    assert!(!run("0").status.success());
+}
