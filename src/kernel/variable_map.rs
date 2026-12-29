@@ -122,6 +122,15 @@ impl VariableMap {
         self.match_term(general, special, false)
     }
 
+    /// Match both sides in the pattern's own slot numbering. Each
+    /// orientation starts from an empty map, including after a partial miss.
+    pub fn for_literal(pattern: &Literal, actual: &Literal, flipped: bool) -> Option<Self> {
+        let (a, b) = actual.oriented_terms(!flipped);
+        let mut map = Self::new();
+        (map.match_replacement(&pattern.left, a) && map.match_replacement(&pattern.right, b))
+            .then_some(map)
+    }
+
     // The proof checker matches only towards a known ground instance. Unlike
     // search, no variable in the submitted line can acquire a binding.
     pub(crate) fn match_ground_instance(&mut self, general: &Term, special: &Term) -> bool {
@@ -667,4 +676,20 @@ fn overlapping_input_and_output_slots_have_independent_types() {
         .unwrap();
     assert_eq!(map.get_mapping(0), Some(&Term::parse("true")));
     assert_eq!(map.get_mapping(1), Some(&Term::parse("c1")));
+}
+
+#[test]
+fn two_sides_of_a_nested_match_share_one_specialization() {
+    let pattern = Literal::parse("c0(c1(x0), x1) = c2(x0, x1)");
+    let target = Literal::parse("c0(c1(c3), c4) = c2(c3, c4)");
+    let map = [false, true]
+        .into_iter()
+        .find_map(|f| VariableMap::for_literal(&pattern, &target, f))
+        .unwrap();
+    assert_eq!(map.get_mapping(0), Some(&Term::parse("c3")));
+    assert_eq!(map.get_mapping(1), Some(&Term::parse("c4")));
+    let bad = Literal::parse("c0(c1(c3), c4) = c2(c4, c3)");
+    for flip in [true, false] {
+        assert!(VariableMap::for_literal(&pattern, &bad, flip).is_none());
+    }
 }
