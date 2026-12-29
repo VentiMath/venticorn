@@ -98,6 +98,10 @@ impl KernelContext {
             _ => Err(format!("Cannot convert {} to term", value)),
         }
     }
+    pub(crate) fn register_goal_constants(&mut self, goal: &AcornValue) -> Result<(), String> {
+        self.map.register_goal_constants(goal)
+    }
+
     pub(crate) fn register_value(
         &mut self,
         value: &AcornValue,

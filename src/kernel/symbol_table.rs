@@ -244,6 +244,23 @@ impl SymbolTable {
         Ok(())
     }
 
+    /// Register just the goal's constant identities, in occurrence order.
+    /// Witnesses still have to exist with their exact monomorphic type.
+    pub(crate) fn register_goal_constants(&mut self, goal: &AcornValue) -> Result<(), String> {
+        let mut result = Ok(());
+        goal.for_each_constant(&mut |c| {
+            if result.is_ok() {
+                result = self.register_constant(c, NewConstantType::Local);
+                if result.is_ok() {
+                    for ty in &c.params {
+                        self.add_type(ty);
+                    }
+                }
+            }
+        });
+        result
+    }
+
     /// Register resolved occurrences in the same order as the lowered value.
     pub(crate) fn add_from(
         &mut self,

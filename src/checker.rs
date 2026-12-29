@@ -866,16 +866,9 @@ impl Checker {
         // A direct step may mention a parameter that occurs only in the
         // goal. Make its identity available without assuming its truth or
         // allocating any of the goal's existential witnesses.
-        let mut constants = vec![];
-        negated.find_constants(&|_| true, &mut constants);
-        for constant in constants {
-            symbols
-                .term_from_value(
-                    &AcornValue::Constant(constant),
-                    crate::symbol_table::NewConstantType::Local,
-                )
-                .map_err(CheckError::Normalization)?;
-        }
+        symbols
+            .register_goal_constants(negated)
+            .map_err(CheckError::Normalization)?;
         let mut make_scope = Some(make_scope);
         let mut lexical_scope = None;
         let mut submitted = std::collections::HashSet::new();
