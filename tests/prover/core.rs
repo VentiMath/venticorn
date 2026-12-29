@@ -3283,3 +3283,9 @@ fn test_nested_define_expansion() {
         "#;
     verify_succeeds(text);
 }
+
+#[test]
+fn named_predicates_still_require_evidence_for_their_bodies() {
+    verify_succeeds("type Item: axiom\nlet p: Item -> Bool = axiom\naxiom all(x: Item) { p(x) }\ntheorem named(x: Item) { p(x) }");
+    verify_fails("type Item: axiom\nlet p: Item -> Bool = axiom\ntheorem named(x: Item) { p(x) }");
+}
