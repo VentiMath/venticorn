@@ -501,8 +501,16 @@ impl KernelContext {
         })
     }
 
-    fn validate_statement(value: &AcornValue) -> Result<(), String> {
+    fn validate_proof_types(value: &AcornValue) -> Result<(), String> {
         value.validate()?;
+        if !value.all_types(&|t| !t.has_empty_slot()) {
+            return Err("incomplete type in proof expression".into());
+        }
+        Ok(())
+    }
+
+    fn validate_statement(value: &AcornValue) -> Result<(), String> {
+        Self::validate_proof_types(value)?;
         if !value.is_bool_type() {
             return Err("expected a Boolean proof statement".into());
         }
@@ -512,7 +520,7 @@ impl KernelContext {
     /// Read a closed term using only identities already in this normalizer.
     /// Logical connectives and witness synthesis are outside this format.
     pub fn value_to_exact_term(&self, value: &AcornValue) -> Result<Term, String> {
-        value.validate()?;
+        Self::validate_proof_types(value)?;
         self.bound_term(value, Some(&[]))
     }
 

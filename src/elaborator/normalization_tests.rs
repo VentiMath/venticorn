@@ -2297,3 +2297,16 @@ fn a_closed_equality_supplies_its_own_witness_in_either_order() {
     let reflexive = AcornValue::exists(vec![AcornType::Bool], AcornValue::equals(x.clone(), x));
     assert!(KernelContext::new().proof_condition(&reflexive).is_err());
 }
+
+#[test]
+fn unused_parameters_cannot_hide_an_incomplete_type_in_a_proof() {
+    let k = KernelContext::new();
+    for ty in [
+        AcornType::Empty,
+        AcornType::functional(vec![AcornType::Empty], AcornType::Bool),
+    ] {
+        let v = AcornValue::forall(vec![ty], AcornValue::Bool(true));
+        assert!(k.value_to_exact_clause(&v).is_err());
+        assert!(k.proof_condition(&v).is_err());
+    }
+}
