@@ -181,11 +181,11 @@ impl Certificate {
         value: &AcornValue,
         code: &str,
     ) -> Result<ParsedStep, CheckError> {
-        if let Some((premise, instance)) = symbols
-            .applied_premise(value)
+        if let Some(application) = symbols
+            .checked_application(value)
             .map_err(CheckError::Normalization)?
         {
-            return Ok(ParsedStep::Application { premise, instance });
+            return Ok(ParsedStep::Application(application));
         }
         let invalid = |why: String| {
             CheckError::Normalization(format!("invalid explicit claim {code:?}: {why}"))

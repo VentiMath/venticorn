@@ -12,10 +12,7 @@ pub(crate) enum ParsedStep {
     // Older source proofs can submit a conjunction. Verify all siblings
     // against the same prior facts before admitting any of them.
     Conjunction(Vec<Clause>),
-    Application {
-        premise: Clause,
-        instance: Clause,
-    },
+    Application(crate::elaborator::lowering::CheckedApplication),
 }
 
 /// A universal clause and its argument bindings before printing a ground step.

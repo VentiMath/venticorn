@@ -667,8 +667,8 @@ impl Checker {
         // The proof stores a typed application. The editor should show
         // its ground claim alongside the reason for the universal premise.
         let display = match &step {
-            ParsedStep::Application { instance, .. } if self.reasons.is_some() => {
-                symbols.clause_source(bindings, instance).ok()
+            ParsedStep::Application(application) if self.reasons.is_some() => {
+                symbols.clause_source(bindings, application.instance()).ok()
             }
             _ => None,
         };
@@ -689,8 +689,9 @@ impl Checker {
         let clauses: &[Clause] = match step {
             ParsedStep::Claim(ref clause) => std::slice::from_ref(clause),
             ParsedStep::Conjunction(ref clauses) => clauses,
-            ParsedStep::Application { premise, instance } => {
-                return self.check_application(premise, instance)
+            ParsedStep::Application(application) => {
+                let (premise, instance) = application.into_parts();
+                return self.check_application(premise, instance);
             }
             ParsedStep::Witness { ids } => {
                 let group = ids
