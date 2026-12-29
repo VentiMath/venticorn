@@ -254,17 +254,20 @@ impl Environment {
         }
 
         // Calculate the function value
+        let goals: super::super::super::stack::LocalGoals = Default::default();
         let (param_names, _, arg_types, unbound_value, value_type) =
-            self.bindings.evaluate_scoped_with_tokens(
+            self.bindings.clone().evaluate_scoped_value_in_scope(
                 receiver_params,
                 &ds.type_params,
                 &ds.args,
                 Some(&ds.return_type),
                 &ds.return_value,
                 self_type,
-                Some(&constant_name),
+                Some(GlobalName::new(self.module_id, constant_name.clone())),
+                false,
                 project,
                 Some(&mut self.token_map),
+                Some(goals.clone()),
             )?;
 
         if let Some(receiver_type) = self_type {
@@ -310,10 +313,27 @@ impl Environment {
             all.extend(param_names);
             all
         };
+        let mut obligations = vec![];
+        for (range, value) in goals.take() {
+            let value = value.genericize(receiver_params);
+            // The function is deliberately absent from this environment.
+            self.bindings
+                .validate_references_in(&value, None)
+                .map_err(|e| ds.name_token.error(&e))?;
+            let claim = Proposition::monomorphic(
+                value.to_arbitrary(),
+                Source::anonymous(self.module_id, range, self.depth),
+            )
+            .map_err(|e| ds.name_token.error(&e))?;
+            obligations.push(claim);
+        }
         if let Some(body) = &definition {
             self.bindings
                 .validate_references_in(body, Some((&constant_name, &param_names, &constant_type)))
                 .map_err(|message| ds.name_token.error(&message))?;
+        }
+        for claim in obligations {
+            self.push_node(Node::claim(project, self, claim));
         }
         self.define_constant(
             project,

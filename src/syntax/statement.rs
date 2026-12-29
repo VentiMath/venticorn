@@ -60,6 +60,8 @@ impl Body {
 
 /// A named constant such as `let flag: Bool = true`. Attributes may also define numeric names.
 pub struct LetStatement {
+    /// A proof attached to a local transport expression.
+    pub(crate) proof: Option<Body>,
     pub name_token: Token,
     /// Parameters scoped over both the annotation and the value.
     pub type_params: Vec<TypeParamExpr>,
@@ -562,7 +564,11 @@ fn parse_destructuring(keyword: Token, tokens: &mut TokenIter) -> Result<Stateme
     })
 }
 
-pub(crate) fn parse_let_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statement> {
+pub(crate) fn parse_let_statement(
+    keyword: Token,
+    tokens: &mut TokenIter,
+    local: bool,
+) -> Result<Statement> {
     // Unlike a function specification, pattern arguments have no annotations.
     let next = tokens.peek_nth(1).map(|t| t.token_type);
     if tokens.peek_type() == Some(TokenType::Identifier)
@@ -636,8 +642,19 @@ pub(crate) fn parse_let_statement(keyword: Token, tokens: &mut TokenIter) -> Res
     };
     // Both inferred and annotated bindings have consumed the equals sign.
     tokens.skip_newlines();
-    let (value, last_token) = Expression::parse_value(tokens, Terminator::Is(TokenType::NewLine))?;
+    let end = if local {
+        Terminator::Or(TokenType::NewLine, TokenType::By)
+    } else {
+        Terminator::Is(TokenType::NewLine)
+    };
+    let (value, last_token) = Expression::parse_value(tokens, end)?;
+    let (proof, last_token) = if last_token.token_type == TokenType::By {
+        parse_proof_body(tokens)?
+    } else {
+        (None, last_token)
+    };
     let ls = LetStatement {
+        proof,
         name_token,
         type_params,
         type_expr,
@@ -1274,7 +1291,9 @@ impl Statement {
                 if let Some(ty) = &s.type_expr {
                     head = head.append(": ").append(ty.layout(a));
                 }
-                head.append(" = ").append(s.value.layout(a))
+                head.append(" = ")
+                    .append(s.value.layout(a))
+                    .append(proof(&s.proof))
             }
             Define(s) => a
                 .text("define ")
@@ -1472,7 +1491,7 @@ impl Statement {
                     }
                     TokenType::Let => {
                         let keyword = tokens.next().unwrap();
-                        let s = parse_let_statement(keyword, tokens)?;
+                        let s = parse_let_statement(keyword, tokens, false)?;
                         return Ok((Some(s), None));
                     }
                     TokenType::Axiom => {

@@ -758,7 +758,9 @@ impl Expression {
         let mut statements = Vec::new();
         while tokens.peek_type() == Some(TokenType::Let) {
             let keyword = tokens.expect_token()?;
-            statements.push(crate::statement::parse_let_statement(keyword, tokens)?);
+            statements.push(crate::statement::parse_let_statement(
+                keyword, tokens, true,
+            )?);
             tokens.skip_newlines();
         }
         let (value, end) = Self::parse_value(tokens, Terminator::Is(TokenType::RightBrace))?;

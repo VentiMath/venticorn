@@ -5717,3 +5717,71 @@ theorem local_pair_rebuild_reduces(a: Nat, b: Nat) {
 "#,
     );
 }
+
+#[test]
+fn local_transport_uses_the_branch_premise() {
+    check_fresh_replay(
+        "t9",
+        r#"
+type Nat: axiom
+
+structure Box[n: Nat] {
+    value: Nat
+}
+
+axiom branch_equal(p: Bool, n: Nat, k: Nat) {
+    p implies n = k
+}
+
+define local_transport_if_with_proof(p: Bool, n: Nat, k: Nat, box: Box[n], fallback: Nat) -> Nat {
+    if p {
+        let y: Box[k] = transport box by {
+            branch_equal(p, n, k)
+        }
+        y.value
+    } else {
+        fallback
+    }
+}
+
+theorem local_transport_if_with_proof_then(
+    p: Bool,
+    n: Nat,
+    k: Nat,
+    box: Box[n],
+    fallback: Nat
+) {
+    p implies local_transport_if_with_proof(p, n, k, box, fallback) = box.value
+}
+"#,
+    );
+}
+
+#[test]
+fn local_transport_can_cite_an_index_equality() {
+    check_fresh_replay(
+        "t10",
+        r#"
+type Nat: axiom
+
+structure Box[n: Nat] {
+    value: Nat
+}
+
+axiom all_equal(n: Nat, k: Nat) {
+    n = k
+}
+
+define local_transport_with_proof(n: Nat, k: Nat, box: Box[n]) -> Nat {
+    let y: Box[k] = transport box by {
+        all_equal(n, k)
+    }
+    y.value
+}
+
+theorem local_transport_with_proof_value(n: Nat, k: Nat, box: Box[n]) {
+    local_transport_with_proof(n, k, box) = box.value
+}
+"#,
+    );
+}

@@ -3027,6 +3027,7 @@ impl BindingMap {
             false,
             project,
             tokens,
+            None,
         )
     }
 
@@ -3042,6 +3043,7 @@ impl BindingMap {
         shadow: bool,
         project: &Project,
         mut tokens: Option<&mut TokenMap<TokenInfo>>,
+        goals: Option<super::stack::LocalGoals>,
     ) -> elaboration::Result<(
         Vec<TypeParam>,
         Vec<String>,
@@ -3118,6 +3120,9 @@ impl BindingMap {
         let value = if value_expr.is_axiom() {
             None
         } else {
+            if let Some(goals) = goals {
+                stack.collect_goals(goals);
+            }
             let mut evaluator = Evaluator::for_scope(project, self, tokens);
             if let (Some(name), Some(target)) = (&function_name, receiver_type) {
                 if matches!(name.local_name, LocalName::Instance(..)) {

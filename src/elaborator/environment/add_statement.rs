@@ -1869,6 +1869,7 @@ impl Environment {
                 function.is_none(),
                 project,
                 Some(&mut self.token_map),
+                None,
             )?;
         let condition = condition.ok_or_else(|| expr.error("missing condition"))?;
         condition.check_type(Some(&AcornType::Bool), expr)?;
