@@ -3144,3 +3144,27 @@ theorem argument_order[Z,A](f: A -> Z, g: Z -> A) {
 "#,
     );
 }
+
+#[test]
+fn satisfy_keeps_nested_structure_type_arguments_in_order() {
+    check_fresh_replay(
+        "4288_0",
+        r#"
+structure Inner[O, M] {
+    a: M -> O
+}
+
+structure Outer[O, M] {
+    first: Inner[O, M]
+}
+
+let make_outer[O, M](i: Inner[O, M]) -> result: Outer[O, M] satisfy {
+    result = Outer.new(i)
+}
+
+theorem make_outer_first[O, M](i: Inner[O, M]) {
+    make_outer(i).first = i
+}
+"#,
+    );
+}
