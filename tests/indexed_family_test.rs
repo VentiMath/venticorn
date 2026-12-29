@@ -212,3 +212,64 @@ fn inference_rejects_mismatched_family_indices_and_unrelated_values() {
     e.bad("let bad: Bool = same(x,y)");
     e.bad("let wrong: Bool = same[Bool,v](x,x)");
 }
+
+#[test]
+fn a_nested_union_predicate_leaves_a_specialized_instance_obligation() {
+    let mut project = venticorn::project::Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+define big_union_contains[T](c: Set[T] -> Bool, x: T) -> Bool {
+    exists(s: Set[T]) {
+        c(s) and s.contains(x)
+    }
+}
+
+define big_union[T](c: Set[T] -> Bool) -> Set[T] {
+    Set[T].new(big_union_contains(c))
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+
+    open_big_union(c: Set[T] -> Bool) {
+        (forall(s: Set[T]) { c(s) implies T.is_open(s) })
+            implies T.is_open(big_union(c))
+    }
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
+    let is_open: Set[Subspace[T, a]] -> Bool = function(u: Set[Subspace[T, a]]) {
+        exists(v: Set[T]) {
+            T.is_open(v) and u = Set[Subspace[T, a]].new(function(x: Subspace[T, a]) {
+                v.contains(x.value)
+            })
+        }
+    }
+}
+"#,
+    );
+    let module = project.expect_ok("main");
+    let env = project.get_env_by_id(module).unwrap();
+    let mut goals = env.iter_goals();
+    let law = goals.next().unwrap().goal().unwrap();
+    assert!(goals.next().is_none());
+    law.value().validate().unwrap();
+    assert!(!law.value().is_generic());
+    let mut unions = vec![];
+    law.value().find_constants(
+        &|c| c.name.local_name.to_string() == "big_union",
+        &mut unions,
+    );
+    assert_eq!(unions.len(), 1, "{}", law.value());
+}
