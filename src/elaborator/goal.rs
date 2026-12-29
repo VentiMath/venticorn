@@ -95,6 +95,9 @@ impl Goal {
         last_line: u32,
     ) -> Result<Self, String> {
         use crate::code_generator::Error;
+        if proposition.has_generic() {
+            return Err("goal still contains unresolved type parameters".into());
+        }
         let name = match proposition.theorem_name() {
             Some(name) => name.to_string(),
             None => match env.bindings.value_to_code(&proposition.value) {
