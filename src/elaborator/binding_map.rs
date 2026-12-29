@@ -39,6 +39,8 @@ pub(crate) enum MemberResolution<'a> {
 /// Expression checking borrows this state through the evaluator.
 #[derive(Clone)]
 pub struct BindingMap {
+    /// Lexical family parameters, never exported as module-level declarations.
+    pub(crate) index_binders: HashMap<String, (AcornType, AcornType)>,
     /// The module all these names are in.
     module_id: ModuleId,
     /// Tiny declaration positions avoid storing a complete binding map on every node.
@@ -284,6 +286,7 @@ impl BindingMap {
     pub fn new(module: ModuleId) -> Self {
         assert_ne!(module, ModuleId::UNUSED);
         let mut answer = BindingMap {
+            index_binders: HashMap::new(),
             module_id: module,
             position: 0,
             name_positions: HashMap::new(),
@@ -666,9 +669,6 @@ impl BindingMap {
 
     /// Retain complete ordered bounds separately from preferred family spelling.
     pub fn add_type_family(&mut self, name: &str, params: Vec<TypeParam>) -> PotentialType {
-        if params.is_empty() {
-            return PotentialType::Resolved(self.add_data_type(name));
-        }
         self.add_indexed_family(name, params, vec![])
     }
 
@@ -678,6 +678,9 @@ impl BindingMap {
         params: Vec<TypeParam>,
         indices: Vec<AcornType>,
     ) -> PotentialType {
+        if params.is_empty() {
+            return PotentialType::Resolved(self.add_data_type(name));
+        }
         let potential = PotentialType::Unresolved(UnresolvedType {
             indices,
             datatype: Datatype::new(self.module_id, name.into()),
@@ -760,6 +763,26 @@ impl BindingMap {
 
     /// Introduce a complete descriptor without reconstructing its canonical class bound.
     /// Panics if the name is already bound, like the compatibility constructors above.
+    pub(crate) fn bind_family_formals(
+        &mut self,
+        formals: &[TypeParam],
+        indices: &[AcornType],
+    ) -> Vec<AcornType> {
+        let actuals = formals
+            .iter()
+            .map(|p| self.add_arbitrary_type_param(p.clone()))
+            .collect::<Vec<_>>();
+        for (p, t) in formals.iter().rev().zip(indices.iter().rev()) {
+            let key = p
+                .name
+                .strip_prefix("$index.")
+                .expect("expected value binder");
+            self.index_binders
+                .insert(key.into(), (t.clone(), AcornType::Arbitrary(p.clone())));
+        }
+        actuals
+    }
+
     pub fn add_arbitrary_type_param(&mut self, param: TypeParam) -> AcornType {
         let name = param.name.clone();
         let arbitrary = AcornType::Arbitrary(param);
@@ -1807,6 +1830,9 @@ impl BindingMap {
 
     /// Data types that come from type parameters get removed when they go out of scope.
     pub fn remove_data_type(&mut self, name: &str) {
+        if let Some(value) = name.strip_prefix("$index.") {
+            self.index_binders.remove(value);
+        }
         self.name_positions.remove(name);
         match self.typename_to_type.remove(name) {
             Some(PotentialType::Resolved(t)) => {
