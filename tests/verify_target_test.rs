@@ -7097,3 +7097,32 @@ let after[L: Late]: L -> L = function(x: L) { x.identity(true) }
     let r = f.run(&["--no-cache", "main"]);
     assert!(r.status.success(), "{}", text(&r));
 }
+
+#[test]
+fn surface_directories_replace_the_fallback_and_do_not_publish_proofs() {
+    let f = Fixture::new("configured_drafts");
+    let root = f.0.join("library");
+    for d in ["src", "pending", "drafts"] {
+        fs::create_dir(root.join(d)).unwrap();
+    }
+    fs::write(
+        root.join("acorn.toml"),
+        "[check]\nsurface_check_dirs = [\"drafts\"]",
+    )
+    .unwrap();
+    fs::write(
+        root.join("pending/broken.ac"),
+        "theorem invalid { unknown }",
+    )
+    .unwrap();
+    fs::write(root.join("drafts/todo.ac"), "theorem open { false }").unwrap();
+    let r = f.cli(&["check"]);
+    assert!(
+        r.status.success() && text(&r).contains("1 pending goals elaborated"),
+        "{}",
+        text(&r)
+    );
+    assert!(!root.join("drafts/certs").exists());
+    fs::write(root.join("acorn.toml"), "surface_check_dirs = [\"src\"]").unwrap();
+    assert_eq!(f.cli(&["check"]).status.code(), Some(1));
+}

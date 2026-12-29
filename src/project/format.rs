@@ -13,6 +13,29 @@ impl Project {
             doc.get(KEY).and_then(|v| v.as_integer()) == Some(i64::from(FORMAT))
         })
     }
+    pub(super) fn surface_directories(&self) -> Result<Vec<PathBuf>, LoadError> {
+        let Some((path, doc)) = self.format_config().map_err(LoadError)? else {
+            return Ok(vec![]);
+        };
+        let root = path.parent().unwrap();
+        let Some(item) = doc
+            .get("surface_check_dirs")
+            .or_else(|| doc.get("check")?.get("surface_check_dirs"))
+        else {
+            return Ok(vec![root.join("pending")]);
+        };
+        let dirs = item
+            .as_array()
+            .ok_or_else(|| LoadError("surface_check_dirs must be an array of strings".into()))?;
+        dirs.iter()
+            .map(|item| {
+                let s = item.as_str().filter(|s| !s.is_empty()).ok_or_else(|| {
+                    LoadError("surface_check_dirs requires nonempty paths".into())
+                })?;
+                Ok(root.join(s))
+            })
+            .collect()
+    }
     fn format_config(&self) -> Result<Option<(PathBuf, DocumentMut)>, String> {
         let root = if self.src_dir.ends_with("src") {
             self.src_dir.parent().unwrap_or(&self.src_dir)

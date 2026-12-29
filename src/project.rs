@@ -636,14 +636,16 @@ impl Project {
         if !self.src_dir.ends_with("src") {
             return Ok(());
         }
-        let Some(root) = self
-            .src_dir
-            .parent()
-            .filter(|r| r.join("acorn.toml").is_file())
-        else {
-            return Ok(());
-        };
-        let pending = root.join("pending");
+        for dir in self.surface_directories()? {
+            self.load_surface_directory(&dir, explicit)?;
+        }
+        Ok(())
+    }
+    fn load_surface_directory(
+        &mut self,
+        pending: &Path,
+        explicit: Option<&Path>,
+    ) -> Result<(), LoadError> {
         match pending.symlink_metadata() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e.into()),
@@ -656,6 +658,11 @@ impl Project {
             _ => {}
         }
         let pending = pending.canonicalize()?;
+        if pending.starts_with(&self.src_dir) || self.src_dir.starts_with(&pending) {
+            return Err(LoadError(
+                "surface_check_dirs cannot overlap verified sources".into(),
+            ));
+        }
         let mut files = Vec::new();
         if let Some(file) = explicit {
             let path = file.canonicalize()?;
