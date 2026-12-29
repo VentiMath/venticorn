@@ -1494,3 +1494,16 @@ fn replay_function_witness_with_the_exact_open_condition() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn sparse_witness_ids_follow_first_use_even_across_user_names() {
+    let mut env = crate::environment::Environment::test();
+    env.add("let s1: Bool = axiom");
+    let mut generator = CodeGenerator::new(&env.bindings);
+    for (id, expected) in [(34, "s0"), (2, "s2"), (34, "s0"), (99, "s3")] {
+        assert_eq!(
+            generator.reserve_witness(id, &AcornType::Bool).unwrap(),
+            expected
+        );
+    }
+}
