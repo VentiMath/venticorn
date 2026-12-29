@@ -25,13 +25,13 @@ impl EmittedClaims {
 /// and a shared record of claims already printed on the current proof path.
 pub(crate) struct ProofRenderer<'a> {
     generator: CodeGenerator<'a>,
-    normalizer: &'a crate::normalizer::Normalizer,
+    normalizer: &'a crate::kernel::kernel_context::KernelContext,
     emitted: EmittedClaims,
 }
 impl<'a> ProofRenderer<'a> {
     pub(crate) fn new(
         bindings: &'a BindingMap,
-        normalizer: &'a crate::normalizer::Normalizer,
+        normalizer: &'a crate::kernel::kernel_context::KernelContext,
     ) -> Self {
         Self {
             generator: CodeGenerator::new(bindings),
@@ -354,7 +354,7 @@ impl<'a> CodeGenerator<'a> {
     fn witness_order<'n>(
         &self,
         ids: &[crate::atom::AtomId],
-        normalizer: &'n crate::normalizer::Normalizer,
+        normalizer: &'n crate::kernel::kernel_context::KernelContext,
     ) -> Result<Vec<&'n crate::normalizer::SyntheticDefinition>, Error> {
         let mut order = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -397,7 +397,7 @@ impl<'a> CodeGenerator<'a> {
     fn define_witnesses(
         &mut self,
         ids: &[crate::atom::AtomId],
-        normalizer: &crate::normalizer::Normalizer,
+        normalizer: &crate::kernel::kernel_context::KernelContext,
         output: &mut Vec<String>,
     ) -> Result<(), Error> {
         for group in self.witness_order(ids, normalizer)? {
@@ -411,7 +411,7 @@ impl<'a> CodeGenerator<'a> {
 
     fn witness_condition(
         group: &crate::normalizer::SyntheticDefinition,
-        normalizer: &crate::normalizer::Normalizer,
+        normalizer: &crate::kernel::kernel_context::KernelContext,
     ) -> Result<AcornValue, Error> {
         let first = group.ids()[0];
         let condition = normalizer
@@ -436,7 +436,7 @@ impl<'a> CodeGenerator<'a> {
     fn clause_witnesses(
         &mut self,
         clause: &crate::clause::Clause,
-        normalizer: &crate::normalizer::Normalizer,
+        normalizer: &crate::kernel::kernel_context::KernelContext,
         lines: &mut Vec<String>,
     ) -> Result<(), Error> {
         if !clause.has_synthetic() {
@@ -1040,7 +1040,7 @@ fn a_witness_condition_preserves_functions_declared_in_its_group() {
     let project = crate::project::Project::new_mock();
     let mut env = crate::environment::Environment::new_test();
     env.add("type Elem: axiom\nlet f: Elem -> Elem = axiom\nlet a: Elem = axiom\nlet p: (Elem, Elem -> Elem) -> Bool = axiom");
-    let mut n = crate::normalizer::Normalizer::new();
+    let mut n = crate::kernel::kernel_context::KernelContext::new();
     let value = crate::checker::Checker::evaluate_source(
         "exists(x: Elem) { p(x, f) } and p(a, function(i: Elem) { f(i) })",
         &project,
@@ -1063,9 +1063,11 @@ fn a_witness_condition_preserves_functions_declared_in_its_group() {
 fn rendered_choice(
     env: &crate::environment::Environment,
     source: &str,
-) -> (String, crate::normalizer::Normalizer) {
+) -> (String, crate::kernel::kernel_context::KernelContext) {
     let project = crate::project::Project::new_mock();
-    let mut n = crate::normalizer::Normalizer::with_scope(env.bindings.proof_scope().clone());
+    let mut n = crate::kernel::kernel_context::KernelContext::with_scope(
+        env.bindings.proof_scope().clone(),
+    );
     let value = crate::checker::Checker::evaluate_source(source, &project, &env.bindings).unwrap();
     n.normalize_value(&value, true).unwrap();
     let mut generator = CodeGenerator::new(&env.bindings);

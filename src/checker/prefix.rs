@@ -1,8 +1,8 @@
 //! Reuse premises along the exact lexical path of one immutable build.
 use super::{CheckError, Checker};
 use crate::block::{Node, NodeCursor};
+use crate::kernel::kernel_context::KernelContext;
 use crate::module::ModuleId;
-use crate::normalizer::Normalizer;
 use crate::project::Project;
 use crate::proof_scope::ProofScope;
 use crate::proof_step::Truthiness;
@@ -27,7 +27,7 @@ pub(crate) struct ReplayCache<'p> {
 struct Local {
     nodes: Vec<(usize, Truthiness)>,
     definitions: Vec<(ModuleId, Range)>,
-    symbols: Normalizer,
+    symbols: KernelContext,
     checker: Checker,
 }
 
@@ -37,7 +37,7 @@ struct Prefix {
     module: ModuleId,
     end: usize,
     definitions: Vec<(ModuleId, Range)>,
-    symbols: Normalizer,
+    symbols: KernelContext,
     checker: Checker,
 }
 
@@ -61,7 +61,7 @@ impl<'p> ReplayCache<'p> {
         node: &NodeCursor<'_>,
         scope: &ProofScope,
         goal: &Source,
-    ) -> Result<Option<(Normalizer, Checker, usize)>, CheckError> {
+    ) -> Result<Option<(KernelContext, Checker, usize)>, CheckError> {
         let (env, end) = node.module_position();
         if !std::ptr::eq(project, self.project)
             || !project
@@ -107,7 +107,7 @@ impl<'p> ReplayCache<'p> {
             module: env.module_id,
             end: 0,
             definitions: Vec::new(),
-            symbols: Normalizer::with_scope(scope.clone()),
+            symbols: KernelContext::with_scope(scope.clone()),
             checker: Checker::new(),
         });
         let origin = (goal.module, goal.range);

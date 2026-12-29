@@ -450,7 +450,7 @@ impl Certificate {
         declaration: &crate::statement::VariableSatisfyStatement,
         project: &Project,
         bindings: &BindingMap,
-        premises: &crate::normalizer::Normalizer,
+        premises: &crate::kernel::kernel_context::KernelContext,
     ) -> Result<(Vec<(String, AcornType)>, Option<Vec<crate::atom::AtomId>>), CheckError> {
         let evaluator = crate::evaluator::Evaluator::for_scope(project, bindings, None);
         let mut stack = crate::stack::Stack::new();
@@ -498,8 +498,8 @@ impl Certificate {
         code: &str,
         project: &Project,
         bindings: &mut Cow<'_, BindingMap>,
-        premises: Option<&crate::normalizer::Normalizer>,
-        symbols: &mut crate::normalizer::Normalizer,
+        premises: Option<&crate::kernel::kernel_context::KernelContext>,
+        symbols: &mut crate::kernel::kernel_context::KernelContext,
     ) -> Result<ParsedStep, CheckError> {
         use crate::statement::{Statement, StatementInfo};
         let statement = Statement::parse_str_with_options(code, true)?;
@@ -620,7 +620,7 @@ impl CertificateStep {
     pub(crate) fn from_evidence(
         clause: &crate::clause::Clause,
         reason: crate::checker::StepReason,
-        symbols: &crate::normalizer::Normalizer,
+        symbols: &crate::kernel::kernel_context::KernelContext,
         bindings: &BindingMap,
     ) -> Self {
         let statement = symbols
