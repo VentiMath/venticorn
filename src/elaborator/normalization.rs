@@ -678,7 +678,8 @@ impl KernelContext {
         );
     }
 
-    /// Use the same lowering and witness allocation order for facts and queries.
+    /// Normalize closed lambda applications before allocating clause symbols.
+    /// Queries and facts must follow the same order for their witness keys.
     fn lower_value(
         &mut self,
         value: &AcornValue,
@@ -691,7 +692,9 @@ impl KernelContext {
         // Clausifier reduces calls introduced by pointwise comparison in scope.
         let expanded;
         let value = if value.contains_lambda() {
-            expanded = value.clone().expand_lambdas(0);
+            expanded = crate::elaborator::to_term::normalize_term(
+                &crate::elaborator::to_term::to_term(value)?,
+            )?;
             &expanded
         } else {
             value
