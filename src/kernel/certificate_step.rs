@@ -25,6 +25,19 @@ pub(crate) struct Application<'a> {
 }
 
 impl Application<'_> {
+    /// Retain all literal positions until the generic premise has been checked.
+    pub(crate) fn specialize(&self) -> Result<Clause, String> {
+        self.check_scope()?;
+        let ground = self
+            .substitution
+            .specialize_for_replay(self.premise)
+            .ok_or_else(|| self.substitution_error())?;
+        if ground.has_any_variable() {
+            return Err("unbound variable in premise".into());
+        }
+        Ok(ground)
+    }
+
     /// No substitution may escape its inference scope, including bindings
     /// for unused slots. The normalizer checks used slots against the premise.
     pub(crate) fn check_scope(&self) -> Result<(), String> {
