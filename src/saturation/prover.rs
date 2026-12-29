@@ -121,6 +121,8 @@ impl ProverParams {
         shallow_only: false,
     };
     pub const TEST: Self = Self {
+        // Leave enough headroom for a shallow test on a slower machine.
+        seconds: 0.5,
         shallow_only: true,
         ..Self::QUICK
     };
