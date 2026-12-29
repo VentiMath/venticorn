@@ -580,14 +580,15 @@ mod trace_tests {
     }
 
     #[test]
-    fn boolean_reduction_cannot_erase_the_last_use_of_a_raw_binder() {
+    fn boolean_reduction_requires_evidence_for_disappearing_binders() {
         use crate::term::{Term, BOOL};
         let var = |i| Term::atom(BOOL, Atom::Variable(i));
-        for (id, expected) in [(0, true), (2, false)] {
+        let opaque = Term::atom(crate::term::ClosedType::new(4), Atom::Variable(2));
+        for (guard, expected) in [(var(0), true), (var(2), true), (opaque, false)] {
             let clause = Clause {
                 literals: vec![
                     Literal::equals(var(0), var(1)),
-                    Literal::not_equals(var(id), var(id)),
+                    Literal::not_equals(guard.clone(), guard),
                 ],
             };
             for polarity in [true, false] {

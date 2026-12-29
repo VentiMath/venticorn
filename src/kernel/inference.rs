@@ -20,11 +20,15 @@ impl Clause {
         }
         // Both pivot operands survive the split. A raw bystander,
         // however, can disappear during normalization (x != x). Never
-        // discard its last binder without a term of that type. Normalized
-        // search inputs have already removed these literals.
+        // discard its last binder without independent evidence. Bool
+        // always has true. For other types retain the guard, even when
+        // another impossible literal mentions the same variable.
         for lit in &self.literals {
             if lit.is_impossible()
-                && lit.left.iter_vars().any(|(id, _)| {
+                && lit.left.iter_vars().any(|(id, ty)| {
+                    if ty == crate::term::BOOL {
+                        return false;
+                    }
                     !self.literals.iter().any(|other| {
                         !other.is_impossible()
                             && (other.left.has_variable(id) || other.right.has_variable(id))
