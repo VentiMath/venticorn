@@ -45,6 +45,18 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Export library declarations as JSON Lines with an index.
+    Export {
+        /// Directory for index.json and per-module JSON Lines files.
+        #[arg(long, default_value = "export")]
+        output_dir: PathBuf,
+        /// Include only this module.
+        #[arg(long)]
+        module: Option<String>,
+        /// Indent the JSON index. Each declaration remains one line.
+        #[arg(long)]
+        pretty: bool,
+    },
     /// List library modules in import order without verifying them.
     List,
     /// List citation statements in source order without running proof search.
@@ -141,6 +153,24 @@ fn main() -> ExitCode {
     let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
     let mut supplied = None;
     match args.command {
+        Some(Command::Export {
+            output_dir,
+            module,
+            pretty,
+        }) => {
+            return match venticorn::exporter::export(
+                args.verification.library(),
+                &output_dir,
+                module.as_deref(),
+                pretty,
+            ) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("Could not export library. {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Some(Command::Citations) => {
             return match list_citations(args.verification.library()) {
                 Ok(()) => ExitCode::SUCCESS,

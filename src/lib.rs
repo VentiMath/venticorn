@@ -24,6 +24,7 @@ pub mod constant_name;
 pub use kernel::display;
 pub use saturation::dataset;
 pub mod doc_generator;
+pub mod exporter;
 pub use elaborator::environment;
 pub use elaborator::evaluator;
 pub use elaborator::fact;
