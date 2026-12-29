@@ -5048,7 +5048,24 @@ impl BindingMap {
         }
         let mut names: Vec<_> = self.constant_definitions.keys().collect();
         names.sort_unstable();
-        for name in names {
+        self.construct_value(ty, &names, &mut Vec::new())
+    }
+
+    fn construct_value(
+        &self,
+        ty: &AcornType,
+        names: &[&LocalName],
+        path: &mut Vec<AcornType>,
+    ) -> Option<AcornValue> {
+        if *ty == AcornType::Bool {
+            return Some(AcornValue::Bool(true));
+        }
+        // Generic constructors can increase the size of their own type arguments.
+        // Stop cyclic and expanding requests without treating failure as evidence.
+        if path.contains(ty) || path.len() >= 16 {
+            return None;
+        }
+        for &name in names {
             if !matches!(name, LocalName::Unqualified(_) | LocalName::Attribute(..))
                 || self.hidden_at_goal(&name.to_string())
             {
@@ -5057,6 +5074,65 @@ impl BindingMap {
             if let Some(PotentialValue::Resolved(value)) = self.value_ref(name) {
                 if value.is_type(ty) && matches!(value, AcornValue::Constant(_)) {
                     return Some(value.clone());
+                }
+            }
+        }
+        let origin = crate::token::TokenType::True.generate();
+        for &name in names {
+            if self.hidden_at_goal(&name.to_string()) || !matches!(name, LocalName::Attribute(..)) {
+                continue;
+            }
+            let info = self.stored_info(name)?;
+            if info.constructor.is_none() {
+                continue;
+            }
+            let Some(provider) = self.value_ref(name) else {
+                continue;
+            };
+            let candidate = match provider {
+                PotentialValue::Resolved(v) => v.clone(),
+                PotentialValue::Unresolved(decl) => {
+                    let result = match &decl.generic_type {
+                        AcornType::Function(f) => f.return_type.as_ref(),
+                        t => t,
+                    };
+                    let mut map = HashMap::new();
+                    if !result.match_instance_in_scope(ty, &mut map, self.proof_scope()) {
+                        continue;
+                    }
+                    let Some(actuals) = decl
+                        .params
+                        .iter()
+                        .map(|p| map.get(&p.name).cloned())
+                        .collect::<Option<Vec<_>>>()
+                    else {
+                        continue;
+                    };
+                    let Ok(v) = decl.resolve(&origin, actuals, self.proof_scope()) else {
+                        continue;
+                    };
+                    v
+                }
+            };
+            if candidate.is_type(ty) {
+                return Some(candidate);
+            }
+            let AcornType::Function(f) = candidate.get_type() else {
+                continue;
+            };
+            if f.return_type.as_ref() != ty {
+                continue;
+            }
+            path.push(ty.clone());
+            let args = f
+                .arg_types
+                .iter()
+                .map(|arg| self.construct_value(arg, names, path))
+                .collect::<Option<Vec<_>>>();
+            path.pop();
+            if let Some(args) = args {
+                if let Ok(value) = candidate.check_apply(args, Some(ty), &origin) {
+                    return Some(value);
                 }
             }
         }
@@ -5078,4 +5154,21 @@ fn inhabitants_must_be_visible_values_of_the_exact_type() {
         Some(AcornValue::Bool(true))
     );
     assert!(before.find_inhabitant(&AcornType::Empty).is_none());
+}
+
+#[test]
+fn constructing_a_family_value_requires_all_of_its_fields() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("inductive Boxed[T] {\n    pack(T)\n}\ntype Item: axiom\nlet flag: Boxed[Bool] -> Bool = axiom\nlet missing: Boxed[Item] -> Bool = axiom");
+    let arg = |name| {
+        let AcornType::Function(f) = env.bindings.get_type_for_constant_name(name).unwrap() else {
+            panic!()
+        };
+        f.arg_types[0].clone()
+    };
+    let ty = arg("flag");
+    let v = env.bindings.find_inhabitant(&ty).unwrap();
+    assert_eq!(v.get_type(), ty);
+    assert!(env.bindings.value_to_code(&v).unwrap().contains("pack"));
+    assert!(env.bindings.find_inhabitant(&arg("missing")).is_none());
 }
