@@ -85,6 +85,13 @@ impl Project {
         Err(format!("module '{name}' is private to its package"))
     }
 
+    pub(super) fn is_interface(&self, module: &ModuleRef) -> bool {
+        matches!(module, ModuleRef::Name(_))
+            && self.path_from_module_ref(module).is_some_and(|path| {
+                path.ends_with("interface.ac") && path.parent() != Some(self.src_dir.as_path())
+            })
+    }
+
     pub(super) fn prepare_package_source(
         &self,
         path: &Path,
@@ -107,6 +114,19 @@ impl Project {
             }
             if matches!(&s.statement, StatementInfo::Theorem(t) if t.lemma) {
                 return Err(s.error("interface.ac cannot contain lemmas"));
+            }
+            let members = match &s.statement {
+                StatementInfo::Attributes(a) => a.body.statements.as_slice(),
+                _ => std::slice::from_ref(&*s),
+            };
+            for member in members {
+                if matches!(&member.statement,StatementInfo::FunctionSatisfy(f) if f.body.is_some())
+                    || matches!(&member.statement,StatementInfo::VariableSatisfy(f) if f.proof.is_some())
+                {
+                    return Err(
+                        member.error("interface let-satisfy declarations cannot have proof bodies")
+                    );
+                }
             }
             let items = signatures(s);
             if items.is_empty() && !matches!(s.statement, StatementInfo::Attributes(_)) {
