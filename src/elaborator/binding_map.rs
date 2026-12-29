@@ -75,6 +75,9 @@ pub struct BindingMap {
     instance_scopes: Arc<HashMap<(String, Typeclass), String>>,
     /// Captured lexical membership authority and import frontier for proof construction.
     proof_scope: ProofScope,
+    /// Only closed top-level declarations travel to other modules. Block
+    /// parameters and inferred local witnesses belong to the lexical scope.
+    exported_inputs: Arc<std::collections::BTreeSet<AcornType>>,
 
     /// Formatting metadata only; evaluation always consults the canonical owner.
     imported_instance_members: HashMap<(ModuleId, String), Typeclass>,
@@ -304,6 +307,7 @@ impl BindingMap {
             typeclass_definitions: Arc::default(),
             instance_scopes: Arc::default(),
             proof_scope: ProofScope::default(),
+            exported_inputs: Default::default(),
             imported_instance_members: HashMap::new(),
             imported_inference_prefixes: HashMap::new(),
             definition_ranges: HashMap::new(),
@@ -1980,7 +1984,23 @@ impl BindingMap {
         }
     }
 
+    pub(crate) fn record_exported_input(&mut self, ty: &AcornType) {
+        if matches!(ty, AcornType::Data(..))
+            && !ty.has_arbitrary()
+            && !ty.has_generic()
+            && !ty.has_open_index()
+        {
+            Arc::make_mut(&mut self.exported_inputs).insert(ty.clone());
+        }
+    }
+
     pub(crate) fn import_instance_members(&mut self, owner: &BindingMap) {
+        for ty in owner.exported_inputs.iter() {
+            if !self.exported_inputs.contains(ty) {
+                self.proof_scope.record_input(ty);
+                Arc::make_mut(&mut self.exported_inputs).insert(ty.clone());
+            }
+        }
         self.proof_scope.include_memberships(&owner.proof_scope);
         // Preserve the original implementation module through re-exports.
         // This index controls spelling only. Proof authority comes from the scope.
@@ -5447,4 +5467,23 @@ fn option_aliases_do_not_require_a_payload_to_supply_none() {
     assert!(value.is_type(&sig.arg_types[0]));
     assert!(value.to_string().contains("none"));
     assert!(env.bindings.find_inhabitant(&AcornType::Empty).is_none());
+}
+
+#[test]
+fn imported_domains_require_a_closed_module_declaration() {
+    let item = AcornType::Data(Datatype::new(ModuleId(3), "Item".into()), vec![]);
+    let mut owner = BindingMap::new(ModuleId(3));
+    owner.bind_parameter("local", item.clone());
+    let mut consumer = BindingMap::new(ModuleId(4));
+    consumer.import_instance_members(&owner);
+    assert!(!consumer.proof_scope.inhabited(&item));
+    owner.record_exported_input(&AcornType::functional(vec![AcornType::Bool], item.clone()));
+    consumer.import_instance_members(&owner);
+    assert!(!consumer.proof_scope.inhabited(&item));
+    owner.record_exported_input(&item);
+    consumer.import_instance_members(&owner);
+    assert!(consumer.proof_scope.inhabited(&item));
+    let mut downstream = BindingMap::new(ModuleId(5));
+    downstream.import_instance_members(&consumer);
+    assert!(downstream.proof_scope.inhabited(&item));
 }
