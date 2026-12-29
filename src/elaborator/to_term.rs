@@ -352,12 +352,63 @@ fn binary_head(op: BinaryOp) -> (Logic, bool) {
     }
 }
 
+/// Clean up Boolean subterms in a checked value. Keep binder levels and
+/// connective order intact. De Morgan expansion belongs to clausification.
+fn normalize_boolean_terms(value: &mut Value) {
+    use Value::*;
+    match value {
+        Variable(..) | Constant(_) | Bool(_) => {}
+        Application(app) => {
+            normalize_boolean_terms(&mut app.function);
+            for arg in &mut app.args {
+                normalize_boolean_terms(arg);
+            }
+        }
+        Lambda(_, body) | ForAll(_, body) | Exists(_, body) | Try(body, _) => {
+            normalize_boolean_terms(body)
+        }
+        Not(body) => {
+            normalize_boolean_terms(body);
+            if let Not(inner) = body.as_mut() {
+                *value = std::mem::replace(inner.as_mut(), Bool(false));
+            }
+        }
+        Binary(_, x, y) => {
+            normalize_boolean_terms(x);
+            normalize_boolean_terms(y);
+        }
+        IfThenElse(c, x, y) => {
+            normalize_boolean_terms(c);
+            normalize_boolean_terms(x);
+            normalize_boolean_terms(y);
+        }
+        Match(scrutinee, cases) => {
+            normalize_boolean_terms(scrutinee);
+            for (_, _, result) in cases {
+                normalize_boolean_terms(result);
+            }
+        }
+    }
+}
+
+#[test]
+fn nested_boolean_normalization_keeps_the_connective_and_its_scope() {
+    let variable = Value::Variable(0, Type::Bool);
+    let double = Value::Not(Box::new(Value::Not(Box::new(variable.clone()))));
+    let wrap = |x| Value::forall(vec![Type::Bool], Value::and(x, Value::Bool(true)).negate());
+    let mut v = wrap(double);
+    normalize_boolean_terms(&mut v);
+    assert_eq!(v, wrap(variable));
+    v.validate().unwrap();
+}
+
 /// Reduce a closed higher-order expression after checking the relative
 /// binder indices. No symbol table or existential definitions are needed.
 pub fn beta_reduce(term: &ValueTerm<'_>) -> Result<Value, String> {
     let value = quote(term)?;
     let ty = value.get_type();
-    let reduced = value.expand_lambdas(0);
+    let mut reduced = value.expand_lambdas(0);
+    normalize_boolean_terms(&mut reduced);
     reduced.validate()?;
     if !reduced.is_type(&ty) {
         return Err("beta reduction changed the result type".into());
