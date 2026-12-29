@@ -424,6 +424,11 @@ impl<'a> CodeGenerator<'a> {
         normalizer: &crate::kernel::kernel_context::KernelContext,
         output: &mut Vec<String>,
     ) -> Result<(), Error> {
+        // A group is declared as a unit. Every subsequent reference,
+        // including references from another branch, reuses those names.
+        if ids.iter().all(|id| self.witnesses.by_id.contains_key(id)) {
+            return Ok(());
+        }
         for group in self.witness_order(ids, normalizer)? {
             let condition = Self::witness_condition(group, normalizer)?;
             if condition == AcornValue::Bool(true) {
@@ -1152,6 +1157,10 @@ fn a_witness_condition_preserves_functions_declared_in_its_group() {
     let mut generator = CodeGenerator::new(&env.bindings);
     let mut lines = Vec::new();
     generator.define_witnesses(&[0], &n, &mut lines).unwrap();
+    assert_eq!(lines.len(), 1);
+    generator
+        .define_witnesses(&[1, 0, 1], &n, &mut lines)
+        .unwrap();
     assert_eq!(lines.len(), 1);
     let declaration = &lines[0];
     assert!(declaration.contains("s1(x0)"), "{declaration}");
