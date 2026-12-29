@@ -3023,3 +3023,25 @@ fn timing_output_is_opt_in_for_verification_and_check() {
         );
     }
 }
+
+#[test]
+fn load_profile_elaborates_targets_without_requiring_proofs() {
+    let f = Fixture::new("load_profile");
+    let load = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_profile_load"))
+            .current_dir(&f.0)
+            .env("VENTICORN_LIBRARY", f.0.join("library"))
+            .arg(name)
+            .output()
+            .unwrap()
+    };
+    let out = load("main");
+    assert!(
+        out.status.success() && text(&out).contains("Loaded "),
+        "{}",
+        text(&out)
+    );
+    assert!(load("broken").status.success());
+    fs::write(f.0.join("library/broken.ac"), "theorem bad { unbound }").unwrap();
+    assert!(!load("broken").status.success());
+}
