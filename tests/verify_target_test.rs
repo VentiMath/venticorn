@@ -6574,3 +6574,40 @@ theorem transport_preserves_vector_tail[T](m: Nat, n: Nat, xs: Vector[T, suc(m)]
 "#,
     );
 }
+
+#[test]
+fn constructor_arguments_refine_a_local_transport_index() {
+    check_fresh_replay(
+        "t12",
+        r#"
+inductive Nat {
+    zero
+    suc(Nat)
+}
+
+structure Box[n: Nat] {
+    value: Nat
+}
+
+define use_successor_box(n: Nat, box: Box[Nat.suc(n)]) -> Nat {
+    box.value
+}
+
+define match_refines_index(n: Nat, box: Box[n]) -> Nat {
+    match n {
+        Nat.zero {
+            box.value
+        }
+        Nat.suc(k) {
+            let alt_box: Box[Nat.suc(k)] = transport box
+            use_successor_box(k, alt_box)
+        }
+    }
+}
+
+theorem match_refines_index_suc(k: Nat, box: Box[Nat.suc(k)]) {
+    match_refines_index(Nat.suc(k), box) = box.value
+}
+"#,
+    );
+}
