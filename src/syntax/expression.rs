@@ -26,6 +26,9 @@ pub enum Expression {
     // This includes true, false, numeric literals, and "axiom".
     Singleton(Token),
 
+    /// Lexical bindings followed by the value of a braced expression.
+    Local(Vec<crate::statement::Statement>, Box<Expression>),
+
     // A unary operator applied to another expression.
     Unary(Token, Box<Expression>),
 
@@ -120,6 +123,13 @@ impl Expression {
                 .text(token.text())
                 .append(Declaration::arguments(a, args))
                 .append(block(body)),
+            Self::Local(statements, value) => {
+                let mut doc = a.nil();
+                for statement in statements {
+                    doc = doc.append(statement.layout(a)).append(a.hardline());
+                }
+                doc.append(value.layout_for(a, mode))
+            }
             Self::IfThenElse(_, cond, yes, no, _) => {
                 let head = a
                     .text("if ")
@@ -426,6 +436,7 @@ impl Expression {
             Expression::Apply(left, _) => left.first_token(),
             Expression::Grouping(left_paren, _, _) => left_paren,
             Expression::Binder(token, _, _, _) | Expression::GenericBinder(token, ..) => token,
+            Expression::Local(s, _) => &s[0].first_token,
             Expression::IfThenElse(token, _, _, _, _) => token,
             Expression::Match(token, _, _, _) => token,
         }
@@ -441,6 +452,7 @@ impl Expression {
             Expression::Grouping(_, _, right_paren) => right_paren,
             Expression::Binder(_, _, _, right_brace)
             | Expression::GenericBinder(.., right_brace) => right_brace,
+            Expression::Local(_, v) => v.last_token(),
             Expression::IfThenElse(_, _, _, _, right_brace) => right_brace,
             Expression::Match(_, _, _, right_brace) => right_brace,
         }
@@ -486,6 +498,7 @@ impl Expression {
                 println!("  args: {:?}", args);
                 println!("  subexpression: {}", sub);
             }
+            Expression::Local(_, _) => println!("{}", self),
             Expression::IfThenElse(token, cond, if_block, else_block, _) => {
                 println!("IfThenElse:");
                 println!("  token: {}", token);
@@ -658,6 +671,7 @@ impl Expression {
             | Expression::Grouping(..)
             | Expression::Binder(..)
             | Expression::GenericBinder(..)
+            | Expression::Local(..)
             | Expression::IfThenElse(..)
             | Expression::Match(..) => {
                 // These expressions never need to be parenthesized.
@@ -739,6 +753,22 @@ impl Expression {
 
     // Parse an expression that should represent a value.
     // Consumes the terminating token and returns it.
+    pub(crate) fn parse_block_value(tokens: &mut TokenIter) -> Result<(Expression, Token)> {
+        tokens.skip_newlines();
+        let mut statements = Vec::new();
+        while tokens.peek_type() == Some(TokenType::Let) {
+            let keyword = tokens.expect_token()?;
+            statements.push(crate::statement::parse_let_statement(keyword, tokens)?);
+            tokens.skip_newlines();
+        }
+        let (value, end) = Self::parse_value(tokens, Terminator::Is(TokenType::RightBrace))?;
+        if statements.is_empty() {
+            Ok((value, end))
+        } else {
+            Ok((Self::Local(statements, Box::new(value)), end))
+        }
+    }
+
     pub fn parse_value(
         tokens: &mut TokenIter,
         terminator: Terminator,
@@ -1082,14 +1112,12 @@ fn parse_partial_expressions(
                 }
                 let (condition, _) =
                     Expression::parse_value(tokens, Terminator::Is(TokenType::LeftBrace))?;
-                let (if_block, right) =
-                    Expression::parse_value(tokens, Terminator::Is(TokenType::RightBrace))?;
+                let (if_block, right) = Expression::parse_block_value(tokens)?;
                 let (else_block, last_right_brace) = if tokens.peek_type() == Some(TokenType::Else)
                 {
                     tokens.next();
                     tokens.expect_type(TokenType::LeftBrace)?;
-                    let (other, end) =
-                        Expression::parse_value(tokens, Terminator::Is(TokenType::RightBrace))?;
+                    let (other, end) = Expression::parse_block_value(tokens)?;
                     (Some(Box::new(other)), end)
                 } else {
                     (None, right)
@@ -1133,8 +1161,7 @@ fn parse_partial_expressions(
 
                     let (pattern, _) =
                         Expression::parse_value(tokens, Terminator::Is(TokenType::LeftBrace))?;
-                    let (exp, _) =
-                        Expression::parse_value(tokens, Terminator::Is(TokenType::RightBrace))?;
+                    let (exp, _) = Expression::parse_block_value(tokens)?;
                     cases.push((pattern, exp));
                 };
                 if cases.is_empty() {

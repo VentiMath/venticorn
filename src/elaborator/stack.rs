@@ -1,4 +1,5 @@
 use crate::acorn_type::AcornType;
+use crate::acorn_value::AcornValue;
 use crate::atom::AtomId;
 use std::collections::HashMap;
 
@@ -7,12 +8,15 @@ use std::collections::HashMap;
 pub struct Stack {
     /// Maps the name of the variable to their depth and their type.
     vars: HashMap<String, (AtomId, AcornType)>,
+    // Definitions are substitutions. They never allocate de Bruijn slots.
+    locals: HashMap<String, (AtomId, AcornValue)>,
 }
 
 impl Stack {
     pub fn new() -> Self {
         Stack {
             vars: HashMap::new(),
+            locals: HashMap::new(),
         }
     }
 
@@ -22,6 +26,24 @@ impl Stack {
 
     pub(crate) fn depth(&self) -> Option<AtomId> {
         self.vars.len().try_into().ok()
+    }
+
+    pub(crate) fn bind_local(&mut self, name: String, value: AcornValue) {
+        self.locals.insert(name, (self.len() as AtomId, value));
+    }
+
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.vars.contains_key(name) || self.locals.contains_key(name)
+    }
+
+    pub(crate) fn local(&self, name: &str) -> Option<AcornValue> {
+        let (base, value) = self.locals.get(name)?;
+        let count = self.depth()?.checked_sub(*base)?;
+        Some(if count == 0 {
+            value.clone()
+        } else {
+            value.clone().insert_stack(*base, count)
+        })
     }
 
     pub fn names(&self) -> Vec<&str> {
