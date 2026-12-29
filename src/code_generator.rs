@@ -1418,3 +1418,14 @@ fn witness_dependencies_must_be_known_before_emission_starts() {
     assert_eq!(lines.len(), 1);
     assert!(lines[0].starts_with("let s0: Bool satisfy"), "{}", lines[0]);
 }
+
+#[test]
+fn a_named_function_declaration_needs_no_invented_justification() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("let p: (Bool -> Bool) -> Bool = axiom");
+    let (line, _) = rendered_choice(&env, "exists(f: Bool -> Bool) { p(f) }");
+    assert!(
+        line.starts_with("let s0:") && line.contains("p(s0)"),
+        "{line}"
+    );
+}
