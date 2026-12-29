@@ -208,3 +208,14 @@ fn existential_constraint_distinguishes_the_object_from_the_witness() {
         vec![Outcome::Success, Outcome::Success]
     );
 }
+
+const OPTION: &str = "inductive Option[T] {\n none\n some(T)\n}\n";
+
+#[test]
+fn checked_construction_has_no_total_fallback() {
+    let mut env = Environment::new_test();
+    env.add(OPTION);
+    env.add("structure Checked {\n flag: Bool\n} constraint { flag }");
+    env.add("let result: Option[Checked] = Checked.new_option(false)");
+    assert!(!env.bindings.has_identifier("Checked.new"));
+}

@@ -18,7 +18,8 @@ use std::path::Path;
 // A reader must recheck certificates when switching quantifier policies.
 // Inline projections eliminate a private symbol from asserted pairs.
 // Captured universals and compound guards no longer introduce a private predicate.
-const VERSION: u32 = 29;
+// Checked constructions no longer supply unconditional witnesses.
+const VERSION: u32 = 30;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
