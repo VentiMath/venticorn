@@ -3341,7 +3341,7 @@ structure Subspace[T: Blah, a: Set[T]] {
     value: T
 }
 
-theorem subspace_round_trip[T: Blah, a: Set[T]](x: T) {
+theorem subspace_round_trip[T: Blah](a: Set[T], x: T) {
     Subspace[T, a].new(x).value = x
 }
 
@@ -3359,7 +3359,7 @@ instance Subspace[T: Blah, a: Set[T]]: AlwaysTrue {
     }
 }
 
-theorem subspace_ok[T: Blah, a: Set[T]](x: Subspace[T, a]) {
+theorem subspace_ok[T: Blah](a: Set[T], x: Subspace[T, a]) {
     x.ok
 }
 "#,
@@ -3427,7 +3427,7 @@ fn parallel_evaluation_reports_the_same_searches_as_one_worker() {
 }
 
 #[test]
-fn infer_the_index_from_a_nested_family_input() {
+fn infer_the_type_from_an_explicit_family_index() {
     check_fresh_replay(
         "4311_1",
         r#"
@@ -3445,19 +3445,19 @@ structure Subspace[T: TopologicalSpace, a: Set[T]] {
     a.contains(value)
 }
 
-define subspace_open[T: TopologicalSpace, a: Set[T]](u: Set[Subspace[T, a]]) -> Bool {
+define subspace_open[T: TopologicalSpace](a: Set[T], u: Set[Subspace[T, a]]) -> Bool {
     true
 }
 
-theorem implicit_call[T: TopologicalSpace, a: Set[T]](u: Set[Subspace[T, a]]) {
-    subspace_open(u)
+theorem implicit_call[T: TopologicalSpace](a: Set[T], u: Set[Subspace[T, a]]) {
+    subspace_open(a, u)
 }
 "#,
     );
 }
 
 #[test]
-fn explicit_index_inputs_share_the_inferred_application_spine() {
+fn pass_type_and_index_on_the_same_application_spine() {
     check_fresh_replay(
         "4311_2",
         r#"
@@ -3475,12 +3475,12 @@ structure Subspace[T: TopologicalSpace, a: Set[T]] {
     a.contains(value)
 }
 
-define subspace_open[T: TopologicalSpace, a: Set[T]](u: Set[Subspace[T, a]]) -> Bool {
+define subspace_open[T: TopologicalSpace](a: Set[T], u: Set[Subspace[T, a]]) -> Bool {
     true
 }
 
-theorem explicit_call[T: TopologicalSpace, a: Set[T]](u: Set[Subspace[T, a]]) {
-    subspace_open[T, a](u)
+theorem explicit_call[T: TopologicalSpace](a: Set[T], u: Set[Subspace[T, a]]) {
+    subspace_open[T](a, u)
 }
 "#,
     );
@@ -3515,7 +3515,7 @@ structure Subspace[T: TopologicalSpace, a: Set[T]] {
     a.contains(value)
 }
 
-define subspace_open[T: TopologicalSpace, a: Set[T]](
+define subspace_open[T: TopologicalSpace](a: Set[T],
     u: Set[Subspace[T, a]]) -> Bool {
     exists(v: Set[T]) {
         T.is_open(v) and u = Set[Subspace[T, a]].new(function(x: Subspace[T, a]) {
@@ -3524,13 +3524,13 @@ define subspace_open[T: TopologicalSpace, a: Set[T]](
     }
 }
 
-axiom subspace_open_empty_carrier[T: TopologicalSpace, a: Set[T]] {
-    subspace_open(Set[Subspace[T, a]].empty_set)
+axiom subspace_open_empty_carrier[T: TopologicalSpace](a: Set[T]) {
+    subspace_open(a, Set[Subspace[T, a]].empty_set)
 }
 
 instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
     let is_open: Set[Subspace[T, a]] -> Bool = function(u: Set[Subspace[T, a]]) {
-        subspace_open(u)
+        subspace_open(a, u)
     }
 }
 "#;
@@ -3546,7 +3546,7 @@ instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
         );
     }
     let missing = src.replace(
-        "    subspace_open(Set[Subspace[T, a]].empty_set)",
+        "    subspace_open(a, Set[Subspace[T, a]].empty_set)",
         "    true",
     );
     assert_ne!(src, missing);
@@ -3579,7 +3579,7 @@ structure Subspace[T: TopologicalSpace, a: Set[T]] {
     a.contains(value)
 }
 
-theorem family_predicate_hypothesis[T: TopologicalSpace, a: Set[T]](
+theorem family_predicate_hypothesis[T: TopologicalSpace](a: Set[T],
     fam: Set[Subspace[T, a]] -> Bool, p: Subspace[T, a]) {
     (forall(s: Set[Subspace[T, a]]) {
         fam(s) implies s.contains(p)
