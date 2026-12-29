@@ -3439,3 +3439,63 @@ fn parallel_evaluation_reports_the_same_searches_as_one_worker() {
     assert_eq!(serial.stdout, parallel.stdout);
     assert!(!run("0").status.success());
 }
+
+#[test]
+fn infer_the_index_from_a_nested_family_input() {
+    check_fresh_replay(
+        "4311_1",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+define subspace_open[T: TopologicalSpace, a: Set[T]](u: Set[Subspace[T, a]]) -> Bool {
+    true
+}
+
+theorem implicit_call[T: TopologicalSpace, a: Set[T]](u: Set[Subspace[T, a]]) {
+    subspace_open(u)
+}
+"#,
+    );
+}
+
+#[test]
+fn explicit_index_inputs_share_the_inferred_application_spine() {
+    check_fresh_replay(
+        "4311_2",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+define subspace_open[T: TopologicalSpace, a: Set[T]](u: Set[Subspace[T, a]]) -> Bool {
+    true
+}
+
+theorem explicit_call[T: TopologicalSpace, a: Set[T]](u: Set[Subspace[T, a]]) {
+    subspace_open[T, a](u)
+}
+"#,
+    );
+}

@@ -1226,6 +1226,14 @@ impl BindingMap {
         self.stored_info(name).map(|info| &info.value)
     }
 
+    pub(crate) fn mark_value_params(&mut self, name: &LocalName, count: usize) {
+        self.update_stored_info(name, |d| {
+            if let PotentialValue::Unresolved(c) = &mut d.value {
+                c.value_params = count;
+            }
+        });
+    }
+
     fn update_stored_info(
         &mut self,
         name: &LocalName,

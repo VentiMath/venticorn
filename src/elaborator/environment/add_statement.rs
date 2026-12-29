@@ -692,13 +692,21 @@ impl Environment {
         }
         self.define_constant(
             project,
-            constant_name,
+            constant_name.clone(),
             param_names,
             constant_type,
             definition,
             range,
         )
         .map_err(|message| ds.name_token.error(&message))?;
+        let count = ds
+            .type_params
+            .iter()
+            .filter(|p| p.name.text().starts_with(char::is_lowercase))
+            .count();
+        if count > 0 {
+            self.bindings.mark_value_params(&constant_name, count);
+        }
         Ok(())
     }
 

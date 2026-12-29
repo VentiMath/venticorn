@@ -11,6 +11,8 @@ pub struct UnresolvedConstant {
     /// Complete formal parameters remain in declaration order, including phantom bounds.
     pub(crate) params: Vec<TypeParam>,
     pub(crate) generic_type: AcornType,
+    /// Leading value parameters written in brackets in the declaration.
+    pub(crate) value_params: usize,
     // Defer the receiver value with the complete declaration. Later arguments
     // and the expected result may supply types absent from the receiver.
     pub(crate) receiver: Option<Box<AcornValue>>,
@@ -23,6 +25,7 @@ impl UnresolvedConstant {
             params,
             generic_type,
             receiver: None,
+            value_params: 0,
         }
     }
 

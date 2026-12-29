@@ -1108,6 +1108,38 @@ impl<'ctx> Evaluator<'ctx> {
             .iter()
             .map(|expr| self.evaluate_value_with_stack(stack, expr, None))
             .collect::<elaboration::Result<Vec<_>>>()?;
+        // Try normal application first so calls supplying the values as
+        // ordinary arguments retain their original interpretation.
+        if unresolved.value_params > 0 && unresolved.receiver.is_none() {
+            let n = unresolved.value_params;
+            if n + args.len() <= ft.arg_types.len() {
+                let explicit = self.inference().resolve_call(
+                    unresolved.clone(),
+                    args.clone(),
+                    &arg_exprs,
+                    expected_type,
+                    source,
+                );
+                if explicit.is_ok() {
+                    return explicit;
+                }
+                if let Some(mut inferred) =
+                    infer_value_prefix(self.bindings, n, &ft.arg_types[n..], &args)
+                {
+                    inferred.extend(args);
+                    // Start a fresh unifier and validate all arguments, including
+                    // the recovered prefix, before accepting the application.
+                    return self.inference().resolve_call(
+                        unresolved,
+                        inferred,
+                        &[],
+                        expected_type,
+                        source,
+                    );
+                }
+                return explicit;
+            }
+        }
         self.inference()
             .resolve_call(unresolved, args, &arg_exprs, expected_type, source)
     }
@@ -1431,6 +1463,38 @@ impl<'ctx> Evaluator<'ctx> {
                             let PotentialValue::Unresolved(unresolved) = function else {
                                 return Err(args_expr.error("unexpected type argument list"));
                             };
+                            if unresolved.value_params > 0
+                                && arguments.len()
+                                    == unresolved.params.len() + unresolved.value_params
+                            {
+                                let (types, values) = arguments.split_at(unresolved.params.len());
+                                let actuals = types
+                                    .iter()
+                                    .map(|ty| self.type_in_stack(stack, ty))
+                                    .collect::<elaboration::Result<Vec<_>>>()?;
+                                let head = unresolved.resolve(
+                                    args_expr.as_ref(),
+                                    actuals,
+                                    self.bindings.proof_scope(),
+                                )?;
+                                let AcornType::Function(ft) = head.get_type() else {
+                                    return Err(args_expr.error("expected an indexed function"));
+                                };
+                                let mut args = vec![];
+                                for (i, expr) in values.iter().enumerate() {
+                                    let ty = ft.arg_types[i].after_inputs(&args);
+                                    args.push(self.evaluate_value_with_stack(
+                                        stack,
+                                        expr,
+                                        Some(&ty),
+                                    )?);
+                                }
+                                return Ok(PotentialValue::Resolved(head.check_apply(
+                                    args,
+                                    expected_type,
+                                    expression,
+                                )?));
+                            }
                             if arguments.len() != unresolved.params.len() {
                                 return Err(args_expr.error(&format!(
                                     "expected {} type arguments, but got {}",
@@ -1506,7 +1570,19 @@ impl<'ctx> Evaluator<'ctx> {
                     expected_type,
                     &function_type.result_for(&args),
                 )?;
-                Ok(AcornValue::apply(function, args))
+                if let AcornValue::Application(mut prefix) = function {
+                    if function_expr.is_type_argument_list()
+                        || matches!(function_expr.as_ref(),Expression::Apply(_,group) if group.is_type_argument_list())
+                    {
+                        // Explicit bracket indices are leading function inputs.
+                        // Preserve the same application spine as inference.
+                        prefix.args.extend(args);
+                        return Ok(PotentialValue::Resolved(AcornValue::Application(prefix)));
+                    }
+                    Ok(AcornValue::apply(AcornValue::Application(prefix), args))
+                } else {
+                    Ok(AcornValue::apply(function, args))
+                }
             }
             Expression::Grouping(_, e, _) => {
                 return self.evaluate_potential_value(stack, e, expected_type);
@@ -1780,4 +1856,66 @@ fn family_parameters_retain_type_bounds_and_value_types() {
     );
     assert!(read("structure Bad[n: Nat, T] {\n x: T\n}").is_err());
     assert!(read("structure Bad[n: Nat, n: Nat] {\n x: Nat\n}").is_err());
+}
+
+/// Infer only direct references to declaration inputs. Do not extract a
+/// variable from underneath a binder, or guess an index from its type.
+fn infer_value_prefix(
+    bindings: &BindingMap,
+    count: usize,
+    patterns: &[AcornType],
+    args: &[AcornValue],
+) -> Option<Vec<AcornValue>> {
+    use crate::names::LocalName;
+    let mut slots = vec![None; count];
+    fn visit(
+        bindings: &BindingMap,
+        pattern: &AcornType,
+        actual: &AcornType,
+        slots: &mut [Option<AcornValue>],
+    ) -> Option<()> {
+        match (pattern, actual) {
+            (AcornType::Data(a, xs), AcornType::Data(b, ys)) if a == b && xs.len() == ys.len() => {
+                for (x, y) in xs.iter().zip(ys) {
+                    visit(bindings, x, y, slots)?;
+                }
+            }
+            (AcornType::Index(_), AcornType::Arbitrary(p)) => {
+                if let Some(key) = p.name.strip_prefix("$index.") {
+                    let (ty, slot) = bindings.index_binders.get(key)?;
+                    if slot != actual {
+                        return None;
+                    }
+                    let value =
+                        AcornValue::index_parameter(bindings.module_id(), slot.clone(), ty.clone());
+                    visit(bindings, pattern, &AcornType::Index(Box::new(value)), slots)?;
+                }
+            }
+            (AcornType::Index(marker), AcornType::Index(value)) => {
+                if let AcornValue::Constant(c) = marker.as_ref() {
+                    if c.name.module_id == crate::module::ModuleId::UNUSED {
+                        if let LocalName::Unqualified(name) = &c.name.local_name {
+                            if let Some(i) = name
+                                .strip_prefix("$arg")
+                                .and_then(|s| s.parse::<usize>().ok())
+                            {
+                                if let Some(slot) = slots.get_mut(i) {
+                                    if slot.as_ref().is_some_and(|saved| saved != value.as_ref()) {
+                                        return None;
+                                    }
+                                    *slot = Some((**value).clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+    for (pattern, arg) in patterns.iter().zip(args) {
+        visit(bindings, pattern, &arg.get_type(), &mut slots)?;
+    }
+    slots.into_iter().collect()
 }
