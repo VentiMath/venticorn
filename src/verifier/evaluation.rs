@@ -8,6 +8,9 @@ use std::time::Instant;
 #[derive(clap::Args)]
 pub struct Evaluation {
     target: Option<String>,
+    /// Choose the activation ordering for this experiment.
+    #[arg(long, value_enum)]
+    policy: Option<crate::saturation::scorer::Policy>,
     /// Maximum number of module searches in flight.
     #[arg(short = 'j', long)]
     jobs: Option<std::num::NonZeroUsize>,
@@ -211,7 +214,8 @@ impl Evaluation {
                 score.ineligible += 1;
                 continue;
             };
-            let mut processor = Processor::with_imports(project, &goal.proof_scope, None)?;
+            let mut processor =
+                Processor::with_policy(project, &goal.proof_scope, None, self.policy)?;
             processor.ingest_prefix(locals.into_iter())?;
             let mut processor = processor.with_goal(&goal)?;
             let start = Instant::now();
@@ -249,6 +253,13 @@ fn evaluation_has_a_short_independent_deadline() {
         options: Evaluation,
     }
     assert_eq!(Args::parse_from(["eval"]).options.timeout, 1.0);
+    for policy in ["onnx", "handcrafted", "depth-first", "onnx-no-shallow"] {
+        assert!(Args::parse_from(["eval", "--policy", policy])
+            .options
+            .policy
+            .is_some());
+    }
+    assert!(Args::try_parse_from(["eval", "--policy", "unknown"]).is_err());
     assert_eq!(
         Args::parse_from(["eval", "--timeout", "2.5"])
             .options

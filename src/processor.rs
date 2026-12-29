@@ -18,7 +18,21 @@ impl Processor {
         scope: &ProofScope,
         filter: Option<&crate::project::ImportFilter>,
     ) -> Result<Self, BuildError> {
+        Self::with_policy(project, scope, filter, None)
+    }
+
+    pub(crate) fn with_policy(
+        project: &Project,
+        scope: &ProofScope,
+        filter: Option<&crate::project::ImportFilter>,
+        policy: Option<crate::saturation::scorer::Policy>,
+    ) -> Result<Self, BuildError> {
         let mut prover = Self::in_scope(project, scope);
+        if let Some(policy) = policy {
+            prover
+                .evaluation_policy(policy)
+                .map_err(|e| BuildError::new(Default::default(), e))?;
+        }
         let dependencies = project.dependencies_in_scope(scope);
         if let Some(missing) = dependencies
             .iter()

@@ -11,7 +11,7 @@ pub struct Score {
     // Contradictions are the most important thing
     contradiction: bool,
 
-    // We specifically flag steps with a low depth, to check those first.
+    // Queue partition only. The proof step retains its original depth.
     shallow: bool,
 
     // Higher scores are preferred.
@@ -29,6 +29,9 @@ impl Score {
         }
     }
 
+    pub(super) fn ignore_depth(&mut self) {
+        self.shallow = self.contradiction;
+    }
     pub(super) fn penalize(&mut self, cost: f32) {
         self.adjust_priority(-cost);
     }
