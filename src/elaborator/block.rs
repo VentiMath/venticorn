@@ -209,7 +209,10 @@ impl Block {
                 // Keep the local spelling available as a specialization hint.
                 // A label does not establish the proposition it names.
                 if let Some(name) = theorem_name {
-                    if !internal_args.is_empty() {
+                    // A dependent label would request an extra specialized copy of
+                    // the goal's own definition with no corresponding replay premise.
+                    // The bound goal and its explicit hypotheses already suffice.
+                    if !internal_args.is_empty() && !args.iter().any(|(_, t)| t.has_open_index()) {
                         if let Some((crate::potential_value::PotentialValue::Resolved(value), _)) =
                             subenv
                                 .bindings
