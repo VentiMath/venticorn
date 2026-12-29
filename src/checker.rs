@@ -2998,8 +2998,18 @@ fn a_certificate_choice_requires_an_exact_premise_and_the_claim_still_needs_evid
             .unwrap();
     } else {
         result.unwrap();
+        checker
+            .check_code(
+                "choose(x: Bool) { function(y: Bool) { y }(x) }",
+                &project,
+                &mut scope,
+                &premises,
+                &mut premises.clone(),
+            )
+            .unwrap();
     }
     for bad in [
+        "choose(x: Bool) { function(y: Bool) { not y }(x) }",
         "choose(x: Bool) { not x }",
         "choose(x: Bool) { true }",
         "choose(x: Bool, y: Bool) { x }",
