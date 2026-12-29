@@ -1696,10 +1696,18 @@ impl Project {
         let Some(path) = self.path_from_module_ref(module) else {
             return module.to_string();
         };
-        path.strip_prefix(&self.src_dir)
+        let display = path
+            .strip_prefix(&self.src_dir)
             .unwrap_or(&path)
-            .display()
-            .to_string()
+            .to_string_lossy();
+        #[cfg(windows)]
+        {
+            display.replace('\\', "/")
+        }
+        #[cfg(not(windows))]
+        {
+            display.into_owned()
+        }
     }
 
     pub fn path_from_module_ref(&self, module_ref: &ModuleRef) -> Option<PathBuf> {
