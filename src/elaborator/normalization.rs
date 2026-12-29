@@ -12,6 +12,7 @@ use crate::kernel::kernel_context::KernelContext;
 use crate::literal::Literal;
 #[cfg(test)]
 use crate::module::ModuleId;
+#[path = "../normalizer/premises.rs"]
 mod premises;
 use crate::names::GlobalName;
 #[cfg(test)]
@@ -1132,6 +1133,7 @@ impl KernelContext {
 }
 
 #[cfg(test)]
+#[path = "../normalizer/tests.rs"]
 mod tests;
 
 #[cfg(test)]
