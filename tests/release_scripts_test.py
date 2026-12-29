@@ -29,12 +29,12 @@ class ReleaseEntrypoints(unittest.TestCase):
     def test_marketplace_requires_explicit_publish_and_a_valid_archive(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for sub in ["scripts", "python", "tests", "files/release"]:
+            for sub in ["scripts", "tests", "files/release"]:
                 (root / sub).mkdir(parents=True)
             entry = root / "scripts/publish.sh"
             entry.write_bytes((ROOT / "scripts/publish.sh").read_bytes())
-            (root / "python/version.py").write_text("print('1.2.3')\n")
-            (root / "python/publish.py").write_text(
+            (root / "scripts/version.py").write_text("print('1.2.3')\n")
+            (root / "scripts/publish.py").write_text(
                 'def extension_asset(root, version):\n'
                 '    return root / "files/release" / f"venticorn-extension-{version}.vsix", None\n'
             )
@@ -81,7 +81,7 @@ class ReleaseEntrypoints(unittest.TestCase):
     def test_release_version_commands_only_edit_the_fixture_on_request(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "release fixture"
-            for path in ("scripts/release.sh", "python/version.py", "VERSION", "Cargo.toml",
+            for path in ("scripts/release.sh", "scripts/version.py", "VERSION", "Cargo.toml",
                          "Cargo.lock", "vscode/extension/package.json", "vscode/extension/package-lock.json"):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / path, root / path)
@@ -104,8 +104,7 @@ class ReleaseEntrypoints(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "scripts").mkdir()
-            (root / "python").mkdir()
-            (root / "python/version.py").write_text("print('1.2.3')\n")
+            (root / "scripts/version.py").write_text("print('1.2.3')\n")
             entry = root / "scripts/release.sh"
             shutil.copy2(ROOT / "scripts/release.sh", entry)
             for script in ("scripts/check-bundled-proofs.sh", "scripts/crossbuild.sh", "package.sh", "scripts/upload.sh"):

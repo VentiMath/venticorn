@@ -6,12 +6,12 @@ if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--publish" && "$1" != "--dry-run" ) ]];
   echo "Usage: scripts/publish.sh [--dry-run | --publish]" >&2
   exit 2
 fi
-version="$(python3 python/version.py)"
+version="$(python3 scripts/version.py)"
 archive="$(python3 - "$version" <<'PY'
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path.cwd() / "python"))
+sys.path.insert(0, str(Path.cwd() / "scripts"))
 from publish import extension_asset
 
 print(extension_asset(Path.cwd(), sys.argv[1])[0])

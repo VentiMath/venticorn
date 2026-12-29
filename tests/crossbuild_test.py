@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("crossbuild", ROOT / "python/crossbuild.py")
+spec = importlib.util.spec_from_file_location("crossbuild", ROOT / "scripts/crossbuild.py")
 build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
 LINUX = "x86_64-unknown-linux-gnu"

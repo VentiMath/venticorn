@@ -12,8 +12,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "python"))
-spec = importlib.util.spec_from_file_location("release_tag", ROOT / "python/tag.py")
+sys.path.insert(0, str(ROOT / "scripts"))
+spec = importlib.util.spec_from_file_location("release_tag", ROOT / "scripts/tag.py")
 tag = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tag)
 

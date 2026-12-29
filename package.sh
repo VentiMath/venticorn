@@ -2,7 +2,7 @@
 # Build and validate a local VSIX; publishing is a separate explicit operation.
 set -euo pipefail
 cd "$(dirname "$0")"
-version="$(python3 python/version.py)"
+version="$(python3 scripts/version.py)"
 vsce_command="${VSCE:-vsce}"
 if ! command -v "$vsce_command" >/dev/null 2>&1; then
   echo "Install @vscode/vsce 4.0.0 with Node.js 22 and set VSCE to its executable path." >&2
