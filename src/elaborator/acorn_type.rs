@@ -340,6 +340,17 @@ impl AcornType {
     }
 
     /// Exact equality only: generic substitution and bound checking happen separately.
+    fn transport_candidate(&self, target: &Self) -> bool {
+        match (self,target) {
+            (Self::Data(a,x),Self::Data(b,y))=>a==b && x.len()==y.len() && x.iter().zip(y).all(|(l,r)|
+                l==r || matches!((l,r),(Self::Index(v),Self::Index(w)) if v.get_type()==w.get_type())),
+            (Self::Function(a), Self::Function(b))=>a.arg_types.len()==b.arg_types.len()
+                && a.arg_types.iter().zip(&b.arg_types).all(|(l,r)|l==r || r.transport_candidate(l))
+                && (a.return_type==b.return_type || a.return_type.transport_candidate(&b.return_type)),
+            _=>false,
+        }
+    }
+
     pub fn check_eq(
         &self,
         expected: Option<&AcornType>,
@@ -347,9 +358,14 @@ impl AcornType {
     ) -> elaboration::Result<()> {
         if let Some(expected) = expected {
             if expected != self {
-                return Err(
-                    source.error(&format!("expected type {}, but this is {}", expected, self))
-                );
+                let hint = if self.transport_candidate(expected) {
+                    ". If the indices are equal, use transport in a typed let binding"
+                } else {
+                    ""
+                };
+                return Err(source.error(&format!(
+                    "expected type {expected}, but this is {self}{hint}"
+                )));
             }
         }
         Ok(())

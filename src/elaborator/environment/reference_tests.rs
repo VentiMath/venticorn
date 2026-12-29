@@ -142,7 +142,7 @@ fn annotations_and_body_references_share_source_coordinates() {
 #[test]
 fn generic_annotation_records_constructor_and_actual_type() {
     let mut env = Environment::test();
-    env.add("inductive Box<T> {\n new(T)\n}\nlet boxed: Box<Bool> = axiom");
+    env.add("inductive Box<T> {\n wrap(T)\n}\nlet boxed: Box<Bool> = axiom");
     assert_eq!(env.get_token_info(3, 11).unwrap().to_string(), "type Box");
     assert_eq!(env.get_token_info(3, 15).unwrap().to_string(), "type Bool");
 }
