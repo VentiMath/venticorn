@@ -9,7 +9,7 @@ use std::time::Instant;
 pub struct Evaluation {
     target: Option<String>,
     /// Counts of consecutive anonymous propositions to omit, e.g. 0,1,2.
-    #[arg(long,default_value="0",value_parser=parse_modes)]
+    #[arg(long,default_value="0,1",value_parser=parse_modes)]
     skip: Modes,
     /// Stop on the first unsuccessful search.
     #[arg(long)]
