@@ -2981,9 +2981,24 @@ fn a_certificate_choice_requires_an_exact_premise_and_the_claim_still_needs_evid
     for clause in &clauses {
         checker.insert_clause(clause);
     }
-    checker
-        .check_code(code, &project, &mut scope, &premises, &mut premises.clone())
-        .unwrap();
+    let result = checker.check_code(code, &project, &mut scope, &premises, &mut premises.clone());
+    if cfg!(feature = "nwit") {
+        assert!(result.is_err());
+        checker
+            .check_code(
+                "let y: Bool satisfy { y }",
+                &project,
+                &mut scope,
+                &premises,
+                &mut premises.clone(),
+            )
+            .unwrap();
+        checker
+            .check_code("y", &project, &mut scope, &premises, &mut premises.clone())
+            .unwrap();
+    } else {
+        result.unwrap();
+    }
     for bad in [
         "choose(x: Bool) { not x }",
         "choose(x: Bool) { true }",

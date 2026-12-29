@@ -57,7 +57,8 @@ impl<'ctx> Evaluator<'ctx> {
         mut self,
         premises: &'ctx crate::kernel::kernel_context::KernelContext,
     ) -> Self {
-        self.choice_premises = Some(premises);
+        // Named-witness certificates must open a checked premise explicitly.
+        self.choice_premises = (!cfg!(feature = "nwit")).then_some(premises);
         self
     }
 

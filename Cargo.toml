@@ -13,6 +13,8 @@ description = "An automated theorem prover and mathematical programming language
 validate = []
 # Keep compound Boolean facts under a checked definition before distribution.
 nocnf = []
+# Require explicit local witness declarations in certificates.
+nwit = []
 default = ["onnx"]
 # Accepted for existing build commands. All builds now store compact definitions.
 thin = []
