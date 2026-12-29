@@ -78,7 +78,11 @@ impl<'a> ProofRenderer<'a> {
         }
         let value = self
             .normalizer
-            .explicit_instance(application.premise, &step.clause, application.substitution)
+            .explicit_instance(
+                application.premise(),
+                &step.clause,
+                application.substitution(),
+            )
             .ok_or_else(|| Error::internal(application.substitution_error()))?;
         let code = self.generator.render_value(&value)?;
         self.emitted.append(lines, code);
