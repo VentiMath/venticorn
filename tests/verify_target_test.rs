@@ -3206,7 +3206,7 @@ fn evaluation_searches_only_nonempty_proofs_and_cannot_use_saved_steps() {
     ] {
         let data = format!(r#"{{"goal":"identity","proof":{proof}}}"#);
         fs::write(&path, &data).unwrap();
-        let out = f.cli(&["eval", "main", "--timing"]);
+        let out = f.cli(&["eval", "main", "--timing", "--skip", "0"]);
         assert!(
             out.status.success() && text(&out).contains(summary),
             "{}",
@@ -3224,6 +3224,14 @@ fn evaluation_searches_only_nonempty_proofs_and_cannot_use_saved_steps() {
 fn evaluation_skip_stops_at_a_declaration_and_rejects_bad_modes() {
     let f = Fixture::new("eval_skip");
     assert!(f.run(&["--certs", "main"]).status.success());
+    let both = f.cli(&["eval", "main"]);
+    for n in [0, 1] {
+        assert!(
+            text(&both).contains(&format!("Evaluation skip {n}")),
+            "{}",
+            text(&both)
+        );
+    }
     let out = f.cli(&["eval", "main", "--skip", "01"]);
     assert!(
         out.status.success() && text(&out).contains("1 ineligible"),
