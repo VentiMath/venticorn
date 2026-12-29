@@ -1226,14 +1226,6 @@ impl BindingMap {
         self.stored_info(name).map(|info| &info.value)
     }
 
-    pub(crate) fn mark_value_params(&mut self, name: &LocalName, count: usize) {
-        self.update_stored_info(name, |d| {
-            if let PotentialValue::Unresolved(c) = &mut d.value {
-                c.value_params = count;
-            }
-        });
-    }
-
     fn update_stored_info(
         &mut self,
         name: &LocalName,
@@ -3053,48 +3045,22 @@ impl BindingMap {
         Option<AcornValue>,
         AcornType,
     )> {
-        // Bind only after the entire list and its bounds have been validated.
-        let split = type_params
+        if let Some(param) = type_params
             .iter()
-            .position(|p| p.name.text().starts_with(char::is_lowercase))
-            .unwrap_or(type_params.len());
-        let (types, values) = type_params.split_at(split);
-        if let Some(LocalName::Unqualified(name)) = function_name.as_ref().map(|f| &f.local_name) {
-            if values.iter().any(|p| p.name.text() == name) {
-                return Err(value_expr.error("function name conflicts with a type parameter"));
-            }
+            .find(|p| p.name.text().starts_with(char::is_lowercase))
+        {
+            return Err(param.error(
+                "value parameters on declarations belong in (), after the type parameters",
+            ));
         }
         let type_param_names = Evaluator::for_scope(project, self, tokens.as_deref_mut())
-            .evaluate_type_params(types)?;
+            .evaluate_type_params(type_params)?;
         for param in &type_param_names {
             self.add_type_variable(&param.name, param.typeclass.clone());
         }
         let mut stack = Stack::new();
-        let mut arg_names = Vec::new();
-        let mut arg_types = Vec::new();
-        for binder in values {
-            let name = binder.name.text();
-            if receiver_type.is_some()
-                || !name.starts_with(char::is_lowercase)
-                || stack.get(name).is_some()
-            {
-                return Err(binder.error("invalid value parameter"));
-            }
-            self.check_unqualified_name_available(name, &binder.name)?;
-            let annotation = binder
-                .typeclass
-                .as_ref()
-                .ok_or_else(|| binder.error("expected a value type"))?;
-            let ty = Evaluator::for_scope(project, self, tokens.as_deref_mut())
-                .type_in_stack(&mut stack, annotation)?;
-            stack.insert(name.into(), ty.clone());
-            arg_names.push(name.to_owned());
-            arg_types.push(ty);
-        }
-        let (names, types) = Evaluator::for_scope(project, self, tokens.as_deref_mut())
+        let (arg_names, arg_types) = Evaluator::for_scope(project, self, tokens.as_deref_mut())
             .bind_args_in_scope(&mut stack, args, receiver_type, shadow)?;
-        arg_names.extend(names);
-        arg_types.extend(types);
 
         if let Some(name) = &function_name {
             if self.constant_name_in_use(&name.local_name) {
