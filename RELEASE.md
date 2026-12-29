@@ -9,7 +9,7 @@ The extension logs the Node.js platform and architecture when it activates, so a
 
 ## Bundled proofs
 
-Review changes to all modules in `vscode/extension/acornlib` before packaging the extension. Check the three pinned core files against `venticornlib.lock.json` and verify the whole bundle with a fresh proof search.
+Review changes to all modules in `vscode/extension/acornlib` before building either the language server or the extension. Build both from the same checkout so the built-in fallback and the extension ship identical modules and attribution. Check the three pinned core files against `venticornlib.lock.json` and verify the whole bundle with a fresh proof search.
 
 ```sh
 python3 scripts/check-library-pin.py
