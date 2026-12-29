@@ -623,3 +623,32 @@ async fn read_only_build_finishes_without_publishing_files() {
     assert!(fx.workspace.build.read().await.selection_proofs.is_none());
     assert!(!fx.root.join(".venticorn-cache").exists());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn later_saves_keep_transitive_users_and_skip_independent_targets() {
+    let mut fx = Fixture::new("dependent_save");
+    fs::write(fx.root.join("acorn.toml"), "").unwrap();
+    let source = "let item: Bool = true";
+    for (name, txt) in [
+        ("base.ac", source),
+        ("middle.ac", "import base\nlet copy: Bool = base.item"),
+        ("user.ac", "import middle\ntheorem used { middle.copy }"),
+        ("other.ac", "theorem independent { true }"),
+    ] {
+        fs::write(fx.root.join(name), txt).unwrap();
+    }
+    let mut project = Project::from_library_root(fx.root.clone()).unwrap();
+    project.configure(crate::project::ProjectConfig::default());
+    fx.workspace = Workspace::new(fx.client.clone(), project);
+    fx.open("base.ac", source, 1).await;
+    fx.save("base.ac", source).await;
+    assert_eq!(fx.finished().await.total, 2);
+    let changed = "let item: Bool = false";
+    fx.change("base.ac", changed, 2).await;
+    fs::write(fx.root.join("base.ac"), changed).unwrap();
+    fx.save("base.ac", changed).await;
+    assert_eq!(fx.finished().await.total, 1);
+    let view = fx.workspace.project.read().await;
+    assert!(view.get_env_by_ref(&ModuleRef::named("other")).is_some());
+    assert!(!view.sync_build_report().status.is_good());
+}
