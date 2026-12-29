@@ -6675,3 +6675,25 @@ theorem typeclass_attribute_rewrite_cert(m: Foo) {
 "#,
     );
 }
+
+#[test]
+fn package_target_checks_every_export_even_in_parallel() {
+    let f = Fixture::new("package_target");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(pkg.join("interface.ac"), "let flag: Bool = true").unwrap();
+    fs::write(pkg.join("impl.ac"), "export let flag: Bool = false").unwrap();
+    fs::write(f.0.join("library/broken.ac"), "theorem unrelated { true }").unwrap();
+    for args in [
+        &["--no-cache", "pkg"][..],
+        &["--reverify", "--jobs", "2"][..],
+    ] {
+        let out = f.run(args);
+        assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+        assert!(
+            text(&out).contains("does not match interface declaration"),
+            "{}",
+            text(&out)
+        );
+    }
+}
