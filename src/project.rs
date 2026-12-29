@@ -795,8 +795,23 @@ impl Project {
             self.reserved.insert(target.clone(), id);
         }
         self.targets = affected;
-        for target in order {
-            self.add_target_by_ref(&target);
+        self.load_editor_batch(&order);
+    }
+
+    fn load_editor_batch(&mut self, order: &[ModuleRef]) {
+        let width = editor_jobs();
+        for group in order.chunks(width * 2) {
+            if width > 1 && group.len() > 1 {
+                let names: Vec<_> = group
+                    .iter()
+                    .filter_map(|target| target.import_name().map(str::to_owned))
+                    .collect();
+                self.prepare_sources(&names, width);
+            }
+            for target in group {
+                self.add_target_by_ref(target);
+            }
+            self.prepared_sources.clear();
         }
     }
 
@@ -832,8 +847,12 @@ impl Project {
         let mut reload_modules: Vec<_> = self.targets.iter().cloned().collect();
         reload_modules.sort();
         self.add_target_by_ref(&module_ref);
-        for module_ref in &reload_modules {
-            self.add_target_by_ref(module_ref);
+        if self.builds_workspace() {
+            self.load_editor_batch(&reload_modules);
+        } else {
+            for module_ref in &reload_modules {
+                self.add_target_by_ref(module_ref);
+            }
         }
         Ok(())
     }
@@ -2238,4 +2257,9 @@ fn strict_replay_can_skip_navigation_without_losing_goals() {
         assert_eq!(env.get_token_info(1, 12).is_some(), !strict);
         assert_eq!(env.iter_goals().count(), 1);
     }
+}
+
+// Leave capacity for the language server and foreground proof requests.
+pub(crate) fn editor_jobs() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).clamp(1, 4))
 }
