@@ -2549,3 +2549,68 @@ theorem goal(f: (Index, Index) -> Bool) {
         "{out}"
     );
 }
+
+#[test]
+fn a_local_predicate_retains_captures_when_its_existential_is_simplified() {
+    let fixture =
+        Fixture::new("a_local_predicate_retains_captures_when_its_existential_is_simplified");
+    let source = r#"
+inductive Nat {
+    zero
+    suc(Nat)
+}
+
+structure Container {
+    member: Nat -> Bool
+}
+
+let gte: (Nat, Nat) -> Bool = axiom
+
+axiom nat_zero_lower_bound(k: Nat) {
+    gte(k, Nat.zero)
+}
+
+define set_lower_bound(c: Container, n: Nat) -> Bool {
+    forall(k: Nat) {
+        c.member(k) implies gte(k, n)
+    }
+}
+
+theorem goal(s: Nat -> Container, h: Bool) {
+    h implies exists(big_n: Nat) {
+        set_lower_bound(s(big_n), Nat.zero)
+    }
+} by {
+    define p(n: Nat) -> Bool {
+        h implies exists(big_n: Nat) {
+            set_lower_bound(s(big_n), n)
+        }
+    }
+
+    forall(big_n: Nat) {
+        forall(k: Nat) {
+            if s(big_n).member(k) {
+                nat_zero_lower_bound(k)
+            }
+        }
+        set_lower_bound(s(big_n), Nat.zero)
+    }
+    p(Nat.zero)
+}
+"#;
+    fs::write(fixture.0.join("library/main.ac"), source).unwrap();
+    let line = source
+        .lines()
+        .enumerate()
+        .filter(|(_, s)| s.trim() == "p(Nat.zero)")
+        .last()
+        .unwrap()
+        .0
+        + 1;
+    let result = fixture.run(&["--no-cache", "--certs", &format!("main:{line}")]);
+    let out = text(&result);
+    assert!(
+        result.status.success() && out.contains("1/1 OK") && out.contains("1 certificates created"),
+        "{out}"
+    );
+}
