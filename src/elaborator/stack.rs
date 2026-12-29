@@ -59,6 +59,10 @@ impl Stack {
         })
     }
 
+    pub(crate) fn accepts_proofs(&self) -> bool {
+        self.proof.is_some()
+    }
+
     pub(crate) fn without_proofs(&self) -> Self {
         let mut context = self.clone();
         context.proof = None;

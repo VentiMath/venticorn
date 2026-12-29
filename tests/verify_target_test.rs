@@ -6092,3 +6092,166 @@ theorem local_unwrap_or_some(x: Nat, fallback: Nat) {
 "#,
     );
 }
+
+#[test]
+fn inhabited_local_in_theorem_and_proof() {
+    check_fresh_replay(
+        "l17",
+        r#"
+type Empty: axiom
+let empty: Empty = axiom
+
+define absurd(e: Empty) -> Bool {
+    true
+}
+
+theorem theorem_claim {
+    if true {
+        let x: Empty satisfy {
+            true
+        }
+        absurd(x)
+    } else {
+        true
+    }
+}
+
+theorem proof_claim {
+    true
+} by {
+    if true {
+        let x: Empty satisfy {
+            true
+        }
+        absurd(x)
+    } else {
+        true
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn inhabited_local_in_satisfy_relation() {
+    check_fresh_replay(
+        "l18",
+        r#"
+type Empty: axiom
+let empty: Empty = axiom
+
+define absurd(e: Empty) -> Bool {
+    true
+}
+
+let witness: Bool satisfy {
+    if true {
+        let x: Empty satisfy {
+            true
+        }
+        absurd(x)
+    } else {
+        true
+    }
+}
+
+let chooser(a: Bool) -> result: Bool satisfy {
+    if a {
+        let x: Empty satisfy {
+            true
+        }
+        absurd(x)
+    } else {
+        result = result
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn inhabited_local_in_destructured_value() {
+    check_fresh_replay(
+        "l19",
+        r#"
+inductive MyOption[T] {
+    none
+    some(T)
+}
+
+type Empty: axiom
+let empty: Empty = axiom
+
+let MyOption.some(y) = if true {
+    let x: Empty satisfy {
+        true
+    }
+    MyOption.some(x)
+} else {
+    MyOption.some(empty)
+}
+"#,
+    );
+}
+
+#[test]
+fn inhabited_local_in_if_condition() {
+    check_fresh_replay(
+        "l22",
+        r#"
+inductive MyOption[T] {
+    none
+    some(T)
+}
+
+theorem if_condition_local {
+    if match MyOption.some(true) {
+        MyOption.none {
+            false
+        }
+        MyOption.some(e) {
+            let x: Bool satisfy {
+                true
+            }
+            true
+        }
+    } {
+        true
+    } else {
+        true
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn inhabited_local_in_match_scrutinee() {
+    check_fresh_replay(
+        "l23",
+        r#"
+inductive MyOption[T] {
+    none
+    some(T)
+}
+
+theorem match_scrutinee_local {
+    match if true {
+        let x: Bool satisfy {
+            true
+        }
+        MyOption.some(x)
+    } else {
+        MyOption.none[Bool]
+    } {
+        MyOption.none {
+            true
+        }
+        MyOption.some(e) {
+            true
+        }
+    }
+}
+"#,
+    );
+}
