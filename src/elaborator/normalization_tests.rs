@@ -2155,3 +2155,26 @@ fn inline_one_ground_connective_and_recheck_both_branches() {
         }
     }
 }
+
+#[test]
+fn ground_disjunction_keeps_both_directions_of_shared_conjunctions() {
+    let atom = |s: &str| AcornValue::constant(ModuleId(2), s.into(), vec![], AcornType::Bool);
+    let ab = AcornValue::and(atom("a"), atom("b"));
+    let cd = AcornValue::and(atom("c"), atom("d"));
+    for (right, count) in [(atom("c"), 1), (cd, 2)] {
+        let mut k = KernelContext::new();
+        let value = AcornValue::or(ab.clone(), right);
+        let rows = k.normalize_value(&value, true).unwrap();
+        if cfg!(feature = "ndc") {
+            assert_eq!(rows.len(), 3 * count + 1);
+            assert_eq!(rows.last().unwrap().literals.len(), 2);
+            assert_eq!(rows.iter().filter(|c| c.literals.len() == 3).count(), count);
+        } else {
+            assert_eq!(rows.len(), 2 * count);
+        }
+        // Reading a proof must never mint an abbreviation.
+        let before = k.witness_counts();
+        assert_eq!(k.proof_condition(&value).unwrap().len(), 2 * count);
+        assert_eq!(k.witness_counts(), before);
+    }
+}
