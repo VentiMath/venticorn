@@ -691,6 +691,25 @@ impl<'a> CodeGenerator<'a> {
             }
             return Err(Error::synthetic(&format!("s{id}")));
         }
+        // The final module can know instances declared after this goal.
+        // Do not make those methods available through a qualified spelling.
+        if let [AcornType::Data(data, actuals)] = c.params.as_slice() {
+            if let Some((_, owner, _)) = c.global_name().attribute_parts() {
+                if let Some(class) = self.bindings.get_typeclass_for_name(owner) {
+                    if self.bindings.bound_member(class, c.global_name()).is_some()
+                        && (!actuals.is_empty()
+                            || !self
+                                .bindings
+                                .proof_scope()
+                                .has_class_membership(data, class))
+                    {
+                        return Err(Error::UnhandledValue(
+                            "class instance unavailable at this goal".into(),
+                        ));
+                    }
+                }
+            }
+        }
         // An imported signature may support inference even when we lack
         // the full member inventory required to switch to receiver syntax.
         let keep_actual = matches!(c.params.as_slice(), [receiver @ AcornType::Data(data, _) ]
@@ -1237,4 +1256,25 @@ fn function_examples_use_only_their_inputs_or_closed_results() {
         .bindings
         .find_inhabitant(&AcornType::functional(vec![t], u))
         .is_none());
+}
+
+#[test]
+fn a_later_class_instance_cannot_supply_a_method_at_an_earlier_goal() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("typeclass P: Pointed {\n    point: P\n}\ntype Item: axiom");
+    let class = env
+        .bindings
+        .get_typeclass_for_name("Pointed")
+        .unwrap()
+        .clone();
+    let ty = AcornType::Data(
+        Datatype::new(env.bindings.module_id(), "Item".into()),
+        vec![],
+    );
+    let v = AcornValue::constant_named(
+        GlobalName::typeclass_attribute(&class, "point"),
+        vec![ty.clone()],
+        ty,
+    );
+    assert!(env.bindings.value_to_code(&v).is_err());
 }
