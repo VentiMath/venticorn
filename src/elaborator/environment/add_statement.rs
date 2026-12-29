@@ -154,7 +154,9 @@ impl Environment {
         let pending = std::mem::replace(&mut self.token_map, previous);
         if result.is_ok() {
             self.record_declaration(statement, docs);
-            self.token_map.commit(pending);
+            if project.retain_navigation() {
+                self.token_map.commit(pending);
+            }
             // Record only committed bindings. Docs return before admission.
             if let StatementInfo::Import(import) = &statement.statement {
                 for name in &import.names {
