@@ -10,13 +10,22 @@ pub(super) struct ProjectManager(Arc<RwLock<Project>>);
 
 impl ProjectManager {
     pub(super) fn new(mut project: Project) -> Self {
-        if let Err(error) = project.load_workspace_targets() {
+        if let Err(error) = project.register_workspace_targets() {
             super::log(&format!("workspace target discovery failed: {error}"));
         }
         Self(Arc::new(RwLock::new(project)))
     }
     pub(super) async fn read(&self) -> ProjectView {
         self.0.clone().read_owned().await
+    }
+
+    // Navigation does not retire a build generation. Wait for any
+    // in-flight readers before adding newly requested environments.
+    pub(super) async fn prepare_navigation(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<(), crate::project::LoadError> {
+        self.0.write().await.load_for_navigation(path)
     }
 
     /// The workspace serializes changes and invalidates publication before

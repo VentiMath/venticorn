@@ -390,7 +390,17 @@ async fn a_manifest_workspace_keeps_closed_sources_as_targets() {
     let mut project = Project::from_library_root(fx.root.clone()).unwrap();
     project.configure(crate::project::ProjectConfig::default());
     fx.workspace = Workspace::new(fx.client.clone(), project);
+    {
+        let view = fx.workspace.project.read().await;
+        assert!(view.get_env_by_ref(&ModuleRef::named("first")).is_none());
+        assert_eq!(view.target_names().len(), 2);
+    }
     fx.open("first.ac", source, 1).await;
+    {
+        let view = fx.workspace.project.read().await;
+        assert!(view.get_env_by_ref(&ModuleRef::named("first")).is_some());
+        assert!(view.get_env_by_ref(&ModuleRef::named("second")).is_none());
+    }
     assert!(fx
         .workspace
         .build

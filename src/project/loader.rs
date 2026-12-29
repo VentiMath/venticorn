@@ -6,7 +6,7 @@ use super::*;
 impl Project {
     /// Fix disk identities before following imports. The prelude has its own
     /// slot and unsaved or external files can still be appended on demand.
-    fn reserve_modules(&mut self, names: &[String]) -> Result<(), LoadError> {
+    pub(super) fn reserve_modules(&mut self, names: &[String]) -> Result<(), LoadError> {
         if self.modules.len() != FIRST_NORMAL.index() {
             return Ok(());
         }

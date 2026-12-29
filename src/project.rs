@@ -677,16 +677,23 @@ impl Project {
 
     /// A manifest selects a workspace. A fallback library may be shared
     /// by many unrelated editor sessions and is only an import source.
-    pub(crate) fn load_workspace_targets(&mut self) -> Result<(), LoadError> {
+    pub(crate) fn register_workspace_targets(&mut self) -> Result<(), LoadError> {
         if self.builds_workspace() {
-            let result = self.add_src_targets();
-            self.workspace_targets = self
-                .targets
-                .iter()
-                .filter(|m| matches!(m, ModuleRef::Name(_)))
-                .cloned()
-                .collect();
-            result?;
+            let names = self.source_modules()?;
+            self.reserve_modules(&names)?;
+            self.workspace_targets = names.iter().map(|name| ModuleRef::named(name)).collect();
+            self.targets.extend(self.workspace_targets.iter().cloned());
+        }
+        Ok(())
+    }
+
+    // Opening a tab makes its saved source and imports available for queries.
+    // Do not treat the editor's text as saved until the save notification.
+    pub(crate) fn load_for_navigation(&mut self, path: &Path) -> Result<(), LoadError> {
+        let target = self.module_ref_from_path(path)?;
+        if self.workspace_targets.contains(&target) {
+            self.load_module_by_ref(&target)
+                .map_err(|e| LoadError(e.to_string()))?;
         }
         Ok(())
     }

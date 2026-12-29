@@ -418,7 +418,19 @@ impl Workspace {
         let Some(path) = path else {
             return;
         };
-        if !self.project.read().await.builds_workspace() {
+        let workspace = self.project.read().await.builds_workspace();
+        if workspace {
+            let target_loaded = {
+                let p = self.project.read().await;
+                p.module_ref_from_path(&path)
+                    .is_ok_and(|target| p.get_env_by_ref(&target).is_some())
+            };
+            if !target_loaded {
+                if let Err(error) = self.project.prepare_navigation(&path).await {
+                    log(&format!("cannot prepare document: {error}"));
+                }
+            }
+        } else {
             self.install_snapshot(uri, path, text, version).await;
         }
     }
