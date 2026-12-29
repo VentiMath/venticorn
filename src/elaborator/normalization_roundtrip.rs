@@ -28,12 +28,21 @@ fn check_round_trips(declarations: &str, names: &[&str], terms: &[&str], clauses
         let lower = |v: &AcornValue| normalize_term(&to_term(v).unwrap()).unwrap();
         let term = lower(&original);
         assert_eq!(term.get_type(), original.get_type(), "{text}");
+        term.validate().unwrap();
+        assert_eq!(lower(&term), term, "term changed on a second pass: {text}");
         let code = render(&term);
         assert_eq!(lower(&parse(&code)), term, "{text} -> {code}");
     }
     for text in clauses {
         let clause = n.lower_clause(&parse(text)).unwrap();
+        assert!(clause.is_normalized(), "noncanonical clause: {text}");
+        assert_eq!(
+            clause.normalized(),
+            clause,
+            "clause changed on a second pass: {text}"
+        );
         let value = n.quote_clause(&clause);
+        value.validate().unwrap();
         let code = render(&value);
         assert_eq!(
             n.lower_clause(&parse(&code)).unwrap(),
