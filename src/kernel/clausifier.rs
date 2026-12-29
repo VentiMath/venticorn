@@ -1291,9 +1291,11 @@ fn predicate_comparison_matches_explicit_expansion() {
             let expanded = value.replace_function_equality(0);
             let mut direct = KernelContext::new();
             let mut reference = KernelContext::new();
-            let actual = direct.lower_value_to_clauses(&value, false.into()).unwrap();
+            let actual = direct
+                .lower_proposition_to_clauses(&value, false.into())
+                .unwrap();
             let expected = reference
-                .lower_value_to_clauses(&expanded, false.into())
+                .lower_proposition_to_clauses(&expanded, false.into())
                 .unwrap();
             if different {
                 assert!(direct.map.synthetic_types().is_empty());

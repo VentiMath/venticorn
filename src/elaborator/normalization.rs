@@ -142,7 +142,7 @@ impl KernelContext {
         bindings: &crate::binding_map::BindingMap,
         clause: &Clause,
     ) -> std::result::Result<String, crate::code_gen_error::CodeGenError> {
-        bindings.value_to_code(&self.denormalize(clause))
+        bindings.value_to_code(&self.quote_clause(clause))
     }
 
     pub(crate) fn display_clause<'a>(&'a self, clause: &'a Clause) -> DisplayClause<'a> {
@@ -338,7 +338,7 @@ impl KernelContext {
         let value = info
             .clauses()
             .iter()
-            .map(|clause| self.denormalize(clause))
+            .map(|clause| self.quote_clause(clause))
             .reduce(AcornValue::and)
             .unwrap_or(AcornValue::Bool(true));
         value.validate()?;
@@ -765,7 +765,7 @@ impl KernelContext {
 
     /// Lower a proposition and publish its new witness groups atomically.
     /// Definition facts use their own role and provenance.
-    pub(crate) fn lower_value_to_clauses(
+    pub(crate) fn lower_proposition_to_clauses(
         &mut self,
         value: &AcornValue,
         policy: NewConstantType,
@@ -808,7 +808,7 @@ impl KernelContext {
                 value.get_type()
             ));
         }
-        let mut clauses = self.lower_value_to_clauses(value, policy)?;
+        let mut clauses = self.lower_proposition_to_clauses(value, policy)?;
         if let AcornValue::Binary(BinaryOp::Equals, left, right) = value {
             // In f(a, x) = g(b, x), neither side records the residual type of
             // f(a) or g(b). Keep the typed equality for higher-order uses.
@@ -999,7 +999,7 @@ impl KernelContext {
 
     /// Collect free variable types in first-use order. Proof choices are
     /// already named Skolem constants and never take up a binder slot.
-    fn denormalize_atom(
+    fn quote_atom(
         &self,
         atom_type: ClosedType,
         atom: &Atom,
@@ -1034,22 +1034,18 @@ impl KernelContext {
         }
     }
 
-    fn denormalize_term(&self, term: &Term, var_types: &mut DisplayVariables) -> AcornValue {
-        let head = self.denormalize_atom(term.get_head_type(), &term.head(), var_types);
+    fn quote_term(&self, term: &Term, var_types: &mut DisplayVariables) -> AcornValue {
+        let head = self.quote_atom(term.get_head_type(), &term.head(), var_types);
         let args: Vec<_> = term
             .args()
             .iter()
-            .map(|t| self.denormalize_term(t, var_types))
+            .map(|t| self.quote_term(t, var_types))
             .collect();
         AcornValue::apply(head, args)
     }
 
-    fn denormalize_literal(
-        &self,
-        literal: &Literal,
-        var_types: &mut DisplayVariables,
-    ) -> AcornValue {
-        let left = self.denormalize_term(&literal.left, var_types);
+    fn quote_literal(&self, literal: &Literal, var_types: &mut DisplayVariables) -> AcornValue {
+        let left = self.quote_term(&literal.left, var_types);
         if literal.right.is_true() {
             if literal.positive {
                 return left;
@@ -1057,7 +1053,7 @@ impl KernelContext {
                 return AcornValue::Not(Box::new(left));
             }
         }
-        let right = self.denormalize_term(&literal.right, var_types);
+        let right = self.quote_term(&literal.right, var_types);
         if literal.positive {
             AcornValue::equals(left, right)
         } else {
@@ -1084,7 +1080,7 @@ impl KernelContext {
         let body = source
             .literals
             .iter()
-            .map(|l| self.denormalize_literal(l, &mut vars))
+            .map(|l| self.quote_literal(l, &mut vars))
             .reduce(AcornValue::or)?;
         let mut args = vec![None; vars.types.len()];
         for (id, term) in map.iter() {
@@ -1099,7 +1095,7 @@ impl KernelContext {
             let Some(arg) = args.get_mut(usize::from(slot)) else {
                 continue;
             };
-            *arg = Some(self.denormalize_term(term, &mut DisplayVariables::default()));
+            *arg = Some(self.quote_term(term, &mut DisplayVariables::default()));
         }
         let args = args.into_iter().collect::<Option<Vec<_>>>()?;
         let types = vars.types;
@@ -1109,10 +1105,15 @@ impl KernelContext {
         Some(applied)
     }
 
-    /// Converts backwards, from a clause to a value.
+    /// Compatibility entry point for callers displaying a kernel clause.
+    pub fn denormalize(&self, clause: &Clause) -> AcornValue {
+        self.quote_clause(clause)
+    }
+
+    /// Quote a kernel clause as a checked value.
     /// Bind all remaining free variables with one universal quantifier.
     /// Skolem witnesses retain their reserved module for diagnostic rendering.
-    pub fn denormalize(&self, clause: &Clause) -> AcornValue {
+    pub fn quote_clause(&self, clause: &Clause) -> AcornValue {
         if clause.is_impossible() {
             return AcornValue::Bool(false);
         }
@@ -1120,7 +1121,7 @@ impl KernelContext {
         let disjunction = clause
             .literals
             .iter()
-            .map(|literal| self.denormalize_literal(literal, &mut var_types))
+            .map(|literal| self.quote_literal(literal, &mut var_types))
             .reduce(AcornValue::or)
             .expect("nonempty clause");
         AcornValue::forall(var_types.types, disjunction)
@@ -1129,7 +1130,7 @@ impl KernelContext {
     /// When you denormalize and renormalize a clause, you should get the same thing.
     #[cfg(test)]
     fn check_denormalize_renormalize(&mut self, clause: &Clause) {
-        let denormalized = self.denormalize(clause);
+        let denormalized = self.quote_clause(clause);
         denormalized
             .validate()
             .expect("denormalized clause should validate");
@@ -1311,7 +1312,7 @@ mod fact_step_tests {
                     Some(Atom::Symbol(crate::atom::Symbol::ScopedConstant(_)))
                 ) == (truthiness != Truthiness::Factual)
             );
-            assert_eq!(normalizer.denormalize(&step.clause), value);
+            assert_eq!(normalizer.quote_clause(&step.clause), value);
         }
     }
 
@@ -1360,7 +1361,10 @@ mod empty_clause_tests {
             .expect_clauses();
         assert_eq!(clauses.len(), 1);
         assert!(clauses[0].is_impossible());
-        assert_eq!(normalizer.denormalize(&clauses[0]), AcornValue::Bool(false));
+        assert_eq!(
+            normalizer.quote_clause(&clauses[0]),
+            AcornValue::Bool(false)
+        );
     }
 
     #[test]
@@ -1760,7 +1764,7 @@ mod prepared_instance_normalization_tests {
             display.contains("Foo.mul") && display.contains("Magma.mul"),
             "{display}"
         );
-        let denormalized = normalizer.denormalize(&clause);
+        let denormalized = normalizer.quote_clause(&clause);
         denormalized.validate().unwrap();
         let AcornValue::ForAll(roundtrip_quantifiers, roundtrip_body) = &denormalized else {
             panic!("expected a universal result")
@@ -1821,10 +1825,7 @@ mod skolemization_error_tests {
         assert!(n.term_from_value(&parameterized, false).is_err());
         let term = n.term_from_value(&valid, false).unwrap();
         assert_eq!(term.head(), Atom::Symbol(crate::atom::Symbol::Synthetic(0)));
-        assert_eq!(
-            n.denormalize_term(&term, &mut DisplayVariables::default()),
-            valid
-        );
+        assert_eq!(n.quote_term(&term, &mut DisplayVariables::default()), valid);
     }
 
     #[test]
@@ -2001,9 +2002,9 @@ fn display_sparse_binders_without_mutating_trace_positions() {
     let n = KernelContext::new();
     let mut expected = clause.clone();
     expected.normalize_var_ids_no_flip();
-    let value = n.denormalize(&clause);
+    let value = n.quote_clause(&clause);
     value.validate().unwrap();
-    assert_eq!(value, n.denormalize(&expected));
+    assert_eq!(value, n.quote_clause(&expected));
     assert_eq!(clause.literals[0].left, x(8));
 }
 
@@ -2127,7 +2128,7 @@ fn exact_parsing_preserves_function_literals_and_source_multiplicity() {
     assert_eq!(clause.literals[0], clause.literals[1]);
     assert!(!clause.has_any_variable());
     assert_eq!(
-        n.value_to_exact_clause(&n.denormalize(&clause)).unwrap(),
+        n.value_to_exact_clause(&n.quote_clause(&clause)).unwrap(),
         clause
     );
     assert!(n
@@ -2178,7 +2179,7 @@ fn exact_conjunctions_round_trip_through_source_with_separate_binders() {
         assert_eq!(clauses.len(), count);
         let value = clauses
             .iter()
-            .map(|c| n.denormalize(c))
+            .map(|c| n.quote_clause(c))
             .reduce(AcornValue::and)
             .unwrap();
         let rendered = CodeGenerator::new(&env.bindings)

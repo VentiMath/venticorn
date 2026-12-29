@@ -90,7 +90,7 @@ impl<'a> ProofRenderer<'a> {
     }
 
     fn ground_value(&self, step: &crate::proof::GroundStep, positive: bool) -> AcornValue {
-        let mut value = self.normalizer.denormalize(&step.clause);
+        let mut value = self.normalizer.quote_clause(&step.clause);
         if step.clause.has_synthetic() {
             value = value.replace_constants(0, &|c, depth| {
                 let lambda = self
