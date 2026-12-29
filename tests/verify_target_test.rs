@@ -2450,3 +2450,68 @@ fn reprove_can_reverse_whole_project_module_order() {
         );
     }
 }
+
+#[test]
+fn reprove_a_selected_goal_inside_a_nested_match() {
+    let f = Fixture::new("nested_match");
+    let code = r#"
+inductive Nat {
+    zero
+    suc(Nat)
+}
+
+inductive Int {
+    from_nat(Nat)
+    neg_suc(Nat)
+}
+
+define neg_nat(n: Nat) -> Int {
+    match n {
+        Nat.zero {
+            Int.from_nat(Nat.zero)
+        }
+        Nat.suc(k) {
+            Int.neg_suc(k)
+        }
+    }
+}
+
+define neg(a: Int) -> Int {
+    match a {
+        Int.from_nat(n) {
+            neg_nat(n)
+        }
+        Int.neg_suc(n) {
+            Int.from_nat(Nat.suc(n))
+        }
+    }
+}
+
+theorem fix_neg(a: Int) {
+    neg(a) = a implies a = Int.from_nat(Nat.zero)
+} by {
+    if neg(a) = a {
+        match a {
+            Int.from_nat(n) {
+                n = Nat.zero
+                a = Int.from_nat(Nat.zero)
+            }
+            Int.neg_suc(n) {
+            }
+        }
+    }
+}
+"#;
+    fs::write(f.0.join("library/nested.ac"), code).unwrap();
+    let line = code
+        .lines()
+        .position(|line| line.trim() == "n = Nat.zero")
+        .unwrap()
+        + 1;
+    let out = f.cli(&["reprove", &format!("nested:{line}")]);
+    assert!(
+        out.status.success() && text(&out).contains("1/1 OK"),
+        "{}",
+        text(&out)
+    );
+}
