@@ -1057,12 +1057,20 @@ impl Processor {
     }
 
     /// Print a completed proof using the same scoped clauses and premises as the editor.
+    fn depth_label(step: &ProofStep) -> String {
+        if step.is_shallow() {
+            "shallow".to_owned()
+        } else {
+            format!("depth {}", step.depth)
+        }
+    }
+
     pub(crate) fn activation_trace(&self) -> Vec<String> {
         let mut trace = Vec::new();
         for (id, step) in self.iter_active_steps() {
             trace.push(format!(
-                "Clause {id}, depth {}, {:?}, by {}: {}",
-                step.depth,
+                "Clause {id}, {}, {:?}, by {}: {}",
+                Self::depth_label(step),
                 step.truthiness,
                 step.rule.name(),
                 step.clause
@@ -1070,8 +1078,8 @@ impl Processor {
         }
         if let Some(step) = self.get_final_step() {
             trace.push(format!(
-                "final contradiction, depth {}, {:?}, by {}",
-                step.depth,
+                "final contradiction, {}, {:?}, by {}",
+                Self::depth_label(step),
                 step.truthiness,
                 step.rule.name()
             ));
