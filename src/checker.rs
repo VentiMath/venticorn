@@ -3231,3 +3231,37 @@ fn missing_witness_identity_cannot_introduce_a_fact() {
         ));
     }
 }
+
+#[test]
+fn witness_members_cannot_be_reordered_or_truncated_at_admission() {
+    let mut checker = Checker::new();
+    let project = Project::new_mock();
+    let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let mut k = crate::kernel::kernel_context::KernelContext::new();
+    let value = Checker::evaluate_source(
+        "exists(a: Bool, b: Bool) { a and not b }",
+        &project,
+        &bindings,
+    )
+    .unwrap();
+    k.normalize_value(&value, true).unwrap();
+    let group = k.find_exact_synthetic_info(&value).unwrap().unwrap();
+    let &[a, b] = group.ids() else {
+        panic!("expected two witnesses")
+    };
+    for ids in [vec![b, a], vec![a], vec![a, a]] {
+        assert!(matches!(
+            checker.check_step(ParsedStep::Witness { ids }, "", &bindings, &k, &k),
+            Err(CheckError::Unproved(_))
+        ));
+    }
+    checker
+        .check_step(
+            ParsedStep::Witness { ids: vec![a, b] },
+            "",
+            &bindings,
+            &k,
+            &k,
+        )
+        .unwrap();
+}
