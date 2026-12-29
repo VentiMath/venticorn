@@ -135,6 +135,15 @@ pub struct LibraryCitation {
     pub text: String,
 }
 
+/// Long-lived workspaces retain navigation data. One-shot loads can
+/// release it after elaboration. Only Check requires saved evidence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum UsageMode {
+    Workspace,
+    Verify,
+    Check,
+}
+
 // The Project is responsible for importing different files and assigning them module ids.
 pub struct Project {
     // The selected source directory for resolving imports and editor paths.
@@ -188,7 +197,7 @@ pub struct Project {
     /// Reprove each goal and require an independently checked refutation.
     pub use_certs: bool,
     pub(crate) reject_axioms: bool,
-    verify: bool,
+    usage: UsageMode,
 }
 
 // An error found while importing a module.
@@ -343,7 +352,7 @@ impl Project {
             build_stopped: Arc::new(CancellationToken::new()),
             check_hashes: true,
             use_certs: false,
-            verify: false,
+            usage: UsageMode::Workspace,
         }
     }
 
@@ -796,7 +805,11 @@ impl Project {
     }
 
     pub(crate) fn configure(&mut self, config: ProjectConfig) {
-        self.verify = config.verify;
+        self.usage = if config.verify {
+            UsageMode::Check
+        } else {
+            UsageMode::Verify
+        };
         self.use_certs = config.use_certs;
         self.check_hashes = config.check_hashes;
         self.set_cache_policy(if config.verify {
@@ -980,7 +993,9 @@ impl Project {
     }
 
     pub(crate) fn needs_selection_proofs(&self) -> bool {
-        self.use_certs && !self.verify && self.cache_policy == CachePolicy::ReadOnly
+        self.use_certs
+            && self.usage != UsageMode::Check
+            && self.cache_policy == CachePolicy::ReadOnly
     }
 
     /// Load previous proof candidates for one module without scanning the library.
@@ -996,7 +1011,7 @@ impl Project {
     /// verification only reads the last complete certificate store.
     fn selection_candidates(&self, module: &ModuleRef) -> Option<CertificateStore> {
         let mut saved = self.saved_certificates(module);
-        if self.use_certs && !self.verify {
+        if self.use_certs && self.usage != UsageMode::Check {
             if let Some(root) = self
                 .persistent_cache
                 .as_ref()
@@ -1025,7 +1040,7 @@ impl Project {
     }
 
     fn persist_certificates(&self, builder: &mut Builder) {
-        if self.verify
+        if self.usage == UsageMode::Check
             || self.cache_policy != CachePolicy::ReadWrite
             || (builder.fresh_certificates && !builder.status.is_good())
         {
@@ -1176,7 +1191,7 @@ impl Project {
             return;
         }
         if self.use_certs {
-            if !self.verify && !builder.reverify {
+            if self.usage != UsageMode::Check && !builder.reverify {
                 self.persist_certificates(builder);
             }
         } else if self.cache_policy != CachePolicy::Disabled {

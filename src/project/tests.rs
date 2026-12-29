@@ -970,3 +970,18 @@ fn qualified_proof_names_follow_only_the_current_dependency_closure() {
         None
     );
 }
+
+#[test]
+fn replay_is_an_explicit_project_use_and_never_grants_write_access() {
+    let mut p = Project::new_mock();
+    assert_eq!(p.usage, UsageMode::Workspace);
+    p.configure(ProjectConfig::fresh());
+    assert_eq!(p.usage, UsageMode::Verify);
+    p.configure(ProjectConfig {
+        verify: true,
+        check_hashes: false,
+        ..ProjectConfig::default()
+    });
+    assert_eq!(p.usage, UsageMode::Check);
+    assert_eq!(p.cache_policy, CachePolicy::ReadOnly);
+}

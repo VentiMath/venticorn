@@ -55,7 +55,9 @@ impl<'a> Builder<'a> {
             project,
             replay: crate::checker::ReplayCache::new(project),
             imports: [None, None],
-            reverify: project.verify || self.reverify || self.training_output.is_some(),
+            reverify: project.usage == super::UsageMode::Check
+                || self.reverify
+                || self.training_output.is_some(),
             check_hashes: project.check_hashes
                 && self.check_hashes
                 && !self.clean_certs
