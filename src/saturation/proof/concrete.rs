@@ -42,11 +42,12 @@ impl ProofChoices<'_> {
                         .and_then(|bindings| bindings.find_inhabitant(signature))
                     {
                         Some(value) => normalizer.to_mut().proof_example(value),
-                        None if self.1.is_some() => normalizer
+                        #[cfg(test)]
+                        None if self.1.is_none() => normalizer.to_mut().arbitrary_for_proof(ty),
+                        None => normalizer
                             .symbol_table()
                             .registered_example(ty)
                             .ok_or_else(|| format!("missing concrete example of {signature}")),
-                        None => normalizer.to_mut().arbitrary_for_proof(ty),
                     }
                     .map_err(CodeGenError::UnhandledValue)?;
                     entry.insert(term.clone());

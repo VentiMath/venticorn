@@ -1474,26 +1474,31 @@ impl AcornValue {
     }
 
     /// Search subexpressions without building an intermediate syntax tree.
-    fn contains_value(&self, test: fn(&Self) -> bool) -> bool {
+    fn contains_value(&self, mut test: fn(&Self) -> bool) -> bool {
+        self.visit_until(&mut test)
+    }
+
+    /// Walk in expression order until the visitor requests a stop.
+    pub(crate) fn visit_until(&self, test: &mut impl FnMut(&Self) -> bool) -> bool {
         if test(self) {
             return true;
         }
         match self {
             Self::Match(scrutinee, cases) => {
-                scrutinee.contains_value(test)
+                scrutinee.visit_until(test)
                     || cases.iter().any(|(_, pattern, value)| {
-                        pattern.contains_value(test) || value.contains_value(test)
+                        pattern.visit_until(test) || value.visit_until(test)
                     })
             }
-            Self::Application(app) => app.iter_spine().any(|part| part.contains_value(test)),
+            Self::Application(app) => app.iter_spine().any(|part| part.visit_until(test)),
             Self::Lambda(_, body)
             | Self::ForAll(_, body)
             | Self::Exists(_, body)
             | Self::Not(body)
-            | Self::Try(body, _) => body.contains_value(test),
-            Self::Binary(_, left, right) => left.contains_value(test) || right.contains_value(test),
+            | Self::Try(body, _) => body.visit_until(test),
+            Self::Binary(_, left, right) => left.visit_until(test) || right.visit_until(test),
             Self::IfThenElse(c, a, b) => {
-                c.contains_value(test) || a.contains_value(test) || b.contains_value(test)
+                c.visit_until(test) || a.visit_until(test) || b.visit_until(test)
             }
             Self::Variable(..) | Self::Constant(..) | Self::Bool(_) => false,
         }

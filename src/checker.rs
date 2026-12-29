@@ -2868,3 +2868,19 @@ fn a_certificate_choice_requires_an_exact_premise_and_the_claim_still_needs_evid
     }
     assert_eq!(premises.witness_counts(), count);
 }
+
+#[test]
+fn a_closed_projection_supplies_no_evidence_for_disequality() {
+    let project = Project::new_mock();
+    let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let mut scope = std::borrow::Cow::Borrowed(&bindings);
+    let premises = crate::kernel::kernel_context::KernelContext::new();
+    let mut table = premises.clone();
+    let mut checker = Checker::new();
+    let code = "function(x: Bool) { x } != function(x: Bool) { x }";
+    assert!(checker
+        .check_code(code, &project, &mut scope, &premises, &mut table)
+        .is_err());
+    assert_eq!(table.witness_counts(), (0, 0));
+    assert_eq!(premises.witness_counts(), (0, 0));
+}
