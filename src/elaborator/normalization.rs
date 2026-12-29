@@ -249,6 +249,7 @@ impl KernelContext {
         self.witnesses.by_id.get(&id).map(AsRef::as_ref)
     }
 
+    #[cfg(test)]
     /// The shape index includes every declared type, even for unused binders.
     /// A malformed query is distinct from a well-formed declaration with no premise.
     pub fn has_synthetic_definition(&self, value: &AcornValue) -> Result<bool, String> {
@@ -334,6 +335,7 @@ impl KernelContext {
         Ok(self.witnesses.by_shape.get(&key).map(AsRef::as_ref))
     }
 
+    #[cfg(test)]
     /// Cover the requested witnesses once each, in order of first use.
     pub fn find_covering_synthetic_info(
         &self,
@@ -350,11 +352,6 @@ impl KernelContext {
             }
         }
         Ok(groups)
-    }
-
-    /// Compatibility entry point for callers requesting a cover by ID.
-    pub fn find_synthetic_info(&self, ids: &[AtomId]) -> Result<Vec<&SyntheticDefinition>, String> {
-        self.find_covering_synthetic_info(ids)
     }
 
     /// Rebuild the defining conjunction while leaving its witness names

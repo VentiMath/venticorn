@@ -1903,7 +1903,7 @@ fn witness_cover_expands_each_group_once() {
         records.iter().map(|r| r.ids()).collect::<Vec<_>>(),
         vec![&[2, 3][..], &[0, 1][..]]
     );
-    assert!(n.find_synthetic_info(&[1, 4]).is_err());
+    assert!(n.find_covering_synthetic_info(&[1, 4]).is_err());
     assert_eq!(
         n.denormalize_synthetics(0).unwrap(),
         n.denormalize_synthetics(1).unwrap()
