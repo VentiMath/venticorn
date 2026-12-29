@@ -699,3 +699,31 @@ fn compose_quantified_citations_from_named_axioms() {
         "#,
     );
 }
+
+#[test]
+fn conjoin_two_universal_conclusions_from_one_boolean() {
+    verify_succeeds(
+        r#"
+        type Foo: axiom
+
+        let b: Bool = axiom
+        let p: Foo -> Bool = axiom
+        let q: Foo -> Bool = axiom
+
+        axiom a1 {
+            b implies forall(t: Foo) { p(t) }
+        }
+
+        axiom a2 {
+            b implies forall(t: Foo) { q(t) }
+        }
+
+        theorem combined {
+            b implies
+            forall(t: Foo) { p(t) }
+            and
+            forall(t: Foo) { q(t) }
+        }
+        "#,
+    );
+}
