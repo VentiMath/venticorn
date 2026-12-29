@@ -704,6 +704,24 @@ impl ProjectBuild<'_, '_, '_> {
         if accepted && context.certificates.is_some() {
             self.builder.certs_created += 1;
         }
+        if accepted && self.builder.found_proof {
+            if let Some(proof) = search.processor.get_proof() {
+                search
+                    .processor
+                    .print_proof(project, &node.bindings_for_codegen(), &proof);
+            } else if let Some(cert) = context
+                .certificates
+                .as_ref()
+                .and_then(|p| p.output.certs.last())
+            {
+                self.builder.log_global(format!(
+                    "Checked direct proof for {}
+{}",
+                    cert.goal,
+                    cert.proof.as_deref().unwrap_or_default().join("\n")
+                ));
+            }
+        }
         if accepted && self.builder.verbose && !project.use_certs {
             if let Some(proof) = search.processor.get_proof() {
                 match proof.to_code(&node.bindings_for_codegen()) {

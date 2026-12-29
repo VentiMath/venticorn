@@ -2823,3 +2823,17 @@ fn export_attribute_blocks_own_their_nested_definitions() {
     assert_eq!(rows[3]["name"], "Item.extra");
     assert!(rows[3].get("source_block").is_none());
 }
+
+#[test]
+fn print_the_found_proof_for_one_line() {
+    let f = Fixture::new("found-proof");
+    fs::write(f.0.join("library/main.ac"),"type Item: axiom\nlet p: Item -> Bool = axiom\naxiom every(x: Item) { p(x) }\ntheorem goal(a: Item) { p(a) }").unwrap();
+    let out = f.cli(&["reprove", "main:4", "--print-proof"]);
+    assert!(
+        out.status.success() && text(&out).contains("Proof uses "),
+        "{}",
+        text(&out)
+    );
+    let range = f.cli(&["reprove", "main:2-4", "--print-proof"]);
+    assert!(!range.status.success() && text(&range).contains("--print-proof"));
+}

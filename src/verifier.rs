@@ -56,6 +56,7 @@ struct RunOptions {
     certificate: Option<crate::certificate::Certificate>,
     print_proof: bool,
     trace_steps: bool,
+    found_proof: bool,
     goal_index: Option<std::num::NonZeroUsize>,
     activations: Option<i32>,
     dataset: bool,
@@ -135,6 +136,12 @@ impl Verifier {
     /// Compatibility spelling for final proof output.
     pub fn with_verbose(self, enabled: bool) -> Self {
         self.with_print_proof(enabled)
+    }
+
+    /// Show the search derivation after successful verification.
+    pub fn with_found_proof(mut self, enabled: bool) -> Self {
+        self.options.found_proof = enabled;
+        self
     }
 
     /// Include activated clauses in output for a single selected line.
@@ -262,6 +269,15 @@ impl Verifier {
             && (self.options.line.is_none() || self.options.range_end.is_some())
         {
             return Err("--goal requires a single line".into());
+        }
+        if self.options.found_proof
+            && (self.options.line.is_none()
+                || self.options.range_end.is_some()
+                || self.config.verify)
+        {
+            return Err(
+                "--print-proof requires a single selected line and an active proof search".into(),
+            );
         }
         if self.options.trace_steps
             && (self.options.line.is_none()
@@ -422,6 +438,7 @@ impl PreparedVerification<'_> {
         builder.timeout = self.options.timeout;
         builder.activations = self.options.activations;
         builder.trace_steps = self.options.trace_steps;
+        builder.found_proof = self.options.found_proof;
         builder.goal_index = self.options.goal_index;
         builder.fresh_certificates = self.options.reprove;
         builder.reverse_targets =
