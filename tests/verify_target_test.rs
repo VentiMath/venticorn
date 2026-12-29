@@ -2714,6 +2714,12 @@ theorem same(a: base.Item) { a = a } by {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", text(&out));
+    let declarations = fs::read_to_string(fixture.0.join("export/main.jsonl")).unwrap();
+    for line in declarations.lines() {
+        let item: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_ne!(item["name"], "inner");
+        assert_ne!(item["full_name"], "main.inner");
+    }
     let row = exported_theorem(&fixture);
     assert_eq!(row["proof_dependencies"], serde_json::json!(["base.item"]));
     let ids = row["proof_annotations"].as_array().unwrap();
