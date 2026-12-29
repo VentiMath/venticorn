@@ -1399,10 +1399,10 @@ impl<'ctx> Evaluator<'ctx> {
             Expression::Match(_, scrutinee_exp, case_exps, _) => {
                 let scrutinee = self.evaluate_value_with_stack(stack, scrutinee_exp, None)?;
                 let scrutinee_type = scrutinee.get_type();
-                let mut cases = vec![];
+                // Handler position is part of the eliminator signature. Resolve
+                // each body in source order, then store it in declaration order.
+                let mut cases = vec![None; case_exps.len()];
                 let mut result_type = expected_type.cloned();
-                let mut indices = vec![];
-                let mut all_cases = false;
                 for (pattern_exp, result_exp) in case_exps {
                     let (constructor, args, i, total) =
                         self.evaluate_pattern(&scrutinee_type, pattern_exp)?;
@@ -1412,13 +1412,18 @@ impl<'ctx> Evaluator<'ctx> {
                             return Err(pattern_exp.error(&format!("name {} already bound", name)));
                         }
                     }
-                    if indices.contains(&i) {
+                    if total < cases.len() {
                         return Err(pattern_exp
                             .error("cannot have multiple cases for the same constructor"));
                     }
-                    indices.push(i);
-                    if total == indices.len() {
-                        all_cases = true;
+                    if total != cases.len() || i >= total {
+                        return Err(
+                            expression.error("not all constructors are covered in this match")
+                        );
+                    }
+                    if cases[i].is_some() {
+                        return Err(pattern_exp
+                            .error("cannot have multiple cases for the same constructor"));
                     }
                     // Build the pattern from the checked constructor and freshly
                     // bound variables. Re-evaluating the syntax loses inferred types.
@@ -1439,11 +1444,14 @@ impl<'ctx> Evaluator<'ctx> {
                     if result_type.is_none() {
                         result_type = Some(result.get_type());
                     }
-                    cases.push((arg_types, pattern, result));
+                    cases[i] = Some((arg_types, pattern, result));
                 }
-                if !all_cases {
-                    return Err(expression.error("not all constructors are covered in this match"));
-                }
+                let cases = cases
+                    .into_iter()
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| {
+                        expression.error("not all constructors are covered in this match")
+                    })?;
                 Ok(AcornValue::Match(Box::new(scrutinee), cases))
             }
         }?;
