@@ -628,9 +628,16 @@ mod explicit_parameters_tests {
             .try_instantiate(&[("T".into(), actual)], &allowed)
             .unwrap();
         let project = Project::new_mock();
-        for (prop, valid) in [(original, false), (fixed, true)] {
-            let mut context = Goal::new(&Environment::new(ModuleId(8)), prop, 0, 0).unwrap();
-            context.proof_scope = allowed.clone();
+        let env = Environment::new(ModuleId(8));
+        assert!(
+            matches!(Goal::new(&env,original.clone(),0,0),Err(e) if e=="goal still contains unresolved type parameters")
+        );
+        let mut ready = Goal::new(&env, fixed, 0, 0).unwrap();
+        ready.proof_scope = allowed.clone();
+        // A manually constructed goal must also fail the prover's own check.
+        let mut malformed = ready.clone();
+        malformed.proposition = std::sync::Arc::new(original);
+        for (context, valid) in [(malformed, false), (ready, true)] {
             assert_eq!(context.has_generic(), !valid);
             let mut prover = Prover::with_scope(&project, false, allowed.clone());
             prover.set_goal(&context);

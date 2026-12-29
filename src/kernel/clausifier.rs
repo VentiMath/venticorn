@@ -1386,7 +1386,7 @@ fn external_arguments_contribute_distinct_typed_variable_heads() {
 
 #[cfg(test)]
 #[test]
-fn predicate_lambdas_compare_at_one_shared_input() {
+fn predicate_comparisons_keep_forwarded_disequality_direct() {
     let b = AcornType::Bool;
     let ty = AcornType::functional(vec![b.clone()], b.clone());
     let pred = |s: &str| AcornValue::constant(ModuleId(2), s.into(), vec![], ty.clone());
@@ -1413,6 +1413,15 @@ fn predicate_lambdas_compare_at_one_shared_input() {
                 panic!("{clause:?}")
             };
             assert_eq!(lit.positive, negated == different);
+            if different && !negated {
+                // A forwarded disequality compares the functions themselves.
+                let direct = AcornValue::not_equals(pred("f"), pred("g"));
+                let mut reference = KernelContext::new();
+                assert_eq!(clauses, reference.normalize_value(&direct, false).unwrap());
+                assert!(lit.left.args().is_empty() && lit.right.args().is_empty());
+                assert!(n.map.synthetic_types().is_empty());
+                continue;
+            }
             assert_eq!(lit.left.args(), lit.right.args());
             assert_eq!(lit.left.args().len(), 1);
             assert_eq!(lit.left.args()[0].head().is_variable(), !different);
