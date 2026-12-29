@@ -222,6 +222,8 @@ impl Environment {
             statement.statement,
             StatementInfo::Structure(_)
                 | StatementInfo::Destructure(_)
+                | StatementInfo::VariableSatisfy(_)
+                | StatementInfo::FunctionSatisfy(_)
                 | StatementInfo::Inductive(_)
                 | StatementInfo::Attributes(_)
                 | StatementInfo::Instance(_)
@@ -759,11 +761,10 @@ impl Environment {
         let mut field_names = HashSet::with_capacity(ss.fields.len());
         let mut field_types = vec![];
         for (field_name_token, field_type_expr) in &ss.fields {
+            field_name_token.check_not_reserved()?;
             let field_type = self.evaluator(project).evaluate_type(&field_type_expr)?;
             field_types.push(field_type);
-            if field_name_token.text() == "new"
-                || TokenType::from_magic_method_name(field_name_token.text()).is_some()
-            {
+            if TokenType::from_magic_method_name(field_name_token.text()).is_some() {
                 return Err(field_name_token.error(&format!(
                     "'{}' is a reserved word. use a different name",
                     field_name_token.text()
@@ -1267,7 +1268,8 @@ impl Environment {
         }
         let mut seen = HashSet::with_capacity(is.constructors.len());
         for (name, _) in &is.constructors {
-            if name.text() == "induction" || !seen.insert(name.text()) {
+            name.check_not_reserved()?;
+            if !seen.insert(name.text()) {
                 return Err(name.error("duplicate or reserved constructor name"));
             }
         }
