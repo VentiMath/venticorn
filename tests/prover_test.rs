@@ -17,3 +17,6 @@ mod normalization;
 
 #[path = "prover/attributes.rs"]
 mod attributes;
+
+#[path = "prover/certificates.rs"]
+mod certificates;
