@@ -71,3 +71,5 @@ pub(crate) mod certificate_step;
 pub mod logic;
 
 pub mod synthetic;
+
+pub(crate) mod clausifier;

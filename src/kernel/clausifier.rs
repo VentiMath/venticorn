@@ -2,18 +2,33 @@
 //! One clausifier owns the local variable stack and accumulated
 //! definitions for a single conversion. Only the facts constructor can
 //! allocate symbols. Proof decoding borrows a read-only context.
-use super::*;
+use super::{
+    extended_term::{Branching, ExtendedTerm, Guard},
+    kernel_context::KernelContext,
+};
+#[cfg(test)]
+use crate::module::ModuleId;
+use crate::{
+    acorn_type::AcornType,
+    acorn_value::{AcornValue, FunctionApplication},
+    atom::{Atom, AtomId},
+    clause::Clause,
+    literal::Literal,
+    term::Term,
+};
+use std::collections::HashMap;
 
 use crate::cnf::Cnf;
+use crate::symbol_table::check_normalized_type;
 
 /// Only the fact path can reserve existential identities.
 enum Symbols<'a> {
-    Facts(&'a mut Normalizer),
-    Proof(&'a Normalizer),
+    Facts(&'a mut KernelContext),
+    Proof(&'a KernelContext),
 }
 
 impl Symbols<'_> {
-    fn get(&self) -> &Normalizer {
+    fn get(&self) -> &KernelContext {
         match self {
             Self::Facts(n) => n,
             Self::Proof(n) => n,
@@ -29,7 +44,7 @@ impl Symbols<'_> {
 
 /// One stack slot per source binder. Variable IDs remain fresh across sibling
 /// branches because distribution may put both branches in the same clause.
-pub(super) struct Clausifier<'a> {
+pub(crate) struct Clausifier<'a> {
     symbols: Symbols<'a>,
     stack: Vec<Term>,
     // An argument can itself be a variable. Only universal binders supply
@@ -47,11 +62,11 @@ pub(super) struct Clausifier<'a> {
 }
 
 impl<'a> Clausifier<'a> {
-    pub(super) fn new(symbols: &'a mut Normalizer) -> Self {
+    pub(crate) fn new(symbols: &'a mut KernelContext) -> Self {
         Self::with_symbols(Symbols::Facts(symbols))
     }
 
-    pub(super) fn proof(symbols: &'a Normalizer) -> Self {
+    pub(crate) fn proof(symbols: &'a KernelContext) -> Self {
         Self::with_symbols(Symbols::Proof(symbols))
     }
 
@@ -72,7 +87,7 @@ impl<'a> Clausifier<'a> {
 
     /// Only facts expand function equality. Proof claims retain the
     /// original typed literal and cannot allocate new witnesses.
-    pub(super) fn fact_clauses(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
+    pub(crate) fn fact_clauses(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
         let mut clauses = self.clauses(value)?;
         if self.definitions.is_empty() {
             return Ok(clauses);
@@ -155,7 +170,7 @@ impl<'a> Clausifier<'a> {
         result
     }
 
-    pub(super) fn clauses(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
+    pub(crate) fn clauses(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
         // Conditions can allocate variables after the surrounding lexical stack was built.
         let cnf = self.cnf(value)?;
         if self.external_width != 0 {
@@ -171,7 +186,7 @@ impl<'a> Clausifier<'a> {
         Ok(clauses)
     }
 
-    pub(super) fn cnf(&mut self, value: &AcornValue) -> Result<Cnf, String> {
+    pub(crate) fn cnf(&mut self, value: &AcornValue) -> Result<Cnf, String> {
         self.term_cnf(value, false)
     }
     fn term_cnf(&mut self, value: &AcornValue, negate: bool) -> Result<Cnf, String> {
@@ -268,7 +283,7 @@ impl<'a> Clausifier<'a> {
         })
     }
 
-    pub(super) fn term_with_bindings(
+    pub(crate) fn term_with_bindings(
         &mut self,
         value: &AcornValue,
         stack: &[Term],
@@ -847,7 +862,7 @@ impl<'a> Clausifier<'a> {
 #[cfg(test)]
 #[test]
 fn failed_quantifiers_restore_the_binding_stack() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let mut cv = Clausifier::proof(&n);
     let invalid = AcornValue::Variable(1, AcornType::Bool);
     assert!(cv
@@ -893,7 +908,7 @@ fn independent_term_conditions_cover_all_pairs() {
 #[cfg(test)]
 #[test]
 fn lambda_in_a_term_position_preserves_the_outer_binding() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let b = AcornType::Bool;
     let v = |i| AcornValue::Variable(i, b.clone());
     let body = AcornValue::IfThenElse(
@@ -924,7 +939,7 @@ fn lambda_in_a_term_position_preserves_the_outer_binding() {
 #[cfg(test)]
 #[test]
 fn curried_application_reduces_before_term_assembly() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let b = AcornType::Bool;
     let first = AcornValue::lambda(
         vec![b.clone(), b.clone()],
@@ -942,7 +957,7 @@ fn curried_application_reduces_before_term_assembly() {
 #[cfg(test)]
 #[test]
 fn witness_dependencies_exclude_an_alias_of_a_universal() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let mut c = Clausifier::new(&mut n);
     c.push_universals(&[AcornType::Bool]).unwrap();
     c.stack.push(c.stack[0].clone());
@@ -957,7 +972,7 @@ fn witness_dependencies_exclude_an_alias_of_a_universal() {
 #[cfg(test)]
 #[test]
 fn witness_group_does_not_extend_its_own_scope() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let mut c = Clausifier::new(&mut n);
     c.push_universals(&[AcornType::Bool]).unwrap();
     let w = c
@@ -973,7 +988,7 @@ fn witness_group_does_not_extend_its_own_scope() {
 #[cfg(test)]
 #[test]
 fn lambda_aliases_leave_scope_even_on_failure() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let mut c = Clausifier::proof(&n);
     let b = AcornType::Bool;
     let app = AcornValue::apply(
@@ -987,7 +1002,7 @@ fn lambda_aliases_leave_scope_even_on_failure() {
 #[cfg(test)]
 #[test]
 fn a_signed_lambda_result_cannot_be_used_as_an_unsigned_argument() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let b = AcornType::Bool;
     let lambda = |x| AcornValue::lambda(vec![b.clone()], x);
     let inner = AcornValue::apply(
@@ -1007,7 +1022,7 @@ fn a_signed_lambda_result_cannot_be_used_as_an_unsigned_argument() {
 #[cfg(test)]
 #[test]
 fn lambda_parameters_are_bound_simultaneously() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let b = AcornType::Bool;
     let v = |i| AcornValue::Variable(i, b.clone());
     let body = AcornValue::IfThenElse(Box::new(v(2)), Box::new(v(3)), Box::new(v(2)));
@@ -1067,8 +1082,8 @@ fn predicate_comparison_matches_explicit_expansion() {
                 AcornValue::equals(fun("f"), fun("g"))
             };
             let expanded = value.replace_function_equality(0);
-            let mut direct = Normalizer::new();
-            let mut reference = Normalizer::new();
+            let mut direct = KernelContext::new();
+            let mut reference = KernelContext::new();
             let actual = direct.convert_then_normalize(&value, false.into()).unwrap();
             let expected = reference
                 .convert_then_normalize(&expanded, false.into())
@@ -1089,7 +1104,7 @@ fn predicate_comparison_matches_explicit_expansion() {
 #[cfg(test)]
 #[test]
 fn invalid_application_shapes_return_errors_before_lowering() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let mut c = Clausifier::proof(&n);
     let truth = AcornValue::Bool(true);
     let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
@@ -1115,8 +1130,8 @@ fn predicate_inequality_and_negated_equality_share_one_witness_tuple() {
     let f = |name: &str| AcornValue::constant(ModuleId(2), name.into(), vec![], ty.clone());
     let neq = AcornValue::not_equals(f("f"), f("g"));
     let negated = AcornValue::Not(Box::new(AcornValue::equals(f("f"), f("g"))));
-    let mut a = Normalizer::new();
-    let mut b = Normalizer::new();
+    let mut a = KernelContext::new();
+    let mut b = KernelContext::new();
     let direct = a.normalize_value(&neq, false).unwrap();
     assert_eq!(direct, b.normalize_value(&negated, false).unwrap());
     assert_eq!(a.map.synthetic_types(), b.map.synthetic_types());
@@ -1132,7 +1147,7 @@ fn predicate_inequality_and_negated_equality_share_one_witness_tuple() {
 #[cfg(test)]
 #[test]
 fn external_arguments_contribute_distinct_typed_variable_heads() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let b = AcornType::Bool;
     let ty = n
         .map
@@ -1169,7 +1184,7 @@ fn predicate_lambdas_compare_at_one_shared_input() {
             } else {
                 AcornValue::equals(lam.clone(), pred("g"))
             };
-            let mut n = Normalizer::new();
+            let mut n = KernelContext::new();
             let clauses = n.normalize_value(&value, false).unwrap();
             let [clause] = clauses.as_slice() else {
                 panic!("{clauses:?}")
@@ -1189,7 +1204,7 @@ fn predicate_lambdas_compare_at_one_shared_input() {
 #[cfg(test)]
 #[test]
 fn scoped_witness_retains_nonconsecutive_outer_variables() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let b = AcornType::Bool;
     let mut c = Clausifier::new(&mut n);
     c.push_universals(std::slice::from_ref(&b)).unwrap();
@@ -1266,7 +1281,7 @@ fn fact_and_claim_terms_agree_on_negative_implication() {
     let x = AcornValue::Bool(true);
     let y = AcornValue::Bool(false);
     let formula = AcornValue::Not(Box::new(AcornValue::implies(x, y)));
-    let mut kernel = Normalizer::new();
+    let mut kernel = KernelContext::new();
     let fact = kernel.normalize_value(&formula, false).unwrap();
     assert_eq!(fact, kernel.proof_condition(&formula).unwrap());
     assert!(fact.is_empty());

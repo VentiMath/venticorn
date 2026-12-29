@@ -28,18 +28,18 @@ use std::sync::Arc;
 
 pub use crate::symbol_table::NewConstantType;
 
-use crate::kernel::extended_term::{Branching, ExtendedTerm, Guard};
+use crate::kernel::extended_term::{Branching, Guard};
 
 /// Negation belongs to the result of the whole predicate. In particular,
 /// a negative argument cannot be turned into a negative application.
 #[derive(Debug, PartialEq, Eq)]
-struct SignedTerm {
-    term: Term,
-    negated: bool,
+pub(crate) struct SignedTerm {
+    pub(crate) term: Term,
+    pub(crate) negated: bool,
 }
 
 impl SignedTerm {
-    fn compare(self, rhs: Self, different: bool) -> Literal {
+    pub(crate) fn compare(self, rhs: Self, different: bool) -> Literal {
         Literal::new(
             !(different ^ self.negated ^ rhs.negated),
             self.term,
@@ -48,8 +48,7 @@ impl SignedTerm {
     }
 }
 
-mod clausifier;
-use clausifier::Clausifier;
+use crate::kernel::clausifier::Clausifier;
 
 #[derive(Debug)]
 pub enum Normalization {
@@ -186,7 +185,7 @@ impl KernelContext {
     }
 
     /// Reserve the typed identity before its defining clauses are available.
-    fn declare_synthetic_atom(&mut self, ty: AcornType) -> Result<AtomId, String> {
+    pub(crate) fn declare_synthetic_atom(&mut self, ty: AcornType) -> Result<AtomId, String> {
         check_normalized_type(&ty)?;
         let ty = self.map.add_type(&ty);
         let crate::atom::Symbol::Synthetic(id) = self.map.declare_synthetic(ty)? else {
@@ -500,7 +499,11 @@ impl KernelContext {
     }
 
     /// Decode a term using only previously registered constant identities.
-    fn bound_term(&self, value: &AcornValue, bindings: Option<&[Term]>) -> Result<Term, String> {
+    pub(crate) fn bound_term(
+        &self,
+        value: &AcornValue,
+        bindings: Option<&[Term]>,
+    ) -> Result<Term, String> {
         match value {
             AcornValue::Variable(i, var_type) => {
                 check_normalized_type(var_type)?;
@@ -556,7 +559,7 @@ impl KernelContext {
 
     /// Probe a plain operand without allocating witnesses. Unsupported structure
     /// can be handled by the caller, while ill-typed bindings remain errors.
-    fn try_plain_term(
+    pub(crate) fn try_plain_term(
         &self,
         value: &AcornValue,
         bindings: Option<&[Term]>,
@@ -571,7 +574,7 @@ impl KernelContext {
     /// At a Boolean equality boundary a negation flips the sign of
     /// the comparison. A negated term inside an application cannot be
     /// moved out this way.
-    fn try_comparison_term(
+    pub(crate) fn try_comparison_term(
         &self,
         mut value: &AcornValue,
         bindings: Option<&[Term]>,
@@ -594,7 +597,7 @@ impl KernelContext {
 
     /// An unsupported shape can still be converted as a formula. A missing
     /// binding or malformed term must retain its original diagnostic.
-    fn try_bound_literal(
+    pub(crate) fn try_bound_literal(
         &self,
         value: &AcornValue,
         bindings: Option<&[Term]>,
@@ -873,7 +876,7 @@ impl KernelContext {
 
     /// Converts a value to CNF, then to clauses.
     /// Does not handle the "definition" sorts of values.
-    fn convert_then_normalize(
+    pub(crate) fn convert_then_normalize(
         &mut self,
         value: &AcornValue,
         policy: NewConstantType,
