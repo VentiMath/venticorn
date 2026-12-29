@@ -602,7 +602,12 @@ impl KernelContext {
             .iter()
             .any(|arg| matches!(arg, AcornValue::Bool(false) | AcornValue::Lambda(..)))
         {
-            let ground = value.clone().expand_lambdas(0);
+            let ground = if app.args.iter().any(AcornValue::is_lambda) {
+                let term = crate::elaborator::to_term::to_term(value)?;
+                crate::elaborator::to_term::beta_reduce(&term)?
+            } else {
+                value.clone().expand_lambdas(0)
+            };
             let instance = self.value_to_exact_clause(&ground)?;
             if instance.has_any_variable() {
                 return Err("unbound variable in premise".into());
