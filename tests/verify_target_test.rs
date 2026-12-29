@@ -4183,3 +4183,32 @@ theorem split_receiver_typeclass[T, U](a: Set[T], b: Set[U]) {
 "#,
     );
 }
+
+#[test]
+fn replay_function_indices_returning_an_earlier_family() {
+    check_fresh_replay(
+        "4351_0",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+structure Fiber[T, U, a: Set[T], f: U -> Subspace[T, a]] {
+    key: U
+} constraint {
+    a.contains(f(key).value)
+}
+
+theorem fiber_key_projection_typechecks[T, U](
+    a: Set[T], f: U -> Subspace[T, a], x: Fiber[T, U, a, f]) {
+    x.key = x.key
+}
+"#,
+    );
+}
