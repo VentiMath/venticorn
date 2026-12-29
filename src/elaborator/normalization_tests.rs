@@ -434,7 +434,7 @@ fn test_normalizing_function_inequality() {
         "#,
     );
     let mut norm = KernelContext::new();
-    norm.check(&env, "goal", &["g(a) != f"]);
+    norm.check(&env, "goal", &["g(a, s0) != f(s0)"]);
 }
 #[test]
 fn test_normalizing_func_eq_inside_lambda() {
