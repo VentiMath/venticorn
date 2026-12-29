@@ -30,7 +30,13 @@ pub enum Outcome {
     Interrupted,
     /// The elapsed time budget expired.
     Timeout,
-    /// A deterministic search limit was reached.
+    /// The search ran out of shallow work and can resume with deep steps.
+    ShallowExhausted,
+    /// The activation budget was consumed before a deep step was selected.
+    ShallowExplosion,
+    /// The activation budget was consumed after entering deep search.
+    ActivationCap,
+    /// Coarse result retained for existing quick-search callers.
     Constrained,
     /// Legacy setup diagnostic for callers using the infallible setup methods.
     Error(String),
@@ -44,6 +50,9 @@ impl fmt::Display for Outcome {
             Outcome::Inconsistent => write!(f, "Inconsistent"),
             Outcome::Interrupted => write!(f, "Interrupted"),
             Outcome::Timeout => write!(f, "Timeout"),
+            Outcome::ShallowExhausted => write!(f, "ShallowExhausted"),
+            Outcome::ShallowExplosion => write!(f, "ShallowExplosion"),
+            Outcome::ActivationCap => write!(f, "ActivationCap"),
             Outcome::Constrained => write!(f, "Constrained"),
             Outcome::Error(error) => write!(f, "Error: {}", error),
         }
@@ -53,13 +62,28 @@ impl fmt::Display for Outcome {
 impl Outcome {
     /// Only bounded misses allow a second attempt with all available premises.
     pub fn allows_full_retry(&self) -> bool {
-        matches!(self, Self::Exhausted | Self::Constrained | Self::Timeout)
+        matches!(
+            self,
+            Self::ShallowExhausted
+                | Self::ShallowExplosion
+                | Self::ActivationCap
+                | Self::Exhausted
+                | Self::Constrained
+                | Self::Timeout
+        )
     }
 }
 
 #[test]
 fn retry_only_search_misses() {
-    for result in [Outcome::Exhausted, Outcome::Constrained, Outcome::Timeout] {
+    for result in [
+        Outcome::Exhausted,
+        Outcome::Constrained,
+        Outcome::Timeout,
+        Outcome::ShallowExhausted,
+        Outcome::ShallowExplosion,
+        Outcome::ActivationCap,
+    ] {
         assert!(result.allows_full_retry());
     }
     for result in [

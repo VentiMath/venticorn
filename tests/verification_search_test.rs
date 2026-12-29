@@ -94,7 +94,10 @@ fn false_claims_remain_unverified_in_both_search_modes() {
     assert!(
         matches!(
             actual,
-            Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+            Outcome::Exhausted
+                | Outcome::ShallowExplosion
+                | Outcome::ActivationCap
+                | Outcome::Timeout
         ),
         "false claim returned {actual:?}"
     );
