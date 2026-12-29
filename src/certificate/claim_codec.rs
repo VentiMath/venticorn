@@ -211,3 +211,33 @@ impl Certificate {
         Ok(evaluator.evaluate_value(expr, Some(&AcornType::Bool))?)
     }
 }
+
+#[test]
+fn a_type_only_claim_uses_its_concrete_instance() {
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", "let flag[T]: Bool = axiom");
+    let id = project.expect_ok("main");
+    let bindings = &project.get_env_by_id(id).unwrap().bindings;
+    let parse = |s: &str| {
+        let expr = crate::expression::Expression::parse_value_string(s).unwrap();
+        Certificate::evaluate_claim(&expr, &project, bindings)
+    };
+    let concrete = parse("flag[Bool]").unwrap();
+    let mut symbols = crate::kernel::kernel_context::KernelContext::new();
+    symbols.term_from_value(&concrete, false).unwrap();
+    let expected = symbols.value_to_exact_clause(&concrete).unwrap();
+    let mut scope = Cow::Borrowed(bindings);
+    let step = Certificate::parse_statement(
+        "function[T0] { flag[T0] }[Bool]",
+        &project,
+        &mut scope,
+        None,
+        &mut symbols,
+    )
+    .unwrap();
+    let ParsedStep::Claim(actual) = step else {
+        panic!("expected a single claim")
+    };
+    assert_eq!(actual, expected);
+    assert!(parse("function[T0] { flag[T0] }").is_err());
+}
