@@ -123,6 +123,11 @@ impl<'a> Clausifier<'a> {
         different: bool,
     ) -> Result<Cnf, String> {
         if left.is_term() && right.is_term() {
+            if cfg!(feature = "direct_fn_neq") && different {
+                let a = self.comparison_operand(left)?;
+                let b = self.comparison_operand(right)?;
+                return Ok(a.compare(b, false));
+            }
             return self.pointwise(left, right, signature, different);
         }
         let depth = AtomId::try_from(self.stack.len()).map_err(|_| "too many function binders")?;
@@ -1280,6 +1285,15 @@ fn predicate_inequality_and_negated_equality_share_one_witness_tuple() {
     let direct = a.normalize_value(&neq, false).unwrap();
     assert_eq!(direct, b.normalize_value(&negated, false).unwrap());
     assert_eq!(a.map.synthetic_types(), b.map.synthetic_types());
+    if cfg!(feature = "direct_fn_neq") {
+        assert!(a.map.synthetic_types().is_empty());
+        assert_eq!(direct.len(), 1);
+        let [lit] = direct[0].literals.as_slice() else {
+            panic!()
+        };
+        assert!(!lit.positive && lit.left.args().is_empty() && lit.right.args().is_empty());
+        return;
+    }
     assert_eq!(a.map.synthetic_types().len(), 2);
     assert_eq!(direct.len(), 1);
     let lit = &direct[0].literals[0];
