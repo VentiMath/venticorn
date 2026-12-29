@@ -262,6 +262,16 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
         None if head.split_pi().is_some() => return Err("type in value position".into()),
         None => read(head, scope)?,
     };
+    // The operator consumes only its own inputs. Any remaining
+    // arguments apply to its result, which may itself be a function.
+    if args.len() != 0 {
+        let Type::Function(signature) = f.get_type() else {
+            return Err("arguments after a saturated term".into());
+        };
+        if args.len() > signature.arg_types.len() {
+            return Err("too many arguments for the result".into());
+        }
+    }
     let rest = args
         .map(|a| read(a, scope))
         .collect::<Result<Vec<_>, _>>()?;
@@ -286,4 +296,20 @@ fn logical_terms_round_trip_and_reject_escaping_variables() {
     let a = Expression::atom(Head::Boolean(true));
     assert!(quote(&a.clone().pi(a.clone()).unwrap()).is_err());
     assert!(quote(&a.clone().apply(a).unwrap()).is_err());
+}
+
+#[test]
+fn lambda_arguments_after_conditionals_are_values() {
+    use Type::Bool;
+    let id = Value::lambda(vec![Bool], Value::Variable(0, Bool));
+    let apply = Value::lambda(vec![id.get_type()], Value::Variable(0, id.get_type()));
+    let select = Value::IfThenElse(
+        Box::new(Value::Bool(false)),
+        Box::new(apply.clone()),
+        Box::new(apply),
+    );
+    let value = Value::apply(select, vec![id]);
+    assert_eq!(quote(&to_term(&value).unwrap()).unwrap(), value);
+    let malformed = Expression::atom(Head::Boolean(false));
+    assert!(quote(&malformed.clone().apply(malformed).unwrap()).is_err());
 }
