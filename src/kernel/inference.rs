@@ -240,19 +240,29 @@ impl Clause {
         let Some(st_literal) = self.literals.first() else {
             return;
         };
-        // Signed propositions share a right-hand true. Factoring on it
-        // only rebuilds Boolean alternatives handled by Boolean reduction.
-        if !st_literal.positive || st_literal.left.get_term_type() == crate::term::BOOL {
+        // For predicates, unifying the applications can remove duplicate
+        // disjuncts under substitution. Unifying the shared truth constant
+        // instead would produce a new Boolean comparison for every pair.
+        let predicate = st_literal.left.get_term_type() == crate::term::BOOL;
+        if !st_literal.positive || (predicate && !st_literal.right.is_true()) {
             return;
         }
         for (first_forwards, s, t) in st_literal.both_term_pairs() {
             for i in 1..self.literals.len() {
                 let uv_literal = &self.literals[i];
-                if !uv_literal.positive || uv_literal.left.get_term_type() == crate::term::BOOL {
+                if !uv_literal.positive
+                    || (predicate
+                        && (!uv_literal.right.is_true()
+                            || s.is_true()
+                            || st_literal.left.head() != uv_literal.left.head()))
+                {
                     continue;
                 }
 
                 for (second_forwards, u, v) in uv_literal.both_term_pairs() {
+                    if predicate && u.is_true() {
+                        continue;
+                    }
                     // The variables are all in the same scope, which we will call "left".
                     let mut unifier = Unifier::new();
                     if !unifier.unify(Scope::LEFT, s, Scope::LEFT, u) {
@@ -482,4 +492,21 @@ fn extensionality_keeps_independent_guards_and_rejects_shared_inputs() {
     ] {
         assert!(Clause::parse(c).guarded_extensionalities(None).is_empty());
     }
+}
+
+#[test]
+fn unify_predicate_inputs_without_factoring_on_truth() {
+    use crate::atom::{Atom, Symbol};
+    use crate::term::{Term, BOOL};
+    let p = |arg| {
+        Literal::positive(Term::new(
+            BOOL,
+            crate::term::EMPTY,
+            Atom::Symbol(Symbol::GlobalConstant(3)),
+            vec![Term::atom(BOOL, arg)],
+        ))
+    };
+    let fact = p(Atom::Symbol(Symbol::GlobalConstant(4)));
+    let c = Clause::new(vec![p(Atom::Variable(0)), fact.clone()]);
+    assert_eq!(c.equality_factorings(), [Clause::new(vec![fact])]);
 }
