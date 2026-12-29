@@ -48,11 +48,20 @@ fn assert_rejected_goal(source: &str) {
     let ordinary = outcomes(source, false);
     assert!(ordinary.iter().any(|o| matches!(
         o,
-        Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     )));
     assert!(ordinary.iter().all(|o| matches!(
         o,
-        Outcome::Success | Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Success
+            | Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     )));
     assert!(outcomes(source, true).contains(&Outcome::Exhausted));
 }
@@ -334,7 +343,11 @@ fn generated_existential_obligation_proof_replays_at_its_original_position() {
     // introduced by that failed child, so inspect the child independently.
     assert!(matches!(
         outcomes(&false_replay, false)[0],
-        Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+        Outcome::Exhausted
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
+            | Outcome::Timeout
     ));
     assert_eq!(outcomes(&false_replay, true)[0], Outcome::Exhausted);
     let mut rejected = Project::new_mock();
@@ -506,7 +519,11 @@ fn instance_law_follows_a_chain_of_concrete_generic_definitions() {
     let wrong = source.replace("x = y", "x != y");
     assert!(matches!(
         outcomes(&wrong, true).as_slice(),
-        [Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout]
+        [Outcome::Exhausted
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
+            | Outcome::Timeout]
     ));
 }
 
@@ -533,6 +550,10 @@ fn instance_law_follows_both_generic_calls_in_a_definition() {
     let wrong = source.replace("x = y", "x != y");
     assert!(matches!(
         outcomes(&wrong, true).as_slice(),
-        [Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout]
+        [Outcome::Exhausted
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
+            | Outcome::Timeout]
     ));
 }

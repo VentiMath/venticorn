@@ -310,6 +310,8 @@ fn bounded_theorem_admission_does_not_assume_class_laws() {
         venticorn::prover::Outcome::Exhausted
             | venticorn::prover::Outcome::Timeout
             | venticorn::prover::Outcome::Constrained
+            | venticorn::prover::Outcome::ShallowExplosion
+            | venticorn::prover::Outcome::ActivationCap
     ));
     assert_eq!(
         prover.quick_verification_search(),

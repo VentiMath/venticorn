@@ -37,7 +37,11 @@ fn miss(outcome: Outcome) {
     assert!(
         matches!(
             outcome,
-            Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+            Outcome::Exhausted
+                | Outcome::Constrained
+                | Outcome::ShallowExplosion
+                | Outcome::ActivationCap
+                | Outcome::Timeout
         ),
         "{outcome:?}"
     );

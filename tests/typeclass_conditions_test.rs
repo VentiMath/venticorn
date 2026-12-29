@@ -37,7 +37,11 @@ fn search(source: &str, shallow: bool) -> Vec<Outcome> {
 fn reject_false(source: &str) {
     assert!(search(source, false).iter().all(|outcome| matches!(
         outcome,
-        Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     )));
     assert!(search(source, true)
         .iter()

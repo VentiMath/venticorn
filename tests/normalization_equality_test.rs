@@ -125,7 +125,11 @@ fn explicit_equality_and_language_alias_replay_nonempty_proof_at_original_positi
     let false_replay = insert("exists(x: Marker<Bool>) { x != x }");
     assert!(matches!(
         outcomes(&false_replay, false)[0],
-        Outcome::Exhausted | Outcome::Constrained | Outcome::Timeout
+        Outcome::Exhausted
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
+            | Outcome::Timeout
     ));
     assert_eq!(outcomes(&false_replay, true)[0], Outcome::Exhausted);
     let mut invalid = Project::new_mock();

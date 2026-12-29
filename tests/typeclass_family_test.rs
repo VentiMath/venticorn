@@ -195,7 +195,11 @@ fn bounded_family_witness_emits_nonempty_proof_and_replays() {
     let bad = format!("{source} by {{ exists(x: Marker<T>) {{ x != x }} }}");
     assert!(matches!(
         search(&bad, false),
-        Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+        Outcome::Exhausted
+            | Outcome::Timeout
+            | Outcome::Constrained
+            | Outcome::ShallowExplosion
+            | Outcome::ActivationCap
     ));
     assert_eq!(search(&bad, true), Outcome::Exhausted);
 }
@@ -244,7 +248,11 @@ fn bounded_family_projection_and_method_equations_prove_without_extra_laws() {
         } else {
             assert!(matches!(
                 outcome,
-                Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+                Outcome::Exhausted
+                    | Outcome::Timeout
+                    | Outcome::Constrained
+                    | Outcome::ShallowExplosion
+                    | Outcome::ActivationCap
             ));
         }
         assert_eq!(prover.quick_verification_search(), expected);

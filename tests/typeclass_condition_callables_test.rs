@@ -41,7 +41,11 @@ fn callable_laws_support_explicit_generic_reasoning_and_keep_false_controls() {
             } else {
                 assert!(matches!(
                     result,
-                    Outcome::Exhausted | Outcome::Timeout | Outcome::Constrained
+                    Outcome::Exhausted
+                        | Outcome::Timeout
+                        | Outcome::Constrained
+                        | Outcome::ShallowExplosion
+                        | Outcome::ActivationCap
                 ));
                 assert_eq!(shallow.quick_verification_search(), Outcome::Exhausted);
             }
