@@ -1,6 +1,29 @@
 //! Evaluation and admission of constant and function declarations.
 use super::*;
 impl Environment {
+    fn prepare_local_goals(
+        &self,
+        goals: crate::elaborator::stack::LocalGoals,
+        receiver_params: &[TypeParam],
+        name: &crate::token::Token,
+    ) -> elaboration::Result<Vec<Proposition>> {
+        let mut obligations = Vec::new();
+        for (range, value) in goals.take() {
+            let value = value.genericize(receiver_params);
+            // The function is deliberately absent from this environment.
+            self.bindings
+                .validate_references_in(&value, None)
+                .map_err(|e| name.error(&e))?;
+            let claim = Proposition::monomorphic(
+                value.to_arbitrary(),
+                Source::anonymous(self.module_id, range, self.depth),
+            )
+            .map_err(|e| name.error(&e))?;
+            obligations.push(claim);
+        }
+        Ok(obligations)
+    }
+
     /// Adds a "let" statement to the environment, that may be within a class block.
     pub(super) fn add_let_statement(
         &mut self,
@@ -313,20 +336,7 @@ impl Environment {
             all.extend(param_names);
             all
         };
-        let mut obligations = vec![];
-        for (range, value) in goals.take() {
-            let value = value.genericize(receiver_params);
-            // The function is deliberately absent from this environment.
-            self.bindings
-                .validate_references_in(&value, None)
-                .map_err(|e| ds.name_token.error(&e))?;
-            let claim = Proposition::monomorphic(
-                value.to_arbitrary(),
-                Source::anonymous(self.module_id, range, self.depth),
-            )
-            .map_err(|e| ds.name_token.error(&e))?;
-            obligations.push(claim);
-        }
+        let obligations = self.prepare_local_goals(goals, receiver_params, &ds.name_token)?;
         if let Some(body) = &definition {
             self.bindings
                 .validate_references_in(body, Some((&constant_name, &param_names, &constant_type)))
