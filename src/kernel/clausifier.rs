@@ -259,7 +259,7 @@ impl<'a> Clausifier<'a> {
     fn branch_cnf(&mut self, value: &AcornValue, negative: bool) -> Result<Cnf, String> {
         #[cfg(feature = "kfc")]
         if !negative
-            && self.stack.is_empty()
+            && self.stack.len() == self.universals.len()
             && self.external_vars.is_empty()
             && matches!(self.symbols, Symbols::Facts(_))
         {
@@ -1793,4 +1793,31 @@ fn a_closed_singleton_round_trips_without_opening_the_clause() {
     let conclusion = closed.last().unwrap();
     assert!(!conclusion.has_any_variable());
     assert!(conclusion.has_synthetic());
+}
+
+#[cfg(feature = "kfc")]
+#[test]
+fn a_closed_inner_literal_preserves_the_outer_parameter_on_round_trip() {
+    use crate::elaborator::to_term::{literal_value, quote, to_term};
+    use AcornType::Bool;
+    let pred = AcornValue::constant(
+        ModuleId(2),
+        "p".into(),
+        vec![],
+        AcornType::functional(vec![Bool, Bool], Bool),
+    );
+    let args = vec![AcornValue::Variable(0, Bool), AcornValue::Variable(1, Bool)];
+    let inner = AcornValue::forall(vec![Bool], AcornValue::apply(pred, args));
+    let outer = AcornValue::forall(vec![Bool], literal_value(inner));
+    let quoted = quote(&to_term(&outer).unwrap()).unwrap();
+    let mut k = KernelContext::new();
+    k.register_value(&quoted, crate::symbol_table::NewConstantType::Local)
+        .unwrap();
+    let rows = Clausifier::new(&mut k).fact_clauses(&quoted).unwrap();
+    let result = rows.last().unwrap();
+    assert!(result.has_synthetic());
+    assert_eq!(result.get_local_context().unwrap().len(), 1);
+    assert!(rows
+        .iter()
+        .any(|row| row.get_local_context().unwrap().len() == 2));
 }
