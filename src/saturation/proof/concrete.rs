@@ -13,6 +13,28 @@ struct ProofChoices<'a>(
 );
 
 impl ProofChoices<'_> {
+    fn example(
+        normalizer: &mut std::borrow::Cow<'_, KernelContext>,
+        bindings: Option<&BindingMap>,
+        ty: crate::term::ClosedType,
+    ) -> Result<crate::term::Term, CodeGenError> {
+        let signature = normalizer
+            .denormalize_type(ty)
+            .map_err(CodeGenError::UnhandledValue)?;
+        let term = match bindings.and_then(|bindings| bindings.find_inhabitant(signature)) {
+            Some(value) => normalizer.to_mut().proof_example(value),
+            None => normalizer
+                .symbol_table()
+                .registered_example(ty)
+                .ok_or_else(|| format!("missing concrete example of {signature}")),
+        }
+        .map_err(CodeGenError::UnhandledValue)?;
+        if term.has_any_variable() || term.get_term_type() != ty {
+            return Err(CodeGenError::internal("invalid choice for proof variable"));
+        }
+
+        Ok(term)
+    }
     fn ground(&mut self, maps: &mut [VariableMap]) -> Result<(), CodeGenError> {
         let Some(normalizer) = self.0.as_mut() else {
             return Ok(());
@@ -25,6 +47,16 @@ impl ProofChoices<'_> {
         if slots.is_empty() {
             return Ok(());
         }
+        // A single eliminated slot needs only one witness, shared across
+        // every premise. Avoid building the two lookup tables for this case.
+        if slots.len() == 1 {
+            let (&id, &ty) = slots.first_key_value().unwrap();
+            let term = Self::example(normalizer, self.1, ty)?;
+            for map in maps {
+                map.compose_outputs(|slot| (slot == id).then_some(&term));
+            }
+            return Ok(());
+        }
         let mut choices = std::collections::BTreeMap::new();
         // These are unconstrained output variables of one inference.
         // Any checked inhabitant of the required type suffices for all
@@ -34,27 +66,11 @@ impl ProofChoices<'_> {
             let term = match by_type.entry(ty) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.get().clone(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    let signature = normalizer
-                        .denormalize_type(ty)
-                        .map_err(CodeGenError::UnhandledValue)?;
-                    let term = match self
-                        .1
-                        .and_then(|bindings| bindings.find_inhabitant(signature))
-                    {
-                        Some(value) => normalizer.to_mut().proof_example(value),
-                        None => normalizer
-                            .symbol_table()
-                            .registered_example(ty)
-                            .ok_or_else(|| format!("missing concrete example of {signature}")),
-                    }
-                    .map_err(CodeGenError::UnhandledValue)?;
+                    let term = Self::example(normalizer, self.1, ty)?;
                     entry.insert(term.clone());
                     term
                 }
             };
-            if term.has_any_variable() || term.get_term_type() != ty {
-                return Err(CodeGenError::internal("invalid choice for proof variable"));
-            }
             choices.insert(id, term);
         }
         for map in maps {
