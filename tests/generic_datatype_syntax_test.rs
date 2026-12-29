@@ -108,3 +108,15 @@ fn type_and_value_parameters_round_trip_with_their_annotations() {
         assert_eq!(Statement::parse_str(&printed).unwrap().to_string(), printed);
     }
 }
+
+#[test]
+fn parameterized_aliases_preserve_the_binder_list() {
+    for text in [
+        "type Box[T]: axiom",
+        "type Pred[T]: T -> Bool",
+        "type Diagonal[T]: Pair[T, T]",
+    ] {
+        let printed = Statement::parse_str(text).unwrap().to_string();
+        assert_eq!(printed, text);
+    }
+}

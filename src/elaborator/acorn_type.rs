@@ -33,6 +33,8 @@ pub enum FamilyParam {
 pub struct UnresolvedType {
     pub datatype: Datatype,
     pub params: Vec<TypeParam>,
+    /// Nontrivial aliases expand before checking a value or looking up a member.
+    pub template: Option<Box<AcornType>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -53,7 +55,11 @@ impl PotentialType {
     pub fn base_datatype(&self) -> Option<&Datatype> {
         match self {
             Self::Resolved(AcornType::Data(datatype, _)) => Some(datatype),
-            Self::Unresolved(family) => Some(&family.datatype),
+            Self::Unresolved(family) => match family.template.as_deref() {
+                Some(AcornType::Data(data, _)) => Some(data),
+                Some(_) => None,
+                None => Some(&family.datatype),
+            },
             _ => None,
         }
     }
@@ -85,6 +91,15 @@ impl PotentialType {
                             actual, formal.name
                         )));
                     }
+                }
+                if let Some(body) = t.template {
+                    let args = t
+                        .params
+                        .iter()
+                        .zip(params)
+                        .map(|(formal, actual)| (formal.name.clone(), actual))
+                        .collect::<Vec<_>>();
+                    return Ok(body.instantiate(&args));
                 }
                 Ok(AcornType::Data(
                     Datatype::new(t.datatype.module_id, t.datatype.name),

@@ -288,3 +288,18 @@ fn generated_imported_generic_witnesses_replay_through_family_aliases() {
         }
     }
 }
+
+#[test]
+fn declared_type_parameters_expand_templates_in_declaration_order() {
+    let mut env = Environment::new_test();
+    env.add(PAIR);
+    env.add("type Opaque[T]: axiom\nlet value: Opaque[Bool] = axiom");
+    env.add("type Diagonal[T]: Pair[T, T]\nlet pair: Diagonal[Bool] = Pair.new(true, false)");
+    env.add("type Pred[T]: T -> Bool\nlet p: Pred[Bool] = function(x: Bool) { x }");
+    env.add("type Swap[T, U]: Pair[U, T]\nlet q: Swap[Bool, Pred[Bool]] = Pair.new(p, true)");
+    env.bad("let bad: Diagonal[Bool] = q");
+    env.bad("let bad: Opaque[Bool, Bool] = axiom");
+    env.bad("type Broken[T]: Missing[T]");
+    env.add("type Broken[T]: T");
+    assert!(!env.bindings.has_type_name("T"));
+}

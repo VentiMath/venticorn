@@ -493,6 +493,7 @@ impl BindingMap {
                             }
                         }
                     }
+                    PotentialType::Unresolved(ty) if ty.template.is_some() => {}
                     PotentialType::Unresolved(ty) => {
                         result
                             .datatype_aliases
@@ -670,6 +671,7 @@ impl BindingMap {
         }
         let potential = PotentialType::Unresolved(UnresolvedType {
             datatype: Datatype::new(self.module_id, name.into()),
+            template: None,
             params,
         });
         self.insert_type_name(name.to_string(), potential.clone());
@@ -776,9 +778,11 @@ impl BindingMap {
             PotentialType::Unresolved(t) => {
                 assert!(!self.name_in_use(name), "type alias {} already bound", name);
                 self.record_name(name);
-                self.datatype_aliases
-                    .entry(t.datatype.clone())
-                    .or_insert_with(|| (t.params.len(), name.to_owned()));
+                if t.template.is_none() {
+                    self.datatype_aliases
+                        .entry(t.datatype.clone())
+                        .or_insert_with(|| (t.params.len(), name.to_owned()));
+                }
                 self.typename_to_type
                     .insert(name.to_string(), PotentialType::Unresolved(t));
             }
@@ -2209,7 +2213,9 @@ impl BindingMap {
                         _,
                     ))) => *module == self.module_id && canonical == name,
                     Some(PotentialType::Unresolved(t)) => {
-                        t.datatype.module_id == self.module_id && &t.datatype.name == name
+                        t.template.is_none()
+                            && t.datatype.module_id == self.module_id
+                            && &t.datatype.name == name
                     }
                     _ => false,
                 };
@@ -4645,6 +4651,7 @@ mod canonical_alias_inventory_tests {
             "Shapes",
             PotentialType::Unresolved(UnresolvedType {
                 datatype: class.clone(),
+                template: None,
                 params: vec![TypeParam::unconstrained("T")],
             }),
         );

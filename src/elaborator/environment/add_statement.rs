@@ -3244,7 +3244,33 @@ impl Environment {
         self.add_other_lines(statement);
         self.bindings
             .check_typename_available(ts.name_token.text(), statement)?;
-        if ts.type_expr.is_axiom() {
+        if !ts.type_params.is_empty() {
+            let name = ts.name_token.text();
+            let params = self
+                .evaluator(project)
+                .evaluate_type_params(&ts.type_params)?;
+            if params.iter().any(|p| p.name == name) {
+                return Err(ts.name_token.error("a type cannot bind its own name"));
+            }
+            if ts.type_expr.is_axiom() {
+                self.bindings.add_type_family(name, params);
+            } else {
+                let mut scope = self.bindings.clone();
+                for param in &params {
+                    scope.add_arbitrary_type_param(param.clone());
+                }
+                let template = Evaluator::with_token_map(&scope, project, &mut self.token_map)
+                    .evaluate_type(&ts.type_expr)?
+                    .genericize(&params);
+                let family = crate::acorn_type::UnresolvedType {
+                    datatype: Datatype::new(self.module_id, name.into()),
+                    params,
+                    template: Some(Box::new(template)),
+                };
+                self.bindings
+                    .add_potential_type_alias(name, PotentialType::Unresolved(family));
+            }
+        } else if ts.type_expr.is_axiom() {
             self.bindings.add_data_type(ts.name_token.text());
         } else {
             let potential = self
