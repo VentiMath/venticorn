@@ -460,6 +460,34 @@ impl<F: Fn(ModuleId) -> Option<ModuleRef>> PolicyHasher<'_, F> {
         self.memberships(&scope.memberships)?;
         self.tag(1);
         self.memberships(&scope.denied_memberships)?;
+        if !scope.schemes.is_empty() {
+            self.text("instance-schemes:v1");
+            let mut schemes = scope
+                .schemes
+                .iter()
+                .map(|(key, params)| {
+                    Some((
+                        self.module_key(key.data.module_id)?,
+                        key.data.name.as_str(),
+                        self.module_key(key.class.module_id)?,
+                        key.class.name.as_str(),
+                        params,
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            schemes.sort_unstable();
+            self.number(schemes.len() as u64);
+            for (owner, name, module, class, params) in schemes {
+                self.module_key_value(owner);
+                self.text(name);
+                self.module_key_value(module);
+                self.text(class);
+                self.number(params.len() as u64);
+                for param in params {
+                    self.ty(&AcornType::Variable(param.clone()))?;
+                }
+            }
+        }
         self.tag(2);
         let owners = scope
             .implementations
@@ -886,6 +914,7 @@ mod tests {
             .unwrap();
         let mut goal = env.iter_goals().next().unwrap().goal_context().unwrap();
         goal.proof_scope = ProofScope {
+            schemes: Default::default(),
             implementations: Default::default(),
             memberships: Arc::new(BTreeSet::from([
                 MembershipKey {

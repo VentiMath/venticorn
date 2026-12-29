@@ -170,3 +170,26 @@ fn checked_reconstruction_identifies_objects_by_all_their_fields() {
         "{CHECKED}theorem goal(n: Nat, x: Fin[n], y: Fin[n]) {{ x.value = y.value implies x = y }}"
     ));
 }
+
+#[test]
+fn indexed_instances_specialize_their_members_at_each_value() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom\nstructure Zmod[k: Nat] {\n value: Nat\n}\ntypeclass A: AddGroup {\n zero: A\n}");
+    env.bad("instance Zmod[T]: AddGroup {\n let zero: Nat = axiom\n}");
+    env.bad("instance Zmod[k: Nat]: AddGroup {\n let zero: Nat = k\n}");
+    env.bad("instance Zmod[k: Nat]: AddGroup");
+    env.add("instance Zmod[k: Nat]: AddGroup {\n let zero: Zmod[k] = Zmod[k].new(k)\n}");
+    env.add("define use_add_group[A: AddGroup](x: A) -> A { x }\nlet k: Nat = axiom\nlet x: Zmod[k] = axiom\nlet y: Zmod[k] = use_add_group(x)");
+    env.bad("instance Zmod[n: Nat]: AddGroup");
+    env.bad("let leak: Nat = n");
+}
+
+#[test]
+fn bounded_instance_membership_is_conditional_on_the_actual_type() {
+    let mut env = Environment::new_test();
+    env.add("typeclass F: Field {\n one: F\n}\ntypeclass G: Group {\n id: G\n}\ntype Foo: axiom\ntype Bar: axiom\nlet foo_one: Foo = axiom\ninstance Foo: Field {\n let one: Foo = foo_one\n}");
+    env.add("structure NonZero[T] {\n value: T\n}\ninstance NonZero[F: Field]: Group {\n let id: NonZero[F] = NonZero[F].new(Field.one[F])\n}");
+    env.add("define use_group[G: Group](x: G) -> G { x }\nlet good: NonZero[Foo] = axiom\nlet bad: NonZero[Bar] = axiom\nlet used: NonZero[Foo] = use_group(good)");
+    env.bad("let wrong: NonZero[Bar] = use_group(bad)");
+    env.bad("let wrong: NonZero[Bar] = NonZero[Bar].id");
+}

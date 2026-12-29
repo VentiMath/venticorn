@@ -11,7 +11,7 @@ use crate::unresolved_constant::UnresolvedConstant;
 
 /// Read-only evidence available to a single attempt at specialization.
 pub(crate) trait TypeclassRegistry {
-    fn is_instance_of(&self, data: &Datatype, bound: &Typeclass) -> bool;
+    fn is_instance_of(&self, data: &Datatype, args: &[AcornType], bound: &Typeclass) -> bool;
     fn extends(&self, child: &Typeclass, base: &Typeclass) -> bool;
 }
 
@@ -22,8 +22,22 @@ impl TypeclassRegistry for ProofScope {
             .is_some_and(|parents| parents.contains(base))
     }
 
-    fn is_instance_of(&self, data: &Datatype, bound: &Typeclass) -> bool {
-        self.has_class_membership(data, bound)
+    fn is_instance_of(&self, data: &Datatype, args: &[AcornType], bound: &Typeclass) -> bool {
+        if args.is_empty() {
+            return self.has_class_membership(data, bound);
+        }
+        let key = crate::proof_scope::MembershipKey {
+            data: data.clone(),
+            class: bound.clone(),
+        };
+        !self.denied_memberships.contains(&key)
+            && self.schemes.get(&key).is_some_and(|params| {
+                params.len() == args.len()
+                    && params
+                        .iter()
+                        .zip(args)
+                        .all(|(p, arg)| p.accepts_in_scope(arg, self))
+            })
     }
 }
 

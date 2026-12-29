@@ -292,6 +292,7 @@ pub struct TypeclassStatement {
 
 /// A declaration supplies the members required by a type's typeclass instance.
 pub struct InstanceStatement {
+    pub type_params: Vec<TypeParamExpr>,
     pub type_name: Token,
     pub typeclass: Expression,
     /// An omitted block supplies no implementations. Required members are still checked.
@@ -1168,6 +1169,7 @@ fn parse_typeclass_statement(keyword: Token, tokens: &mut TokenIter) -> Result<S
 
 fn parse_instance_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statement> {
     let type_name = tokens.expect_type_name()?;
+    let type_params = TypeParamExpr::parse_list(tokens)?;
     tokens.expect_type(TokenType::Colon)?;
     let (typeclass, mut left_brace) = Expression::parse_type(
         tokens,
@@ -1199,6 +1201,7 @@ fn parse_instance_statement(keyword: Token, tokens: &mut TokenIter) -> Result<St
         first_token: keyword,
         last_token,
         statement: StatementInfo::Instance(InstanceStatement {
+            type_params,
             type_name,
             typeclass,
             body,
@@ -1419,6 +1422,7 @@ impl Statement {
                 let mut head = a
                     .text("instance ")
                     .append(s.type_name.text())
+                    .append(types(&s.type_params))
                     .append(": ")
                     .append(s.typeclass.layout(a));
                 if let Some(b) = &s.body {

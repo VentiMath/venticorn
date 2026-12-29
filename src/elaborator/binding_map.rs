@@ -1141,6 +1141,14 @@ impl BindingMap {
         self.proof_scope.record_nullary(owner.clone());
     }
 
+    pub(crate) fn publish_scheme(
+        &mut self,
+        key: crate::proof_scope::MembershipKey,
+        params: Vec<TypeParam>,
+    ) {
+        Arc::make_mut(&mut self.proof_scope.schemes).insert(key, params);
+    }
+
     pub fn proof_scope(&self) -> &ProofScope {
         &self.proof_scope
     }

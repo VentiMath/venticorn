@@ -1658,7 +1658,11 @@ impl<'ctx> Evaluator<'ctx> {
         for expr in expressions {
             let name = expr.name.text();
             if !names.insert(name) {
-                return Err(expr.error("duplicate family parameter"));
+                return Err(expr.error(if name.starts_with(char::is_lowercase) {
+                    "duplicate index binder"
+                } else {
+                    "duplicate type parameter"
+                }));
             }
             if name.starts_with(char::is_lowercase) {
                 let annotation = expr

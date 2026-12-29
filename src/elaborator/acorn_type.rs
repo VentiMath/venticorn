@@ -274,9 +274,7 @@ impl TypeParam {
                     .typeclass
                     .as_ref()
                     .is_some_and(|found| found == class || registry.extends(found, class)),
-                AcornType::Data(data, actuals) if actuals.is_empty() => {
-                    registry.is_instance_of(data, class)
-                }
+                AcornType::Data(data, actuals) => registry.is_instance_of(data, actuals, class),
                 _ => false,
             },
         }

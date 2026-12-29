@@ -15,6 +15,8 @@ pub struct MembershipKey {
 pub struct ProofScope {
     /// The module declaring the implementation, independent of the data owner.
     pub(crate) implementations: Arc<BTreeMap<MembershipKey, ModuleId>>,
+    /// A scheme authorizes only the applications satisfying its argument bounds.
+    pub(crate) schemes: Arc<BTreeMap<MembershipKey, Vec<crate::acorn_type::TypeParam>>>,
     pub(crate) memberships: Arc<BTreeSet<MembershipKey>>,
     pub(crate) denied_memberships: Arc<BTreeSet<MembershipKey>>,
     /// Canonical transitive bases of each visible interface, including imports.
@@ -147,6 +149,12 @@ impl ProofScope {
     }
 
     pub(crate) fn include_memberships(&mut self, imported: &ProofScope) {
+        if !imported.schemes.is_empty() {
+            let schemes = Arc::make_mut(&mut self.schemes);
+            for (key, params) in imported.schemes.iter() {
+                schemes.entry(key.clone()).or_insert_with(|| params.clone());
+            }
+        }
         if !imported.providers.is_subset(&self.providers) {
             Arc::make_mut(&mut self.providers).extend(imported.providers.iter().cloned());
         }
