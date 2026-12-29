@@ -3188,3 +3188,27 @@ fn denying_an_inhabitant_of_an_abstract_type_does_not_prove_false() {
     "#,
     );
 }
+
+#[test]
+fn chained_implication_into_exists_conjunction() {
+    let text = r#"
+            type Foo: axiom
+            let f: Foo -> Bool = axiom
+            let g: Foo -> Bool = axiom
+            let h1: (Foo, Foo) -> Bool = axiom
+            let h2: (Foo, Foo) -> Bool = axiom
+
+            axiom axiom1(x: Foo) {
+                f(x) implies g(x)
+            }
+
+            axiom axiom2(x: Foo) {
+                g(x) implies exists(y: Foo, z: Foo) { h1(x, y) and h2(y, z) }
+            }
+
+            theorem goal(a: Foo) {
+                f(a) implies exists(y: Foo, z: Foo) { h1(a, y) and h2(y, z) }
+            }
+        "#;
+    assert_eq!(prove_text(text, "goal"), Outcome::Success);
+}
