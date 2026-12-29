@@ -6,6 +6,26 @@ use crate::{
     kernel::certificate_step::ParsedStep, project::Project,
 };
 use std::borrow::Cow;
+// Certificate code may declare a top-level existential witness. A
+// nested declaration would require its own proof tree and lexical scope.
+fn parse_certificate_line(code: &str) -> Result<crate::statement::Statement, CheckError> {
+    use crate::token::{Token, TokenType};
+    let tokens = Token::scan(code);
+    let mut at_start = true;
+    for t in &tokens {
+        if t.token_type == TokenType::NewLine {
+            continue;
+        }
+        if !at_start && t.token_type == TokenType::Let {
+            return Err(CheckError::Unsupported(
+                "nested let in a certificate".into(),
+            ));
+        }
+        at_start = false;
+    }
+    Ok(crate::statement::Statement::parse_single(tokens, true)?)
+}
+
 impl Certificate {
     pub(crate) fn witness_declaration(
         declaration: &crate::statement::VariableSatisfyStatement,
@@ -52,8 +72,8 @@ impl Certificate {
         premises: Option<&crate::kernel::kernel_context::KernelContext>,
         symbols: &mut crate::kernel::kernel_context::KernelContext,
     ) -> Result<ParsedStep, CheckError> {
-        use crate::statement::{Statement, StatementInfo};
-        let statement = Statement::parse_str_with_options(code, true)?;
+        use crate::statement::StatementInfo;
+        let statement = parse_certificate_line(code)?;
         let claim = match statement.statement {
             StatementInfo::Claim(line) => line.claim,
             StatementInfo::VariableSatisfy(decl) => {
@@ -316,4 +336,18 @@ fn negating_a_conjunction_keeps_one_claim_and_both_literal_positions() {
     assert_eq!(clause, expected);
     assert_eq!(clause.len(), 2);
     assert!(clause.literals.iter().all(|lit| !lit.positive));
+}
+
+#[test]
+fn certificate_claims_cannot_open_a_nested_witness_scope() {
+    for code in [
+        "if true {\nlet x = true\nx\n} else { false }",
+        "let y: Bool satisfy { if true {\nlet x: Bool satisfy { false }\nx\n} else { true } }",
+    ] {
+        assert!(matches!(
+            parse_certificate_line(code),
+            Err(CheckError::Unsupported(_))
+        ));
+    }
+    assert!(parse_certificate_line("let y: Bool satisfy { y }").is_ok());
 }

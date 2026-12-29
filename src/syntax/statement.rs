@@ -1654,7 +1654,11 @@ impl Statement {
     /// Parse one complete statement. Block syntax permits bare claims, but
     /// a proof line must not close the enclosing block or hide a second line.
     pub fn parse_str_with_options(input: &str, in_block: bool) -> Result<Statement> {
-        let mut tokens = TokenIter::new(Token::scan(input));
+        Self::parse_single(Token::scan(input), in_block)
+    }
+
+    pub(crate) fn parse_single(tokens: Vec<Token>, in_block: bool) -> Result<Statement> {
+        let mut tokens = TokenIter::new(tokens);
         let (statement, brace) = Self::parse(&mut tokens, in_block)?;
         if let Some(end) = brace {
             return Err(end.error("unexpected closing brace"));
