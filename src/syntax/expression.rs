@@ -1090,6 +1090,11 @@ fn parse_partial_expressions(
             }
 
             TokenType::Match => {
+                if matches!(partials.back(),Some(PartialExpression::Binary(op)) if op.token_type==TokenType::Dot)
+                {
+                    partials.push_back(PartialExpression::Expression(Expression::Singleton(token)));
+                    continue;
+                }
                 if expected_type != ExpressionType::Value {
                     return Err(token.error("'match' cannot be used here"));
                 }
@@ -1386,6 +1391,8 @@ mod tests {
 
     #[test]
     fn test_value_parsing() {
+        check_value("Foo.match(a)");
+        check_value("x.match");
         check_value("p implies (q implies p)");
         check_value("(p implies (q implies r)) implies ((p implies q) implies (p implies r))");
         check_value("(p iff q) = ((p implies q) and (q implies p))");
