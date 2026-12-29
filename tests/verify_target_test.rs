@@ -5285,3 +5285,31 @@ theorem tiny_field_projection_replay(n: Index, x: TinyFin[n]) {
         );
     }
 }
+
+#[test]
+fn nested_generic_receivers_keep_their_own_type_arguments() {
+    check_fresh_replay(
+        "4409",
+        r#"
+structure Set[K] {
+    contains: K -> Bool
+}
+
+attributes Set[K] {
+    define subset(self, other: Set[K]) -> Bool {
+        forall(x: K) {
+            self.contains(x) implies other.contains(x)
+        }
+    }
+
+    define superset(self, other: Set[K]) -> Bool {
+        other.subset(self)
+    }
+}
+
+theorem nested_subset_receiver[K](c1: Set[Set[K]], c2: Set[Set[K]]) {
+    c1.subset(c2) = c1.subset(c2)
+}
+"#,
+    );
+}
