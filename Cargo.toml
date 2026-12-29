@@ -11,8 +11,6 @@ description = "An automated theorem prover and mathematical programming language
 [features]
 # Recheck derived annotations in optimized builds. Input checks are unconditional.
 validate = []
-# Explore classifying simplifying non-goal rewrites as deep.
-dsr = []
 default = ["onnx"]
 # Accepted for existing build commands. All builds now store compact definitions.
 thin = []
