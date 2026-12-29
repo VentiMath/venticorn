@@ -647,6 +647,11 @@ impl<'a> Clausifier<'a> {
             }
             return self.apply_terms(app);
         }
+        // An unsigned argument can contain a Boolean value directly.
+        // False as a proposition still uses the signed true literal.
+        if matches!(value, AcornValue::Bool(false)) {
+            return Ok(Branching::Plain(Term::boolean_data(false)));
+        }
         // Only fact lowering can introduce a fresh predicate. Proof claims
         // must resolve every name from the caller's existing symbol table.
         if matches!(self.symbols, Symbols::Facts(_))
@@ -654,7 +659,6 @@ impl<'a> Clausifier<'a> {
                 value,
                 AcornValue::Binary(..)
                     | AcornValue::Not(..)
-                    | AcornValue::Bool(false)
                     | AcornValue::ForAll(..)
                     | AcornValue::Exists(..)
             )
