@@ -429,17 +429,29 @@ impl<'a> CodeGenerator<'a> {
         if ids.iter().all(|id| self.witnesses.by_id.contains_key(id)) {
             return Ok(());
         }
-        for group in self.witness_order(ids, normalizer)? {
-            let condition = Self::witness_condition(group, normalizer)?;
-            if condition == AcornValue::Bool(true) {
-                return Err(Error::UnhandledValue(
-                    "cannot print an unconstrained witness".into(),
-                ));
-            }
-            let names = self.declare_group(group)?;
-            let code = self.render_value(&condition)?;
-            output.push(format!("let {names} satisfy {{ {code} }}"));
+        let ordered = self.witness_order(ids, normalizer)?;
+        output.reserve(ordered.len());
+        for group in ordered {
+            self.emit_witness_group(group, normalizer, output)?;
         }
+        Ok(())
+    }
+
+    fn emit_witness_group(
+        &mut self,
+        group: &crate::elaborator::witness::WitnessGroup,
+        normalizer: &crate::kernel::kernel_context::KernelContext,
+        output: &mut Vec<String>,
+    ) -> Result<(), Error> {
+        let condition = Self::witness_condition(group, normalizer)?;
+        if condition == AcornValue::Bool(true) {
+            return Err(Error::UnhandledValue(
+                "cannot print an unconstrained witness".into(),
+            ));
+        }
+        let names = self.declare_group(group)?;
+        let code = self.render_value(&condition)?;
+        output.push(format!("let {names} satisfy {{ {code} }}"));
         Ok(())
     }
 
@@ -1384,4 +1396,25 @@ fn proof_lines_disambiguate_claims_from_statement_blocks() {
     }
     assert_eq!(lines.len(), 3);
     assert_eq!(lines[2], "true");
+}
+
+#[test]
+fn witness_dependencies_must_be_known_before_emission_starts() {
+    let env = crate::environment::Environment::new_test();
+    let mut generator = CodeGenerator::new(&env.bindings);
+    let mut n = crate::kernel::kernel_context::KernelContext::new();
+    n.normalize_value(
+        &AcornValue::exists(
+            vec![AcornType::Bool],
+            AcornValue::Variable(0, AcornType::Bool),
+        ),
+        true,
+    )
+    .unwrap();
+    let mut lines = Vec::new();
+    assert!(generator.define_witnesses(&[0, 1], &n, &mut lines).is_err());
+    assert!(lines.is_empty());
+    generator.define_witnesses(&[0], &n, &mut lines).unwrap();
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].starts_with("let s0: Bool satisfy"), "{}", lines[0]);
 }
