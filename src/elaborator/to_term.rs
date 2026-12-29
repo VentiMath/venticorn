@@ -208,6 +208,9 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
         Some(Head::Boolean(b)) => Value::Bool(b),
         Some(Head::Domain(_)) => return Err("domain in value position".into()),
         Some(Head::Operator(op)) => {
+            if op == Logic::Choose {
+                return Err("a choice requires an existential premise".into());
+            }
             let x = next()?;
             if op != Logic::Eq && !x.is_bool_type() {
                 return Err("expected a boolean operand".into());
