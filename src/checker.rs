@@ -3080,3 +3080,43 @@ fn every_removed_ground_alternative_must_be_refuted() {
     checker.insert_clause(&Clause::parse("not c2"));
     checker.check_application(key, instance).unwrap();
 }
+
+#[test]
+fn unused_existential_slots_are_required_even_when_the_body_mentions_only_one() {
+    let project = Project::new_mock();
+    let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let mut scope = std::borrow::Cow::Borrowed(&bindings);
+    let mut premises = crate::kernel::kernel_context::KernelContext::new();
+    let value =
+        Checker::evaluate_source("exists(a: Bool, b: Bool) { a }", &project, &bindings).unwrap();
+    let clauses = premises.normalize_value(&value, true).unwrap();
+    let mut checker = Checker::new();
+    for c in &clauses {
+        checker.insert_clause(c);
+    }
+    let mut symbols = premises.clone();
+    assert!(checker
+        .check_code(
+            "let chosen: Bool satisfy { chosen }",
+            &project,
+            &mut scope,
+            &premises,
+            &mut symbols
+        )
+        .is_err());
+    checker
+        .check_code(
+            "let (chosen: Bool, spare: Bool) satisfy { chosen }",
+            &project,
+            &mut scope,
+            &premises,
+            &mut symbols,
+        )
+        .unwrap();
+    checker
+        .check_code("chosen", &project, &mut scope, &premises, &mut symbols)
+        .unwrap();
+    assert!(checker
+        .check_code("spare", &project, &mut scope, &premises, &mut symbols)
+        .is_err());
+}
