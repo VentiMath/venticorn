@@ -349,6 +349,16 @@ impl SearchState {
         deferred: usize,
         delay: i32,
     ) -> Option<(i32, i32)> {
+        // A large, balanced pair of queues should not wait longer for
+        // a rewrite just because the live queue is slightly ahead.
+        if delay == 1500
+            && facts >= 2000
+            && live >= 16_000
+            && deferred < live
+            && Self::balanced_backlog(live, deferred)
+        {
+            return Some((1250, 8));
+        }
         if delay != 1500 || live == 0 || deferred < live {
             return None;
         }
@@ -2188,6 +2198,11 @@ fn large_frontiers_respect_early_release_and_ratio_boundaries() {
     assert_eq!(pick(1999, 1000, 3000, 1500), None);
     assert_eq!(pick(3499, 15999, 16000, 1500), None);
     assert_eq!(pick(3500, 15999, 16000, 1500), Some((1250, 1)));
+    assert_eq!(pick(2000, 16000, 14999, 1500), None);
+    assert_eq!(pick(2000, 16000, 15000, 1500), Some((1250, 8)));
+    assert_eq!(pick(2000, 16000, 15999, 1500), Some((1250, 8)));
+    assert_eq!(pick(1999, 16000, 15999, 1500), None);
+    assert_eq!(pick(2000, 16000, 15999, 500), None);
     assert_eq!(pick(2000, 16000, 18000, 1500), Some((1250, 8)));
     assert_eq!(pick(2000, 16000, 19200, 1500), Some((1750, 8)));
     assert_eq!(pick(2000, 16000, 19201, 1500), Some((1750, 1)));
