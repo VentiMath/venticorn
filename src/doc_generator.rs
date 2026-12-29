@@ -168,6 +168,18 @@ impl<'a> DocGenerator<'a> {
                 }
                 let mut contents = Vec::new();
                 render(&mut contents)?;
+                // Standalone fragments retain their heading. Generated site
+                // pages receive their title from the front matter instead.
+                let header = format!("# {name}\n");
+                let body = contents.strip_prefix(header.as_bytes()).ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("missing heading for {name}"),
+                    )
+                })?;
+                let mut page = format!("---\ntitle: {name}\n---\n").into_bytes();
+                page.extend_from_slice(body);
+                let contents = page;
                 pages.insert(
                     name.to_owned(),
                     Page {

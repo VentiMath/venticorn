@@ -91,6 +91,13 @@ fn top_level_pages_ignore_aliases_and_private_dependencies() {
     assert!(generator.generate(root.0.join("missing")).is_err());
     assert_eq!(generator.generate(&root.0).unwrap(), 1);
     assert!(root.0.join("Item.md").is_file());
+    let contents = fs::read_to_string(root.0.join("Item.md")).unwrap();
+    assert!(
+        contents.starts_with("---\ntitle: Item\n---\n"),
+        "{contents}"
+    );
+    assert!(!contents.lines().any(|line| line == "# Item"));
+
     assert!(!root.0.join("Alias.md").exists());
     assert!(!root.0.join("Internal.md").exists());
     assert!(generator.generate(root.0.join("Item.md")).is_err());
@@ -124,7 +131,7 @@ fn only_the_matching_public_import_documents_a_nested_type() {
     assert_eq!(
         prose(fs::read(root.0.join("MyItem.md")).unwrap())
             .lines()
-            .nth(2),
+            .nth(4),
         Some("Original declaration.")
     );
 }
@@ -276,6 +283,13 @@ fn cli_counts_public_pages_after_loading_nested_sources() {
         let message = String::from_utf8(output.stdout).unwrap();
         assert!(message.contains("Generated 2 reference pages"), "{message}");
         assert!(root.0.join("Item.md").is_file());
+        let contents = fs::read_to_string(root.0.join("Item.md")).unwrap();
+        assert!(
+            contents.starts_with("---\ntitle: Item\n---\n"),
+            "{contents}"
+        );
+        assert!(!contents.lines().any(|line| line == "# Item"));
+
         assert!(root.0.join("Other.md").is_file());
         assert!(!root.0.join("Hidden.md").exists());
     }
@@ -424,7 +438,7 @@ fn a_matching_public_module_can_enrich_the_same_top_level_definition() {
         project.expect_ok("real");
         assert_eq!(DocGenerator::new(&project).generate(&root.0).unwrap(), 1);
         let page = fs::read_to_string(root.0.join("Real.md")).unwrap();
-        assert!(prose(page).starts_with("# Real\n\nA real number.\n\n## extra\n"));
+        assert!(prose(page).starts_with("---\ntitle: Real\n---\n\nA real number.\n\n## extra\n"));
     }
 }
 
