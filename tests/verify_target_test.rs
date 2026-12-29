@@ -2878,3 +2878,21 @@ fn relative_line_targets_share_the_named_module_certificate_store() {
     assert_eq!(module, venticorn::module::ModuleRef::Name("foo.bar".into()));
     assert_eq!(set.certs.len(), 1);
 }
+
+#[test]
+fn shallow_mode_stops_before_a_deep_chain_even_with_a_large_budget() {
+    let f = Fixture::new("shallow_only");
+    fs::write(f.0.join("library/main.ac"),"type Item: axiom\nlet t: Item = axiom\nlet p: Item -> Bool = axiom\nlet f: Item -> Item = axiom\naxiom step(x: Item) { p(x) implies p(f(x)) }\naxiom start { p(t) }\ntheorem goal { p(f(f(f(f(f(t)))))) }\n").unwrap();
+    for mode in ["verify", "reprove"] {
+        let limited = f.cli(&[mode, "main:7", "--activations", "5000", "--shallow"]);
+        assert!(
+            !limited.status.success() && text(&limited).contains("shallow"),
+            "{}",
+            text(&limited)
+        );
+        let full = f.cli(&[mode, "main:7"]);
+        assert!(full.status.success(), "{}", text(&full));
+    }
+    let rejected = f.run(&["--reverify", "main", "--shallow"]);
+    assert!(!rejected.status.success() && text(&rejected).contains("--shallow"));
+}
