@@ -41,7 +41,7 @@ impl FunctionApplication {
     }
 
     /// Validate function arity and the type of each supplied argument.
-    fn typecheck(&self) -> Result<(), String> {
+    pub(crate) fn typecheck(&self) -> Result<(), String> {
         let function_type = self.function.get_type();
         let AcornType::Function(function) = function_type else {
             return Err(format!(
