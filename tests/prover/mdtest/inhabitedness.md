@@ -163,6 +163,6 @@ structure Subgroup[G: Group] {
 }
 
 let identity_subgroup[G: Group]: Subgroup[G] satisfy {
-    Subgroup.new_option(is_identity[G]) = Option.some(identity_subgroup)
+    Subgroup.new(is_identity[G]) = Option.some(identity_subgroup)
 }
 ```

@@ -2450,7 +2450,7 @@ fn a_later_explicit_false_applies_only_to_the_same_proof_block() {
 }
 
 #[test]
-fn test_prove_constrained_new_option_equations() {
+fn test_prove_constrained_new_equations() {
     let text = r#"
     inductive Option[T] {
         none
@@ -2465,21 +2465,21 @@ fn test_prove_constrained_new_option_equations() {
 
     theorem constraint_equation(b: Bool) { Foo.constraint(b) = b }
     theorem goal_some(b: Bool) {
-        b implies exists(f: Foo) { Foo.new_option(b) = Option.some(f) }
+        b implies exists(f: Foo) { Foo.new(b) = Option.some(f) }
     }
     theorem goal_some_value(b: Bool,f: Foo) {
-        Foo.new_option(b) = Option.some(f) implies f.value = b
+        Foo.new(b) = Option.some(f) implies f.value = b
     }
 
     theorem goal_none(b: Bool) {
-        not b implies Foo.new_option(b) = Option.none[Foo]
+        not b implies Foo.new(b) = Option.none[Foo]
     }
     "#;
     verify_succeeds(text);
 }
 
 #[test]
-fn test_destructuring_constrained_new_option_retains_the_witness() {
+fn test_destructuring_constrained_new_retains_the_witness() {
     let text = r#"
     type Int: axiom
 
@@ -2503,18 +2503,18 @@ fn test_destructuring_constrained_new_option_retains_the_witness() {
         is_reduced(num, denom)
     }
 
-    let Option.some(alt_zero) = Rat.new_option(zero, one)
+    let Option.some(alt_zero) = Rat.new(zero, one)
 
     theorem alt_zero_num { alt_zero.num = zero }
     theorem alt_zero_is_selected {
-        Option.some(alt_zero) = Rat.new_option(zero, one)
+        Option.some(alt_zero) = Rat.new(zero, one)
     }
     "#;
     verify_succeeds(text);
 }
 
 #[test]
-fn test_constrained_new_option_round_trips_valid_inputs() {
+fn test_constrained_new_round_trips_valid_inputs() {
     let text = r#"
     type Int: axiom
 
@@ -2542,7 +2542,7 @@ fn test_constrained_new_option_round_trips_valid_inputs() {
         is_reduced(r1.num, r1.denom)
     }
     theorem round_trip(r1: Rat) {
-        Rat.new_option(r1.num, r1.denom) = Option.some(r1)
+        Rat.new(r1.num, r1.denom) = Option.some(r1)
     }
     "#;
     verify_succeeds(text);
@@ -2615,7 +2615,7 @@ fn subgroup_witness_uses_the_goals_rigid_type() {
         }
 
         let identity_subgroup[G: Group]: Subgroup[G] satisfy {
-            Subgroup.new_option(is_identity[G]) = Option.some(identity_subgroup)
+            Subgroup.new(is_identity[G]) = Option.some(identity_subgroup)
         }
         "#,
     );
@@ -2682,14 +2682,14 @@ fn a_later_axiom_can_justify_a_subsequent_checked_construction() {
         foo(zero)
     }
 
-    let Option.some(bar) = FooNat.new_option(zero)
+    let Option.some(bar) = FooNat.new(zero)
     "#;
     verify_succeeds(text);
     verify_fails(&text.replace("    axiom foo_zero {\n        foo(zero)\n    }", ""));
 }
 
 #[test]
-fn test_unwrapping_new_option() {
+fn test_unwrapping_checked_new() {
     let text = r#"
     type Nat: axiom
     let zero: Nat = axiom
@@ -2708,7 +2708,7 @@ fn test_unwrapping_new_option() {
         foo(n)
     }
 
-    let Option.some(bar) = FooNat.new_option(zero)
+    let Option.some(bar) = FooNat.new(zero)
     theorem projected { bar.n = zero }
     "#;
     verify_succeeds(text);

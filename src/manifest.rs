@@ -20,7 +20,8 @@ use std::path::Path;
 // Captured universals and compound guards no longer introduce a private predicate.
 // Checked constructions no longer supply unconditional witnesses.
 // Optional construction permits empty constrained structures.
-const VERSION: u32 = 31;
+// Checked constructor names are now canonical.
+const VERSION: u32 = 32;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
