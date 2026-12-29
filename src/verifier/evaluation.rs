@@ -58,6 +58,7 @@ struct Score {
     ineligible: usize,
     attempts: usize,
     successes: usize,
+    inconsistent: usize,
     failures: std::collections::BTreeMap<String, usize>,
     seconds: f64,
 }
@@ -98,6 +99,9 @@ impl Evaluation {
                 "Evaluation skip {skip}  {}/{} solved  failures {:?}",
                 score.successes, score.attempts, score.failures
             );
+            if score.inconsistent > 0 {
+                println!("{} inconsistent outcomes included", score.inconsistent);
+            }
             if skip > 0 {
                 println!("{} ineligible", score.ineligible);
             }
@@ -178,6 +182,7 @@ impl Evaluation {
             total.seconds += score.seconds;
             total.attempts += score.attempts;
             total.successes += score.successes;
+            total.inconsistent += score.inconsistent;
             total.ineligible += score.ineligible;
             for (key, n) in score.failures {
                 *total.failures.entry(key).or_default() += n;
@@ -244,6 +249,10 @@ impl Evaluation {
                         .checked_certificate(project, &node, None)
                         .map_err(|e| format!("{target} {}: {e}", goal.name))?;
                     score.successes += 1;
+                }
+                Outcome::Inconsistent => {
+                    score.successes += 1;
+                    score.inconsistent += 1;
                 }
                 Outcome::Error(error) => return Err(error),
                 Outcome::Interrupted => return Err("evaluation interrupted".into()),
