@@ -588,6 +588,17 @@ impl<'a> Clausifier<'a> {
         Ok(Branching::Plain(function))
     }
 
+    /// Name a Boolean used as data. Reserve its head before either
+    /// polarity can introduce dependent witnesses, and record both
+    /// directions of the definition before returning the head.
+    fn define_boolean(&mut self, value: &AcornValue) -> Result<Term, String> {
+        let term = self.make_witness(&AcornType::Bool)?;
+        let positive = self.term_cnf(value, false)?;
+        let negative = self.term_cnf(value, true)?;
+        self.save_definition(Cnf::define_predicate(term.clone(), positive, negative))?;
+        Ok(term)
+    }
+
     fn branching_term(&mut self, value: &AcornValue) -> Result<ExtendedTerm, String> {
         if matches!(value, AcornValue::Try(..)) {
             return Err("postfix ? is unsupported in proofs".into());
@@ -617,11 +628,7 @@ impl<'a> Clausifier<'a> {
                     | AcornValue::Exists(..)
             )
         {
-            let term = self.make_witness(&AcornType::Bool)?;
-            let positive = self.term_cnf(value, false)?;
-            let negative = self.term_cnf(value, true)?;
-            self.save_definition(Cnf::define_predicate(term.clone(), positive, negative))?;
-            return Ok(Branching::Plain(term));
+            return self.define_boolean(value).map(Branching::Plain);
         }
         let AcornValue::IfThenElse(test, yes, no) = value else {
             return self
