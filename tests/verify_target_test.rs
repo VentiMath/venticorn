@@ -6255,3 +6255,56 @@ theorem match_scrutinee_local {
 "#,
     );
 }
+
+#[test]
+fn local_satisfy_in_a_constant_definition() {
+    check_fresh_replay(
+        "l16",
+        r#"
+type Nat: axiom
+let seed: Nat = axiom
+
+let picked: Nat = if true {
+    let x: Nat satisfy {
+        x = seed
+    }
+    x
+} else {
+    seed
+}
+
+theorem picked_is_seed {
+    picked = seed
+}
+"#,
+    );
+}
+
+#[test]
+fn a_nested_satisfy_condition_keeps_its_own_checks() {
+    check_fresh_replay(
+        "l21",
+        r#"
+type Empty: axiom
+let empty: Empty = axiom
+
+define absurd(e: Empty) -> Bool {
+    true
+}
+
+define nested_satisfy(flag: Bool) -> Bool {
+    let x: Bool satisfy {
+        if true {
+            let e: Empty satisfy {
+                true
+            }
+            absurd(e)
+        } else {
+            true
+        }
+    }
+    x
+}
+"#,
+    );
+}
