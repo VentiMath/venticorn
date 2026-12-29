@@ -42,9 +42,10 @@ impl ProofChoices<'_> {
                         .and_then(|bindings| bindings.find_inhabitant(signature))
                     {
                         Some(value) => normalizer.to_mut().proof_example(value),
-                        None if cfg!(feature = "naw") && self.1.is_some() => {
-                            Err(format!("missing concrete example of {signature}"))
-                        }
+                        None if self.1.is_some() => normalizer
+                            .symbol_table()
+                            .registered_example(ty)
+                            .ok_or_else(|| format!("missing concrete example of {signature}")),
                         None => normalizer.to_mut().arbitrary_for_proof(ty),
                     }
                     .map_err(CodeGenError::UnhandledValue)?;

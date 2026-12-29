@@ -663,10 +663,6 @@ impl Checker {
             ParsedStep::Application { premise, instance } => {
                 return self.check_application(premise, instance)
             }
-            ParsedStep::Arbitrary => {
-                self.last_reason = Some(StepReason::Witness);
-                return Ok(());
-            }
             ParsedStep::Witness { clauses, ids } => {
                 for clause in &clauses {
                     self.insert_typed(
@@ -1690,13 +1686,9 @@ mod tests {
             &initial,
             &mut n,
         );
-        if cfg!(feature = "naw") {
-            assert!(result.is_err());
-            assert!(!scope.name_in_use("invented"));
-            assert!(matches!(scope, Cow::Borrowed(_)));
-            return;
-        }
-        result.unwrap();
+        assert!(result.is_err());
+        assert!(!scope.name_in_use("invented"));
+        assert!(matches!(scope, Cow::Borrowed(_)));
         assert!(!checker.has_contradiction());
         assert!(checker
             .check_code("not invented", &project, &mut scope, &initial, &mut n)
@@ -1893,7 +1885,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_fresh_typed_choice_changes_the_private_scope() {
+    fn a_vacuous_choice_cannot_change_the_private_scope() {
         let mut c = Checker::new();
         let p = Project::new_mock();
         let b = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
@@ -1916,24 +1908,9 @@ mod tests {
             &n.clone(),
             &mut n,
         );
-        if cfg!(feature = "naw") {
-            assert!(result.is_err());
-            assert!(!scope.name_in_use("s"));
-            assert!(matches!(scope, Cow::Borrowed(_)));
-            return;
-        }
-        result.unwrap();
-        assert!(scope.name_in_use("s"));
-        assert!(!b.name_in_use("s"));
-        assert!(c
-            .check_code(
-                "let s: Bool satisfy { true }",
-                &p,
-                &mut scope,
-                &n.clone(),
-                &mut n
-            )
-            .is_err());
+        assert!(result.is_err());
+        assert!(!scope.name_in_use("s"));
+        assert!(matches!(scope, Cow::Borrowed(_)));
         assert!(c
             .check_code("s", &p, &mut scope, &n.clone(), &mut n)
             .is_err());
@@ -1971,10 +1948,7 @@ mod tests {
         assert!(check("let chosen: T satisfy { true }").is_err());
         assert!(check("let (a: Bool, b: T) satisfy { true }").is_err());
         assert!(check("let (a: Bool, b: Bool) satisfy { true }").is_err());
-        assert_eq!(
-            check("let chosen: Bool satisfy { true }").is_ok(),
-            !cfg!(feature = "naw")
-        );
+        assert!(check("let chosen: Bool satisfy { true }").is_err());
         assert!(check("let chosen: Bool satisfy { not chosen }").is_err());
         assert!(check("let chosen: Bool satisfy { absent }").is_err());
         assert!(check("let (x: Bool, x: Bool) satisfy { x }").is_err());

@@ -451,7 +451,7 @@ impl Certificate {
         project: &Project,
         bindings: &BindingMap,
         premises: &crate::kernel::kernel_context::KernelContext,
-    ) -> Result<(Vec<(String, AcornType)>, Option<Vec<crate::atom::AtomId>>), CheckError> {
+    ) -> Result<(Vec<(String, AcornType)>, Vec<crate::atom::AtomId>), CheckError> {
         let evaluator = crate::evaluator::Evaluator::for_scope(project, bindings, None);
         let mut stack = crate::stack::Stack::new();
         // A proof step can introduce local names, never a new type scheme.
@@ -471,32 +471,17 @@ impl Certificate {
             &declaration.condition,
             Some(&AcornType::Bool),
         )?;
-        if cfg!(feature = "naw") && condition == AcornValue::Bool(true) {
+        if condition == AcornValue::Bool(true) {
             return Err(CheckError::Unsupported(
                 "provide a concrete value instead of an arbitrary witness".into(),
             ));
-        }
-        // A fresh name with no condition needs only an inhabited type.
-        // Do not generalize this exception to an arbitrary predicate.
-        if condition == AcornValue::Bool(true)
-            && types.iter().all(|t| premises.proof_scope().inhabited(t))
-        {
-            if names.len() != 1 {
-                return Err(CheckError::Unsupported(
-                    "expected exactly one arbitrary witness".into(),
-                ));
-            }
-            return Ok((names.into_iter().zip(types).collect(), None));
         }
         let exists = AcornValue::exists(types.clone(), condition);
         let group = premises
             .find_exact_synthetic_info(&exists)
             .map_err(CheckError::Normalization)?
             .ok_or_else(|| CheckError::Unproved("no matching existential premise".into()))?;
-        Ok((
-            names.into_iter().zip(types).collect(),
-            Some(group.ids().to_vec()),
-        ))
+        Ok((names.into_iter().zip(types).collect(), group.ids().to_vec()))
     }
 
     pub(crate) fn parse_statement(
@@ -511,7 +496,7 @@ impl Certificate {
         let claim = match statement.statement {
             StatementInfo::Claim(line) => line.claim,
             StatementInfo::VariableSatisfy(decl) => {
-                let (names, witness) = Self::witness_declaration(
+                let (names, ids) = Self::witness_declaration(
                     &decl,
                     project,
                     bindings,
@@ -523,29 +508,6 @@ impl Certificate {
                     }
                     other => other,
                 })?;
-                let Some(ids) = witness else {
-                    for (name, ty) in names {
-                        let witness = AcornValue::constant_named(
-                            crate::names::GlobalName::unqualified(
-                                bindings.module_id(),
-                                name.clone(),
-                            ),
-                            vec![],
-                            ty.clone(),
-                        );
-                        symbols
-                            .term_from_value(&witness, crate::symbol_table::NewConstantType::Local)
-                            .map_err(CheckError::Normalization)?;
-                        bindings.to_mut().add_unqualified_constant(
-                            &name,
-                            vec![],
-                            ty,
-                            None,
-                            code.to_owned(),
-                        );
-                    }
-                    return Ok(ParsedStep::Arbitrary);
-                };
                 // The query matches all typed slots, including unused binders.
                 // Reuse the existing symbols so later lines refer to the same
                 // objects as every other clause in the existential premise.
