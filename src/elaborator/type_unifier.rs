@@ -355,6 +355,21 @@ mod tests {
             vec![AcornType::Bool],
         );
         assert_eq!(check(&family), Err(UnificationError::Mismatch));
+        // Membership of the nullary datatype cannot be used as a
+        // blanket instance for every application of that constructor.
+        let mut known = scope.clone();
+        let AcornType::Data(data, _) = &family else {
+            unreachable!()
+        };
+        known.record_instance(data.module_id, &data.name, &bound);
+        let plain = AcornType::Data(data.clone(), vec![]);
+        assert!(TypeUnifier::new(&known)
+            .match_instance(&var, &plain)
+            .is_ok());
+        assert_eq!(
+            TypeUnifier::new(&known).match_instance(&var, &family),
+            Err(UnificationError::Mismatch)
+        );
     }
 
     #[test]
