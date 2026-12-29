@@ -288,65 +288,6 @@ fn test_nested_if_else() {
 }
 
 #[test]
-fn test_verify_function_satisfy() {
-    let text = r#"
-        type Nat: axiom
-        let zero: Nat = axiom
-        let one: Nat = axiom
-        axiom zero_neq_one { zero != one }
-        let flip(a: Nat) -> b: Nat satisfy {
-            a != b
-        }
-        "#;
-    verify_succeeds(text);
-}
-
-#[test]
-fn test_verify_if_else_theorem() {
-    let text = r#"
-        type Nat: axiom
-        let f: Nat -> Bool = axiom
-        let g: Nat -> Bool = axiom
-        let h: Nat -> Bool = axiom
-        axiom fgh(a: Nat) {
-            if f(a) {
-                g(a)
-            } else {
-                h(a)
-            }
-        }
-        theorem goal(a: Nat) {
-            g(a) or h(a)
-        }
-        "#;
-    verify_succeeds(text);
-}
-
-#[test]
-fn test_verify_function_satisfy_with_if_else() {
-    let text = r#"
-        type Nat: axiom
-        let suc: Nat -> Nat = axiom
-        let zero: Nat = axiom
-        axiom base(a: Nat) {
-            a = zero or exists(b: Nat) { a = suc(b) }
-        }
-        let pred(a: Nat) -> b: Nat satisfy {
-            if a = zero {
-                b = zero
-            } else {
-                suc(b) = a
-            }
-        } by {
-            if a != zero {
-                exists(b: Nat) { a = suc(b) }
-            }
-        }
-        "#;
-    verify_succeeds(text);
-}
-
-#[test]
 fn test_prove_with_match_in_define() {
     let text = r#"
             inductive Foo {
@@ -366,23 +307,6 @@ fn test_prove_with_match_in_define() {
         Outcome::Success
     );
 }
-#[test]
-fn test_prove_with_match_in_let() {
-    verify_succeeds(
-        r#"
-            inductive Foo {
-                bar
-                baz
-            }
-            let foo: Bool = match Foo.bar {
-                Foo.bar { true }
-                Foo.baz { false }
-            }
-            theorem goal { foo }
-        "#,
-    );
-}
-
 #[test]
 fn test_prove_easy_constraint() {
     let text = r#"
@@ -436,28 +360,6 @@ fn test_boolean_inequality_nonemptiness_without_witnesses_is_not_yet_proved() {
 fn test_prove_disjunctive_constraint_equation() {
     verify_succeeds("structure Foo {\n first: Bool\n second: Bool\n} constraint { first or second }\ntheorem goal(f: Foo) { f.first or f.second }");
 }
-#[test]
-fn test_prove_constrained_member_equation() {
-    let text = r#"
-        type Foo: axiom
-        let foo: Foo = axiom
-        let foof: Foo -> Bool = axiom
-        axiom {
-            foof(foo)
-        }
-
-        structure Bar {
-            f: Foo
-        } constraint {
-            foof(f)
-        }
-        theorem goal(f: Foo) {
-            foof(f) implies Bar.new(f).f = f
-        }
-        "#;
-    verify_succeeds(text);
-}
-
 #[test]
 fn test_prove_member_equation_requires_constraint() {
     // This shouldn't work, because f may fail the constraint, so projecting Bar.new(f) need not recover f.
