@@ -124,6 +124,16 @@ impl VariableMap {
 
     /// Match both sides in the pattern's own slot numbering. Each
     /// orientation starts from an empty map, including after a partial miss.
+    /// The orientation of an expanded equation may change after substitution.
+    /// Keep explicit trace directions on the stricter for_literal path.
+    pub fn match_equation(pattern: &Literal, actual: &Literal) -> Option<Self> {
+        if pattern.positive != actual.positive {
+            return None;
+        }
+        Self::for_literal(pattern, actual, false)
+            .or_else(|| Self::for_literal(pattern, actual, true))
+    }
+
     pub fn for_literal(pattern: &Literal, actual: &Literal, flipped: bool) -> Option<Self> {
         let (a, b) = actual.oriented_terms(!flipped);
         let mut map = Self::new();
@@ -682,10 +692,17 @@ fn overlapping_input_and_output_slots_have_independent_types() {
 fn two_sides_of_a_nested_match_share_one_specialization() {
     let pattern = Literal::parse("c0(c1(x0), x1) = c2(x0, x1)");
     let target = Literal::parse("c0(c1(c3), c4) = c2(c3, c4)");
-    let map = [false, true]
-        .into_iter()
-        .find_map(|f| VariableMap::for_literal(&pattern, &target, f))
-        .unwrap();
+    let map = VariableMap::match_equation(&pattern, &target).unwrap();
+    let mut reversed = target.clone();
+    reversed.flip();
+    assert_eq!(
+        VariableMap::match_equation(&pattern, &reversed)
+            .unwrap()
+            .get_mapping(0),
+        map.get_mapping(0)
+    );
+    reversed.positive = !reversed.positive;
+    assert!(VariableMap::match_equation(&pattern, &reversed).is_none());
     assert_eq!(map.get_mapping(0), Some(&Term::parse("c3")));
     assert_eq!(map.get_mapping(1), Some(&Term::parse("c4")));
     let bad = Literal::parse("c0(c1(c3), c4) = c2(c4, c3)");
