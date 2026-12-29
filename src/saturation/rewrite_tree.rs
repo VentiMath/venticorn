@@ -287,6 +287,9 @@ impl RewriteTree {
                 // Exhausting the fresh-variable namespace only rules out
                 // this proposal. Other matching rules can still be applied.
                 if let Some(term) = instantiate(&rule.output, bindings, next_var) {
+                    if term.get_term_type() != input.get_term_type() {
+                        continue;
+                    }
                     result.push(Rewrite {
                         pattern_id: rule.pattern_id,
                         forwards: rule.forwards,
@@ -471,4 +474,24 @@ fn backward_rewrite_assigns_one_fresh_slot_per_missing_input() {
     assert_eq!(rows.len(), 1);
     assert!(!rows[0].forwards);
     assert_eq!(rows[0].term, Term::parse("c0(x3, c2, x3, x4, c2)"));
+}
+
+#[test]
+fn a_bad_result_type_does_not_hide_other_rewrites() {
+    use crate::atom::{Atom, Symbol};
+    use crate::term::ClosedType;
+    let constant = |ty, id| {
+        Term::atom(
+            ClosedType::new(ty),
+            Atom::Symbol(Symbol::GlobalConstant(id)),
+        )
+    };
+    let input = constant(2, 1);
+    let mut tree = RewriteTree::new();
+    tree.insert_terms(7, &input, &constant(3, 2), true);
+    tree.insert_terms(8, &input, &constant(2, 3), true);
+    let rewrites = tree.get_rewrites(&input, 0);
+    assert_eq!(rewrites.len(), 1);
+    assert_eq!(rewrites[0].pattern_id, 8);
+    assert_eq!(rewrites[0].term, constant(2, 3));
 }

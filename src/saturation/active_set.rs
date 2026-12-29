@@ -594,6 +594,9 @@ impl ActiveSet {
                     continue;
                 }
                 let new_subterm = unifier.apply(Scope::LEFT, t);
+                if new_subterm.get_term_type() != subterm.get_term_type() {
+                    continue;
+                }
                 let defer = self.delay_expansions
                     && ((!forwards && s.is_variable()) || Self::binds_prefix(s, subterm));
 
