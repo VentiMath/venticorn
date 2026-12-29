@@ -2257,3 +2257,23 @@ fn constant_guards_and_equal_arms_reduce_before_splitting() {
         }
     }
 }
+
+#[test]
+fn a_constant_function_argument_is_not_a_first_order_atom() {
+    let mut k = KernelContext::new();
+    let b = AcornType::Bool;
+    let f = AcornType::functional(vec![b.clone()], b.clone());
+    let body = AcornValue::apply(
+        AcornValue::Variable(0, f.clone()),
+        vec![AcornValue::Variable(1, b.clone())],
+    );
+    let example = AcornValue::lambda(vec![b.clone()], AcornValue::Bool(true));
+    let claim = AcornValue::apply(
+        AcornValue::lambda(vec![f, b], body),
+        vec![example.clone(), AcornValue::Bool(true)],
+    );
+    k.register_value(&claim, NewConstantType::Global).unwrap();
+    assert!(k.value_to_exact_term(&example).is_err());
+    assert_eq!(claim.clone().expand_lambdas(0), AcornValue::Bool(true));
+    assert_eq!(k.witness_counts(), (0, 0));
+}
