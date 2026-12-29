@@ -3201,3 +3201,30 @@ fn pointwise_equality_of_binary_functions_replays() {
 
     check_proof_and_certificate(&mut p, "main", "goal");
 }
+
+#[test]
+fn a_list_case_split_can_keep_the_element_witness_in_the_cons_branch() {
+    verify_succeeds(
+        r#"
+        inductive Chain[T] {
+            nil
+            cons(T, Chain[T])
+        }
+
+        theorem cases[T](list: Chain[T]) {
+            list = Chain.nil[T] or exists(head: T, tail: Chain[T]) {
+                list = Chain.cons(head, tail)
+            }
+        } by {
+            match list {
+                Chain.nil {
+                    list = Chain.nil[T]
+                }
+                Chain.cons(head, tail) {
+                    list = Chain.cons(head, tail)
+                }
+            }
+        }
+    "#,
+    );
+}
