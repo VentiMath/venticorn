@@ -1718,7 +1718,8 @@ mod tests {
 
     #[test]
     fn ground_shared_rewrite_parameters_before_checking_the_chain() {
-        let n = KernelContext::new();
+        // Use a scoped Boolean distinct from every global in the rewrite.
+        let (n, _) = KernelContext::test_constants(&[crate::acorn_type::AcornType::Bool], true);
         for (name, valid) in [("c3(x0) = c2", true), ("c4(x0) = c2", false)] {
             let target = ProofStep::mock("c1 != c2");
             let mut left = ProofStep::mock("c3(x0) = c1");
@@ -1737,6 +1738,9 @@ mod tests {
             proof.add_step(ProofStepId::Active(2), &right);
             proof.add_step(ProofStepId::Final, &last);
             assert!(proof.reconstruct_instances().is_err());
+            let missing = KernelContext::new();
+            let mut empty = ProofChoices(Some(std::borrow::Cow::Borrowed(&missing)), None);
+            assert!(proof.reconstruct_with(&mut empty).is_err());
             let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
             assert_eq!(proof.reconstruct_with(&mut choices).is_ok(), valid);
         }
