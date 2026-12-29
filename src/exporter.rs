@@ -78,8 +78,15 @@ pub fn export(
         .collect();
     let owners: HashMap<_, _> = modules.iter().map(|(&name, &id)| (id, name)).collect();
     let mut index = Vec::new();
-    let mut totals = [0usize; 5];
-    let kinds = ["type", "typeclass", "instance", "definition", "theorem"];
+    let mut totals = [0usize; 6];
+    let kinds = [
+        "type",
+        "typeclass",
+        "instance",
+        "definition",
+        "theorem",
+        "attributes",
+    ];
     let selected = only.map(|_| project.target_names());
     for (name, id) in modules {
         if selected
@@ -138,7 +145,9 @@ pub fn export(
         for (i, kind) in kinds.iter().enumerate() {
             let count = rows.iter().filter(|r| r["kind"] == *kind).count();
             totals[i] += count;
-            counts[if i == 1 {
+            counts[if *kind == "attributes" {
+                kind.to_string()
+            } else if i == 1 {
                 "typeclasses".to_owned()
             } else {
                 format!("{kind}s")
@@ -174,7 +183,8 @@ pub fn export(
         "total_typeclasses": totals[1],
         "total_instances": totals[2],
         "total_definitions": totals[3],
-        "total_theorems": totals[4]
+        "total_theorems": totals[4],
+        "total_attributes": totals[5]
     });
     write_atomic(&out.join("index.json"), |w| {
         if options.pretty {
@@ -377,14 +387,29 @@ impl Context<'_> {
         });
     }
 
+    // Tokens and source lines use byte offsets. Preserve indentation, comments
+    // and proof text without scanning for braces inside the declaration.
+    fn source_block(&self, first: &Token, last: &Token) -> String {
+        let start = first.line_number as usize;
+        let end = last.line_number as usize;
+        let mut lines = self.lines[start..=end].to_vec();
+        lines[end - start] = &lines[end - start][..(last.start + last.len) as usize];
+        lines[0] = &lines[0][first.start as usize..];
+        lines.join("\n").trim_end().to_owned()
+    }
+
     fn collect(&self, statements: &[Statement], prefix: &str, rows: &mut Vec<Value>) {
         let mut docs = Vec::new();
+        let mut first_doc = None;
         for s in statements {
             let line = s.first_token.line_number + 1;
             if let S::DocComment(text) = &s.statement {
+                first_doc.get_or_insert(&s.first_token);
                 docs.push(text.as_str());
                 continue;
             }
+            let first = first_doc.take().unwrap_or(&s.first_token);
+            let block = || self.source_block(first, &s.last_token);
             let definition = |token: &Token, body: String| {
                 let name = format!("{prefix}{}", token.text());
                 let sig = self
@@ -455,6 +480,14 @@ impl Context<'_> {
                     json!({"kind":"instance","type_name":t.type_name.text(),"typeclass":t.typeclass.to_string()})
                 }
                 S::Attributes(t) => {
+                    let type_name = match &t.instance_name {
+                        Some(var) => format!("{}: {}", var.text(), t.name_token.text()),
+                        None => t.name_token.text().to_owned(),
+                    };
+                    rows.push(
+                        json!({"kind":"attributes","type_name":type_name,"line":line,
+                        "doc_comments":docs,"source_block":block()}),
+                    );
                     self.collect(
                         &t.body.statements,
                         &format!("{}.", t.name_token.text()),
@@ -550,6 +583,10 @@ impl Context<'_> {
             };
             record["line"] = json!(line);
             record["doc_comments"] = json!(docs);
+            if prefix.is_empty() {
+                record["source_block"] = json!(block());
+            }
+            docs.clear();
             rows.push(record);
         }
     }
