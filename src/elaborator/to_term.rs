@@ -751,3 +751,19 @@ fn forwarding_a_final_argument_preserves_the_outer_capture() {
         assert_eq!(normalize(&nested), nested);
     }
 }
+
+#[test]
+fn an_explicit_match_handler_keeps_the_constructor_field() {
+    let ctor = Value::constant(
+        crate::module::ModuleId(2),
+        "Wrapper.wrap".into(),
+        vec![],
+        Type::functional(vec![Type::Bool], Type::Bool),
+    );
+    let var = Value::Variable(0, Type::Bool);
+    let pattern = Value::apply(ctor.clone(), vec![var.clone()]);
+    let result = Value::apply(ctor, vec![var]);
+    let cases = vec![(vec![Type::Bool], pattern, result)];
+    let v = Value::Match(Box::new(Value::Bool(true)), cases);
+    assert_eq!(quote(&to_term(&v).unwrap()).unwrap(), v);
+}
