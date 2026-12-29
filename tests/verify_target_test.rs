@@ -2429,3 +2429,24 @@ fn citations_include_nested_proofs_and_suppress_partial_output() {
     assert!(out.stdout.is_empty());
     assert!(!dir.join(".venticorn-cache").exists());
 }
+
+#[test]
+fn reprove_can_reverse_whole_project_module_order() {
+    let f = Fixture::new("reverse_targets");
+    fs::write(f.0.join("library/broken.ac"), "theorem ok { true }").unwrap();
+    for (args, names) in [
+        (&["reprove"][..], "base, broken, main"),
+        (&["reprove", "--reverse"][..], "main, broken, base"),
+        (&["reprove", "--reverse", "main"][..], "main"),
+    ] {
+        let out = f.cli(args);
+        assert!(out.status.success(), "{}", text(&out));
+        assert!(
+            text(&out)
+                .lines()
+                .any(|line| line.ends_with(&format!("verifying modules: {names}"))),
+            "{}",
+            text(&out)
+        );
+    }
+}

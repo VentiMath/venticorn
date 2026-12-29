@@ -136,6 +136,9 @@ impl ProjectBuild<'_, '_, '_> {
         // Build in alphabetical order by module name for consistency.
         let mut targets = project.targets.iter().collect::<Vec<_>>();
         targets.sort();
+        if self.builder.reverse_targets {
+            targets.reverse();
+        }
 
         let summary = if targets.len() > 5 {
             format!("verifying {} modules...", targets.len())

@@ -61,6 +61,7 @@ struct RunOptions {
     dataset: bool,
     fail_fast: bool,
     reprove: bool,
+    reverse_targets: bool,
     timeout: Option<f32>,
 }
 
@@ -157,6 +158,12 @@ impl Verifier {
     /// Supply proof lines for one selected obligation in strict replay mode.
     pub fn with_certificate(mut self, cert: crate::certificate::Certificate) -> Self {
         self.options.certificate = Some(cert);
+        self
+    }
+
+    /// Reverse module visitation on a whole-project reprove.
+    pub fn with_reverse_targets(mut self, reverse: bool) -> Self {
+        self.options.reverse_targets = reverse;
         self
     }
 
@@ -417,6 +424,8 @@ impl PreparedVerification<'_> {
         builder.trace_steps = self.options.trace_steps;
         builder.goal_index = self.options.goal_index;
         builder.fresh_certificates = self.options.reprove;
+        builder.reverse_targets =
+            self.options.reprove && !self.targeted && self.options.reverse_targets;
         builder.operation = if self.options.reprove {
             "reproved"
         } else if self.options.training_dir.is_some() {
