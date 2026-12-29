@@ -854,10 +854,17 @@ fn conditional_head_and_argument_are_independent() {
 }
 #[test]
 fn nested_term_branches_keep_their_own_guards() {
-    let n = KernelContext::new();
-    let x = AcornValue::Bool(true);
-    let choose = |b| AcornValue::IfThenElse(Box::new(x.clone()), Box::new(b), Box::new(x.clone()));
-    let nested = choose(choose(x.clone()));
+    let mut n = KernelContext::new();
+    let atom = |s: &str| AcornValue::constant(ModuleId(2), s.into(), vec![], AcornType::Bool);
+    let choose = |s, b| {
+        AcornValue::IfThenElse(
+            Box::new(atom(s)),
+            Box::new(b),
+            Box::new(AcornValue::Bool(true)),
+        )
+    };
+    let nested = choose("outer", choose("inner", AcornValue::Bool(false)));
+    n.register_value(&nested, NewConstantType::Global).unwrap();
     let Branching::If(branch) = Clausifier::proof(&n)
         .term_with_bindings(&nested, &[])
         .unwrap()
@@ -2213,4 +2220,40 @@ fn conditional_in_a_disjunction_stays_inline_until_the_guard_is_split() {
     assert!(rows.iter().all(|r| r.literals.len() == 3));
     assert_eq!(k.proof_condition(&value).unwrap(), rows);
     assert_eq!(k.witness_counts(), (0, 0));
+}
+
+#[test]
+fn constant_guards_and_equal_arms_reduce_before_splitting() {
+    let atom = |s: &str| AcornValue::constant(ModuleId(2), s.into(), vec![], AcornType::Bool);
+    let a = atom("a");
+    let b = atom("b");
+    for (guard, x, y) in [
+        (AcornValue::Bool(true), a.clone(), b.clone()),
+        (AcornValue::Bool(false), b.clone(), a.clone()),
+        (b, a.clone(), a.clone()),
+    ] {
+        let mut k = KernelContext::new();
+        let branch = AcornValue::IfThenElse(Box::new(guard), Box::new(x), Box::new(y));
+        for wrap in [false, true] {
+            let apply = |v| {
+                if wrap {
+                    AcornValue::apply(
+                        AcornValue::constant(
+                            ModuleId(2),
+                            "f".into(),
+                            vec![],
+                            AcornType::functional(vec![AcornType::Bool], AcornType::Bool),
+                        ),
+                        vec![v],
+                    )
+                } else {
+                    v
+                }
+            };
+            let value = apply(branch.clone());
+            let rows = k.normalize_value(&value, true).unwrap();
+            assert_eq!(rows, k.proof_condition(&apply(a.clone())).unwrap());
+            assert_eq!(rows, k.proof_condition(&value).unwrap());
+        }
+    }
 }
