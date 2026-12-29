@@ -14,14 +14,21 @@ struct ProofScope {
     guards: Vec<(AtomId, AcornValue)>,
 }
 
+/// A substitution with its original lexical depth. Moving under
+/// another binder shifts the free slots without capturing the value.
+#[derive(Clone)]
+struct LocalValue {
+    depth: AtomId,
+    value: AcornValue,
+}
+
 /// A representation of the variables on the stack.
 #[derive(Clone)]
 pub struct Stack {
     /// Maps the name of the variable to their depth and their type.
     vars: HashMap<String, (AtomId, AcornType)>,
     proof: Option<Box<ProofScope>>,
-    // Definitions are substitutions. They never allocate de Bruijn slots.
-    locals: HashMap<String, (AtomId, AcornValue)>,
+    locals: HashMap<String, LocalValue>,
 }
 
 impl Stack {
@@ -42,7 +49,13 @@ impl Stack {
     }
 
     pub(crate) fn bind_local(&mut self, name: String, value: AcornValue) {
-        self.locals.insert(name, (self.len() as AtomId, value));
+        self.locals.insert(
+            name,
+            LocalValue {
+                depth: self.len() as AtomId,
+                value,
+            },
+        );
     }
 
     pub(crate) fn contains(&self, name: &str) -> bool {
@@ -50,12 +63,12 @@ impl Stack {
     }
 
     pub(crate) fn local(&self, name: &str) -> Option<AcornValue> {
-        let (base, value) = self.locals.get(name)?;
-        let count = self.depth()?.checked_sub(*base)?;
-        Some(if count == 0 {
-            value.clone()
+        let local = self.locals.get(name)?;
+        let shift = self.depth()?.checked_sub(local.depth)?;
+        Some(if shift == 0 {
+            local.value.clone()
         } else {
-            value.clone().insert_stack(*base, count)
+            local.value.clone().insert_stack(local.depth, shift)
         })
     }
 
@@ -73,6 +86,12 @@ impl Stack {
         let mut context = self.clone();
         context.proof = None;
         context
+    }
+
+    pub(crate) fn with_goals(goals: LocalGoals) -> Self {
+        let mut scope = Self::new();
+        scope.collect_goals(goals);
+        scope
     }
 
     pub(crate) fn collect_goals(&mut self, goals: LocalGoals) {

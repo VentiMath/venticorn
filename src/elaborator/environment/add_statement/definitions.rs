@@ -121,8 +121,7 @@ impl Environment {
         let eval = |env: &mut Environment,
                     expected: Option<&AcornType>|
          -> elaboration::Result<AcornValue> {
-            let mut stack = Stack::new();
-            stack.collect_goals(goals.clone());
+            let mut stack = Stack::with_goals(goals.clone());
             let value = env
                 .evaluator(project)
                 .evaluate_value_with_stack(&mut stack, &ls.value, expected)?;
@@ -138,8 +137,7 @@ impl Environment {
                         return Err(op.error("transport requires an ordinary let binding"));
                     }
                     let evaluator = self.evaluator(project);
-                    let mut stack = Stack::new();
-                    stack.collect_goals(goals.clone());
+                    let mut stack = Stack::with_goals(goals.clone());
                     let input = evaluator.evaluate_value_with_stack(&mut stack, operand, None)?;
                     input.validate().map_err(|e| op.error(&e))?;
                     let mut requirements = Vec::new();
