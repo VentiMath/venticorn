@@ -83,3 +83,32 @@ axiom g_sym(x: Thing, y: Thing) { g(x, y) = g(y, x) }
 axiom h_of_g_t { h(g(t, t2)) = t }
 theorem goal { h(g(t2, t)) = t }
 ```
+
+## Boolean Equality From Mutual Implication
+
+```acorn
+type Foo: axiom
+
+let a: Foo -> Bool = axiom
+let b: Foo -> Bool = axiom
+
+axiom a_imp_b(x: Foo) {
+    a(x) implies b(x)
+}
+
+axiom b_imp_a(x: Foo) {
+    b(x) implies a(x)
+}
+
+theorem prove_a_imp_b(x: Foo) {
+    a(x) implies b(x)
+}
+
+theorem prove_b_imp_a(x: Foo) {
+    b(x) implies a(x)
+}
+
+theorem prove_eq(x: Foo) {
+    a(x) = b(x)
+}
+```

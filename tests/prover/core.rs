@@ -2951,3 +2951,16 @@ fn named_predicates_still_require_evidence_for_their_bodies() {
     verify_succeeds("type Item: axiom\nlet p: Item -> Bool = axiom\naxiom all(x: Item) { p(x) }\ntheorem named(x: Item) { p(x) }");
     verify_fails("type Item: axiom\nlet p: Item -> Bool = axiom\ntheorem named(x: Item) { p(x) }");
 }
+
+#[test]
+fn an_implication_does_not_identify_predicates_at_an_unrelated_input() {
+    verify_fails(
+        r#"
+        type Item: axiom
+        let p: Item -> Bool = axiom
+        let q: Item -> Bool = axiom
+        axiom forward(x: Item) { p(x) implies q(x) }
+        theorem goal(x: Item) { p(x) = q(x) }
+    "#,
+    );
+}

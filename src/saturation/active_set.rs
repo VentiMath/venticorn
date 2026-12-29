@@ -327,6 +327,34 @@ impl ActiveSet {
         }
     }
 
+    // Match P(x) or Q(x) against not P(t) or Q(t). Require the pivot
+    // alone to bind every variable. Reconstruction only has that binding.
+    pub(super) fn matches_boolean_pair(
+        pivot: &Literal,
+        shared: &Literal,
+        opposite: &Literal,
+        kept: &Literal,
+    ) -> bool {
+        if pivot.positive == opposite.positive
+            || shared.positive != kept.positive
+            || !pivot.is_boolean()
+            || !shared.is_boolean()
+            || !opposite.is_boolean()
+            || !kept.is_boolean()
+            || !pivot.has_any_variable()
+            || !shared.has_any_variable()
+            || pivot.left.head() != opposite.left.head()
+            || shared.left.head() != kept.left.head()
+            || pivot.left.is_variable()
+            || shared.left.is_variable()
+        {
+            return false;
+        }
+        let mut map = crate::variable_map::VariableMap::new();
+        map.match_ground_instance(&pivot.left, &opposite.left)
+            && map.ground_literal(shared).as_ref() == Some(kept)
+    }
+
     /// Tries to do a resolution from two clauses. This works when two literals can be unified
     /// in such a way that they contradict each other.
     ///
@@ -363,16 +391,68 @@ impl ActiveSet {
 
         // Do some heuristic filtering before trying unification, because unification is expensive.
 
-        // Resolve two non-unit clauses only for ground A ∨ B and ¬A ∨ B.
-        // A variable in either pivot would require a second non-unit
-        // substitution during reconstruction.
-        if short_clause.len() > 1
-            && (short_clause.len() != 2
-                || long_clause.len() != 2
-                || short_clause.has_any_variable()
-                || long_clause.has_any_variable())
-        {
-            return None;
+        if short_clause.len() > 1 {
+            if short_clause.len() != 2 || long_clause.len() != 2 {
+                return None;
+            }
+            if short_clause.has_any_variable() || long_clause.has_any_variable() {
+                let (short_id, short_step, short_index, long_id, long_step, long_index) =
+                    if long_clause.has_any_variable() {
+                        (
+                            long_id,
+                            long_step,
+                            long_index,
+                            short_id,
+                            short_step,
+                            short_index,
+                        )
+                    } else {
+                        (
+                            short_id,
+                            short_step,
+                            short_index,
+                            long_id,
+                            long_step,
+                            long_index,
+                        )
+                    };
+                if flipped
+                    || long_step.truthiness != Truthiness::Counterfactual
+                    || long_step.clause.has_any_variable()
+                {
+                    return None;
+                }
+                let ground = &long_step.clause.literals;
+                let pattern = &short_step.clause.literals;
+                if !Self::matches_boolean_pair(
+                    &pattern[short_index],
+                    &pattern[1 - short_index],
+                    &ground[long_index],
+                    &ground[1 - long_index],
+                ) {
+                    return None;
+                }
+                let mut trace = vec![
+                    LiteralTrace::Output {
+                        index: 0,
+                        flipped: false
+                    };
+                    2
+                ];
+                trace[long_index] = LiteralTrace::Eliminated {
+                    step: short_id,
+                    flipped: false,
+                };
+                let mut step = ProofStep::resolution(
+                    long_id,
+                    long_step,
+                    short_id,
+                    short_step,
+                    Clause::new(vec![ground[1 - long_index].clone()]),
+                );
+                step.trace = Some(trace);
+                return Some(step);
+            }
         }
 
         // Check the non-matching short literal.
@@ -2006,4 +2086,14 @@ fn library_resolution_requires_an_applied_function_from_the_guard() {
     ] {
         assert!(!admitted(ordinary), "{ordinary}");
     }
+}
+
+#[test]
+fn both_boolean_literals_must_agree_on_the_same_ground_input() {
+    let l = Literal::parse;
+    let check = ActiveSet::matches_boolean_pair;
+    let (a, b, c) = (l("not c1(x0)"), l("c2(x0)"), l("c1(c3)"));
+    assert!(check(&a, &b, &c, &l("c2(c3)")));
+    assert!(!check(&a, &b, &c, &l("c2(c4)")));
+    assert!(!check(&a, &l("c2(x1)"), &c, &l("c2(c3)")));
 }
