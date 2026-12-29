@@ -34,7 +34,7 @@ impl<'a> ProofRenderer<'a> {
         normalizer: &'a crate::kernel::kernel_context::KernelContext,
     ) -> Self {
         Self {
-            generator: CodeGenerator::new(bindings),
+            generator: CodeGenerator::for_certificate(bindings),
             normalizer,
             emitted: EmittedClaims::default(),
         }
@@ -148,6 +148,7 @@ pub struct CodeGenerator<'a> {
     next_x: u32,
     next_k: u32,
     witnesses: WitnessNames,
+    explicit_members: bool,
 }
 
 impl<'a> CodeGenerator<'a> {
@@ -158,6 +159,16 @@ impl<'a> CodeGenerator<'a> {
             next_x: 0,
             next_k: 0,
             witnesses: WitnessNames::default(),
+            explicit_members: false,
+        }
+    }
+
+    // Explicit specializations in a certificate are checked again by
+    // elaboration in the proof scope. Never guess a receiver spelling.
+    fn for_certificate(bindings: &'a BindingMap) -> Self {
+        Self {
+            explicit_members: true,
+            ..Self::new(bindings)
         }
     }
 
@@ -703,6 +714,13 @@ impl<'a> CodeGenerator<'a> {
                                 .proof_scope()
                                 .has_class_membership(data, class))
                     {
+                        if self.explicit_members && actuals.is_empty() {
+                            return self.parametrize_type_expr(
+                                self.name_to_expr(c.global_name())?,
+                                &c.params,
+                                false,
+                            );
+                        }
                         return Err(Error::UnhandledValue(
                             "class instance unavailable at this goal".into(),
                         ));
