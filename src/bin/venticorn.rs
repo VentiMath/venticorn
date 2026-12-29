@@ -104,6 +104,10 @@ enum Command {
         /// Stop after the first unsuccessful goal.
         #[arg(long)]
         fail_fast: bool,
+        /// Restrict new proof searches to shallow inferences.
+        #[arg(long)]
+        shallow: bool,
+
         /// Show activated clauses and the final contradiction for one source line.
         #[arg(long)]
         verbose: bool,
@@ -316,6 +320,7 @@ fn main() -> ExitCode {
             fail_fast,
             timeout,
             activations,
+            shallow,
             verbose,
             print_proof,
             line,
@@ -329,6 +334,7 @@ fn main() -> ExitCode {
                 .with_goal_index(goal)
                 .with_range_end(end)
                 .with_fail_fast(fail_fast)
+                .with_shallow(shallow)
                 .with_activation_trace(verbose)
                 .with_found_proof(print_proof)
                 .with_activations(activations)

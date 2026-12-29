@@ -444,7 +444,9 @@ impl ProjectBuild<'_, '_, '_> {
                 }
                 self.builder.hinted_searches += 1;
                 let start = std::time::Instant::now();
-                let outcome = guided.search_mode(ProverMode::Guided);
+                let mut params = crate::prover::ProverParams::from(ProverMode::Guided);
+                params.shallow_only = self.builder.shallow_search;
+                let outcome = guided.search(params);
                 let elapsed = start.elapsed();
                 if self.builder.stop_if_requested(&project.build_stopped) {
                     self.builder.search_attempt_finished(&guided, elapsed);
@@ -476,6 +478,7 @@ impl ProjectBuild<'_, '_, '_> {
             ProverMode::Verification
         };
         let mut params = crate::prover::ProverParams::from(params);
+        params.shallow_only = self.builder.shallow_search;
         if let Some(seconds) = self.builder.timeout {
             params.seconds = seconds;
         }

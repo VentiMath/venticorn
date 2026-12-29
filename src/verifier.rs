@@ -55,6 +55,7 @@ struct RunOptions {
     range_end: Option<u32>,
     certificate: Option<crate::certificate::Certificate>,
     print_proof: bool,
+    shallow: bool,
     trace_steps: bool,
     found_proof: bool,
     goal_index: Option<std::num::NonZeroUsize>,
@@ -147,6 +148,12 @@ impl Verifier {
     /// Include activated clauses in output for a single selected line.
     pub fn with_activation_trace(mut self, enabled: bool) -> Self {
         self.options.trace_steps = enabled;
+        self
+    }
+
+    /// Restrict new proof searches, including guided attempts, to shallow inferences.
+    pub fn with_shallow(mut self, enabled: bool) -> Self {
+        self.options.shallow = enabled;
         self
     }
 
@@ -274,6 +281,9 @@ impl Verifier {
             return Err(
                 "--print-proof requires a single selected line and an active proof search".into(),
             );
+        }
+        if self.options.shallow && self.config.verify {
+            return Err("--shallow requires an active proof search".into());
         }
         if self.options.trace_steps
             && (self.options.line.is_none()
@@ -456,6 +466,7 @@ impl PreparedVerification<'_> {
         builder.exit_on_warning = self.options.fail_fast;
         builder.timeout = self.options.timeout;
         builder.activations = self.options.activations;
+        builder.shallow_search = self.options.shallow;
         builder.trace_steps = self.options.trace_steps;
         builder.found_proof = self.options.found_proof;
         builder.goal_index = self.options.goal_index;
@@ -567,6 +578,10 @@ pub struct VerificationArgs {
     /// Reprove every goal using saved premise hints. Warn if full search was needed.
     #[clap(long, visible_alias="nohash", conflicts_with_all = ["cache", "no_cache"])]
     filtered: bool,
+
+    /// Restrict new proof searches to shallow inferences.
+    #[clap(long)]
+    shallow: bool,
 
     /// Show activated clauses and the final contradiction for one source line.
     #[clap(long)]
@@ -760,6 +775,7 @@ impl VerificationArgs {
         verifier.options.fail_fast = self.fail_fast;
         verifier.options.timeout = self.timeout;
         verifier.options.activations = self.activations;
+        verifier.options.shallow = self.shallow;
         verifier.options.trace_steps = self.verbose;
         verifier.options.training_dir = self.generate_training;
         verifier.append_to = self.append_to;
