@@ -15,7 +15,7 @@ use crate::statement::{
     AttributesStatement, Body, DefineStatement, LetStatement, StatementInfo, TypeclassStatement,
     VariableSatisfyStatement,
 };
-use crate::token::{Token, TokenIter, TokenType};
+use crate::token::{Token, TokenType};
 use std::collections::{BTreeMap, HashMap};
 
 impl Environment {
@@ -26,36 +26,16 @@ impl Environment {
         project: &mut Project,
         tokens: Vec<Token>,
     ) -> elaboration::Result<()> {
-        // A qualified library reference creates a dependency, never a
-        // local alias. Only follow complete paths in the source token stream.
-        // Comments, unrelated workspace files and open tabs grant no names.
-        for (i, token) in tokens.iter().enumerate() {
-            if token.token_type != TokenType::Lib
-                || tokens.get(i + 1).map(|t| t.token_type) != Some(TokenType::LeftParen)
-            {
-                continue;
-            }
-            let mut cursor = i + 2;
-            let mut parts = Vec::new();
-            while let Some(t) = tokens
-                .get(cursor)
-                .filter(|t| t.token_type == TokenType::Identifier)
-            {
-                parts.push(t.text());
-                cursor += 1;
-                if tokens.get(cursor).map(|t| t.token_type) != Some(TokenType::Dot) {
-                    break;
-                }
-                cursor += 1;
-            }
-            if parts.is_empty()
-                || tokens.get(cursor).map(|t| t.token_type) != Some(TokenType::RightParen)
-                || tokens.get(cursor + 1).map(|t| t.token_type) != Some(TokenType::Dot)
-                || tokens.get(cursor + 2).map(|t| t.token_type) != Some(TokenType::Identifier)
-            {
-                continue;
-            }
-            let path = parts.join(".");
+        self.add_parsed(project, crate::project::ParsedSource::parse(tokens))
+    }
+
+    pub(crate) fn add_parsed(
+        &mut self,
+        project: &mut Project,
+        source: crate::project::ParsedSource,
+    ) -> elaboration::Result<()> {
+        for (token, path) in source.paths {
+            let token = &token;
             if self
                 .bindings
                 .proof_scope()
@@ -85,39 +65,35 @@ impl Environment {
         // and proof-local statements do not introduce top-level declarations.
         const MAX_EXPORTS: usize = 500;
         let mut exports = 0;
-        let mut tokens = TokenIter::new(tokens);
-        loop {
-            match Statement::parse(&mut tokens, false) {
-                Ok((Some(statement), _)) => {
-                    if self.top_level
-                        && matches!(
-                            statement.statement,
-                            StatementInfo::Let(_)
-                                | StatementInfo::Define(_)
-                                | StatementInfo::Theorem(_)
-                                | StatementInfo::Type(_)
-                                | StatementInfo::Structure(_)
-                                | StatementInfo::Inductive(_)
-                                | StatementInfo::Typeclass(_)
-                                | StatementInfo::Instance(_)
-                        )
-                    {
-                        exports += 1;
-                        if exports > MAX_EXPORTS {
-                            return Err(statement.error(&format!(
-                                "module has more than {MAX_EXPORTS} exported declarations"
-                            )));
-                        }
-                    }
-                    self.add_statement(project, &statement)?;
-                }
-                Ok((None, _)) => return Ok(()),
-                Err(e) => {
-                    self.pending_docs = PendingDocs::default();
-                    return Err(e);
+        for statement in source.statements {
+            if self.top_level
+                && matches!(
+                    statement.statement,
+                    StatementInfo::Let(_)
+                        | StatementInfo::Define(_)
+                        | StatementInfo::Theorem(_)
+                        | StatementInfo::Type(_)
+                        | StatementInfo::Structure(_)
+                        | StatementInfo::Inductive(_)
+                        | StatementInfo::Typeclass(_)
+                        | StatementInfo::Instance(_)
+                )
+            {
+                exports += 1;
+                if exports > MAX_EXPORTS {
+                    return Err(statement.error(&format!(
+                        "module has more than {MAX_EXPORTS} exported declarations"
+                    )));
                 }
             }
+            self.add_statement(project, &statement)?;
         }
+
+        if let Some(error) = source.error {
+            self.pending_docs = PendingDocs::default();
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Adds a statement to the environment.

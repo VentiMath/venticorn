@@ -37,6 +37,8 @@ use crate::verifier::VerifierMode;
 
 mod guidance;
 mod loader;
+mod syntax;
+pub(crate) use syntax::ParsedSource;
 mod selection;
 pub use selection::{SelectedGoal, Selection};
 mod verification;
