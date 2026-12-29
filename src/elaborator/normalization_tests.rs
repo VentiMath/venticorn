@@ -2325,3 +2325,26 @@ fn negated_exists_opens_a_universal_without_making_a_choice() {
     assert!(!rows[0].literals[0].positive);
     assert_eq!(k.witness_counts(), (0, 0));
 }
+
+#[test]
+fn a_negative_existential_keeps_its_outer_disjunct_and_fresh_inner_slot() {
+    let mut k = KernelContext::new();
+    let outer = AcornValue::Variable(0, AcornType::Bool);
+    let inner = AcornValue::Variable(1, AcornType::Bool);
+    let clause = AcornValue::forall(
+        vec![AcornType::Bool],
+        AcornValue::or(
+            outer,
+            AcornValue::exists(vec![AcornType::Bool], inner).negate(),
+        ),
+    );
+    let rows = k.normalize_value(&clause, true).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].literals.len(), 2);
+    let a = &rows[0].literals[0];
+    let b = &rows[0].literals[1];
+    assert_ne!(a.positive, b.positive);
+    assert_ne!(a.left, b.left);
+    assert_eq!(k.witness_counts(), (0, 0));
+    assert_eq!(k.proof_condition(&clause).unwrap(), rows);
+}
