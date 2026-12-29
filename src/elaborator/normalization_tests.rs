@@ -2373,3 +2373,22 @@ fn negating_a_universal_keeps_the_bound_counterexample_under_disjunction() {
         .iter()
         .any(|l| !l.positive && l.left.has_synthetic()));
 }
+
+#[test]
+fn a_closed_counterexample_to_disequality_needs_no_allocated_name() {
+    use crate::acorn_value::BinaryOp;
+    let mut k = KernelContext::new();
+    let x = AcornValue::Variable(0, AcornType::Bool);
+    let claim = |op| {
+        AcornValue::forall(
+            vec![AcornType::Bool],
+            AcornValue::Binary(op, Box::new(x.clone()), Box::new(AcornValue::Bool(true))),
+        )
+        .negate()
+    };
+    let v = claim(BinaryOp::NotEquals);
+    assert!(k.normalize_value(&v, true).unwrap().is_empty());
+    assert!(k.proof_condition(&v).unwrap().is_empty());
+    assert!(k.proof_condition(&claim(BinaryOp::Equals)).is_err());
+    assert_eq!(k.witness_counts(), (0, 0));
+}

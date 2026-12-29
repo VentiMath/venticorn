@@ -802,16 +802,26 @@ impl<'a> Clausifier<'a> {
         let start = self.stack.len();
         // A concrete side of x = t already supplies the existential witness.
         // Never drop an empty-domain obligation using x = x or t(x).
-        if !universal && !negate && types.len() == 1 {
-            if let AcornValue::Binary(crate::acorn_value::BinaryOp::Equals, a, b) = body {
-                for (bound, example) in [(a, b), (b, a)] {
-                    if matches!(bound.as_ref(),AcornValue::Variable(i,ty) if usize::from(*i)==start && ty==&types[0])
-                        && example.is_term()
-                        && example.is_type(&types[0])
-                        && example.validate().is_ok()
-                        && self.symbols.get().bound_term(example, Some(&[])).is_ok()
-                    {
-                        return Ok(Cnf::true_value());
+        if !universal && types.len() == 1 {
+            use crate::acorn_value::BinaryOp;
+            // A negated universal disequality is the same existential
+            // equality. Use its closed operand without reserving a name.
+            let equality = if negate {
+                BinaryOp::NotEquals
+            } else {
+                BinaryOp::Equals
+            };
+            if let AcornValue::Binary(op, a, b) = body {
+                if *op == equality {
+                    for (bound, example) in [(a, b), (b, a)] {
+                        if matches!(bound.as_ref(),AcornValue::Variable(i,ty) if usize::from(*i)==start && ty==&types[0])
+                            && example.is_term()
+                            && example.is_type(&types[0])
+                            && example.validate().is_ok()
+                            && self.symbols.get().bound_term(example, Some(&[])).is_ok()
+                        {
+                            return Ok(Cnf::true_value());
+                        }
                     }
                 }
             }
