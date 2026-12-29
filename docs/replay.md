@@ -30,3 +30,16 @@ but can release consumed certificate text after logging each result.
 Verification that writes proofs and callers that request proof stores
 still retain those outputs. For a useful memory comparison, keep that
 choice fixed too.
+
+## Checking a change to the replay loop
+
+Keep one read-only proof directory for both builds. Check its contents
+before and after each run. Alternate the two binaries, including which
+one runs first. Report the median of at least four runs at a fixed job
+count, alongside the default worker setting.
+
+Measure setup, loading and the slowest module separately. A worker can
+finish before earlier modules report their results. Compare the observed
+goal count with the expected count and require zero searches. Re-run the
+negative cases for changed proofs, contradictory premises and empty types
+before interpreting any speedup.
