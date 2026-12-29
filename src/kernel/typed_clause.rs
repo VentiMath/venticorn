@@ -275,7 +275,7 @@ impl Clause {
         let mut clause = Self::new_without_normalizing_ids(self.literals);
         // Compare both sides before using local numbers to break a tie.
         clause.literals.sort_by(Literal::stable_cmp);
-        // Replacing a synthetic head can change the literal order.
+        // Replacing a generated witness can change the literal order.
         // Witness slots are shared, but the remaining universally
         // quantified variables are local to this conjunct.
         let mut slots: Vec<_> = (0..pinned).map(|i| i as AtomId).collect();

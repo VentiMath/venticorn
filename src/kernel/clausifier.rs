@@ -758,6 +758,8 @@ impl<'a> Clausifier<'a> {
     /// Name a Boolean used as data. Reserve its head before either
     /// polarity can introduce dependent witnesses, and record both
     /// directions of the definition before returning the head.
+    /// Introduce a Boolean for a formula and record both implications.
+    /// This generated definition carries no existential choice of its own.
     fn define_boolean(&mut self, value: &AcornValue) -> Result<Term, String> {
         let term = self.make_witness(&AcornType::Bool)?;
         let positive = self.term_cnf(value, false)?;
@@ -1421,7 +1423,7 @@ fn predicate_lambdas_compare_at_one_shared_input() {
 
 #[cfg(test)]
 #[test]
-fn scoped_witness_retains_nonconsecutive_outer_variables() {
+fn generated_witness_retains_nonconsecutive_outer_variables() {
     let mut n = KernelContext::new();
     let b = AcornType::Bool;
     let mut c = Clausifier::new(&mut n);

@@ -678,6 +678,8 @@ impl KernelContext {
         witness::generalize_witnesses(clauses, ids)
     }
 
+    // Generated symbols include both existential witnesses and lifted
+    // functions. Roll back the two lookup tables along with the symbol IDs.
     fn rollback_synthetics(&mut self, start: usize) {
         self.map.truncate_synthetics(start);
         self.lifted_lambdas.retain(
