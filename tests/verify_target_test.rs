@@ -5951,3 +5951,109 @@ fn line_selection_requires_verified_imports() {
         text(&out)
     );
 }
+
+#[test]
+fn unreachable_witness_cannot_prove_global_existence() {
+    let f = Fixture::new("uninhabited_25");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+type Empty: axiom
+
+let picked: Bool = if false {
+    let x: Empty satisfy {
+        true
+    }
+    true
+} else {
+    true
+}
+
+theorem impossible {
+    exists(x: Empty) {
+        x = x
+    }
+}
+"#,
+    )
+    .unwrap();
+    let out = f.run(&["--no-cache", "main"]);
+    let msg = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{msg}");
+    assert!(msg.contains("no concrete witness"), "{msg}");
+}
+
+#[test]
+fn two_empty_branches_cannot_create_a_value() {
+    let f = Fixture::new("uninhabited_26");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+type Empty: axiom
+
+let bad: Empty = if true {
+    let x: Empty satisfy {
+        true
+    }
+    x
+} else {
+    let y: Empty satisfy {
+        true
+    }
+    y
+}
+
+theorem impossible {
+    exists(x: Empty) {
+        x = x
+    }
+}
+"#,
+    )
+    .unwrap();
+    let out = f.run(&["--no-cache", "main"]);
+    let msg = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{msg}");
+    assert!(msg.contains("no concrete witness"), "{msg}");
+}
+
+#[test]
+fn typeclass_law_cannot_hide_an_empty_witness() {
+    let f = Fixture::new("uninhabited_27");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+type Empty: axiom
+
+typeclass B: Bad {
+    bogus {
+        if true {
+            let x: Empty satisfy {
+                true
+            }
+            x = x
+        } else {
+            true
+        }
+    }
+}
+
+inductive Unit {
+    unit
+}
+
+instance Unit: Bad {}
+
+theorem impossible {
+    exists(x: Empty) {
+        x = x
+    }
+}
+"#,
+    )
+    .unwrap();
+    let out = f.run(&["--no-cache", "main"]);
+    let msg = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{msg}");
+    assert!(msg.contains("no concrete witness"), "{msg}");
+}
