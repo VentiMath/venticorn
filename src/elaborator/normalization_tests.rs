@@ -2197,3 +2197,20 @@ fn signed_equality_in_a_disjunction_preserves_the_other_literal() {
         assert_eq!(k.witness_counts(), (0, 0));
     }
 }
+
+#[test]
+fn conditional_in_a_disjunction_stays_inline_until_the_guard_is_split() {
+    let atom = |s: &str| AcornValue::constant(ModuleId(2), s.into(), vec![], AcornType::Bool);
+    let branch = AcornValue::IfThenElse(
+        Box::new(atom("a")),
+        Box::new(atom("b")),
+        Box::new(atom("c")),
+    );
+    let value = AcornValue::or(branch, atom("d"));
+    let mut k = KernelContext::new();
+    let rows = k.normalize_value(&value, true).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.literals.len() == 3));
+    assert_eq!(k.proof_condition(&value).unwrap(), rows);
+    assert_eq!(k.witness_counts(), (0, 0));
+}
