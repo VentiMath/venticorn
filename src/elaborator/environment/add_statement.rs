@@ -1503,6 +1503,31 @@ impl Environment {
             constructor_fns.push(value);
         }
 
+        // The eliminator takes one handler per constructor in declaration
+        // order. A nullary constructor takes the result itself.
+        let mut params = formals.clone();
+        let mut result = TypeParam {
+            name: "R".to_owned(),
+            typeclass: None,
+        };
+        for suffix in 1.. {
+            if !params.iter().any(|p| p.name == result.name) {
+                break;
+            }
+            result.name = format!("R{suffix}");
+        }
+        let output = AcornType::Arbitrary(result.clone());
+        params.push(result);
+        let mut inputs = vec![inductive_type.clone()];
+        inputs.extend(
+            constructors
+                .iter()
+                .map(|(_, fields)| AcornType::functional(fields.clone(), output.clone())),
+        );
+        let signature = AcornType::functional(inputs, output).genericize(&params);
+        self.bindings
+            .add_datatype_attribute(owner, "match", params, signature, None, None);
+
         let law = |claim: AcornValue, source| {
             Proposition::generic(claim.genericize(&formals), formals.clone(), source)
         };

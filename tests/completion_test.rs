@@ -313,8 +313,8 @@ fn after_dot_completion_lists_only_resolved_exports_or_applicable_members() {
     project.expect_ok("main");
     for (prefix, expected) in [
         ("nat.", vec![]),
-        ("Nat.", vec!["induction", "suc", "zero"]),
-        ("Renamed.", vec!["induction", "suc", "zero"]),
+        ("Nat.", vec!["induction", "match", "suc", "zero"]),
+        ("Renamed.", vec!["induction", "match", "suc", "zero"]),
         ("alias.", vec!["suc"]),
     ] {
         let mut actual = labels(&project, "/mock/main.ac", 2, prefix);

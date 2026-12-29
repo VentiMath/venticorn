@@ -1260,3 +1260,30 @@ fn an_attribute_witness_shadows_only_inside_its_condition() {
     env.add("let selected: Foo = Foo.bar\nlet outer: Bool = bar");
     env.bad("attributes Foo {\n let (item: Foo, item: Foo) satisfy { true }\n}");
 }
+
+#[test]
+fn test_inductive_match_attribute_typechecks() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+        inductive Option[R] {
+            none
+            some(R)
+        }
+        "#,
+    );
+    env.add(
+        r#"
+        define choose[R](o: Option[R], on_none: Bool, on_some: R -> Bool) -> Bool {
+            Option.match(o, on_none, on_some)
+        }
+        "#,
+    );
+    env.bad(
+        r#"
+        define choose_bad[R](o: Option[R], on_none: Bool, on_some: R -> Bool) -> Bool {
+            Option.match(o, on_some, on_none)
+        }
+        "#,
+    );
+}
