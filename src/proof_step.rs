@@ -79,6 +79,8 @@ pub struct ResolutionInfo {
 pub struct SpecializationInfo {
     pub pattern_id: usize,
     pub inspiration_id: Option<usize>,
+    /// Concrete rewrite bindings, checked against the pattern again at replay.
+    pub(crate) bindings: Option<Box<crate::variable_map::VariableMap>>,
 }
 
 // Information about a rewrite inference.
@@ -463,6 +465,7 @@ impl ProofStep {
             rule: Rule::Specialization(SpecializationInfo {
                 pattern_id,
                 inspiration_id,
+                bindings: None,
             }),
             simplification_rules: vec![],
             proof_size: pattern_step.proof_size + 1,

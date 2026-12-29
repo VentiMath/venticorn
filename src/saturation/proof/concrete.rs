@@ -308,8 +308,35 @@ impl Proof<'_> {
             inputs.push((id, map));
             return Ok(inputs);
         }
-        if let Rule::Specialization(_) = &step.rule {
+        if let Rule::Specialization(info) = &step.rule {
             let pattern = source_id;
+            if let (Some(saved), [LiteralTrace::Output { index: 0, flipped }], [actual]) = (
+                &info.bindings,
+                trace.as_slice(),
+                step.clause.literals.as_slice(),
+            ) {
+                if output.is_empty()
+                    && step.simplification_rules.is_empty()
+                    && !actual.has_any_variable()
+                {
+                    let source = self.input_clause(pattern)?;
+                    let [unit] = source.literals.as_slice() else {
+                        return Err(CodeGenError::internal("expected one rewrite pattern"));
+                    };
+                    let mut checked = saved
+                        .ground_literal(unit)
+                        .ok_or_else(|| CodeGenError::internal("unbound specialization"))?;
+                    if *flipped {
+                        checked.flip();
+                    }
+                    if checked != *actual {
+                        return Err(CodeGenError::internal(
+                            "rewrite specialization changed the equality",
+                        ));
+                    }
+                    return Ok(vec![(pattern, saved.as_ref().clone())]);
+                }
+            }
             let TraceInputs {
                 base: map,
                 eliminations: mut inputs,

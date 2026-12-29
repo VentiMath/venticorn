@@ -217,6 +217,19 @@ impl SearchState {
                 rewrite_step,
                 clause,
             );
+            // The equation still has the graph traversal's orientation
+            // here. Record the match before traces can be composed.
+            if let (Rule::Specialization(info), [pattern], [instance]) = (
+                &mut step.rule,
+                rewrite_step.clause.literals.as_slice(),
+                step.clause.literals.as_slice(),
+            ) {
+                if !instance.has_any_variable() && pattern.positive && instance.positive {
+                    info.bindings =
+                        crate::variable_map::VariableMap::for_literal(pattern, instance, flipped)
+                            .map(Box::new);
+                }
+            }
             step.trace = Some(trace);
             #[cfg(any(test, feature = "validate"))]
             {
@@ -1492,6 +1505,7 @@ mod inspiration_tests {
             (info.pattern_id, info.inspiration_id),
             (pattern_id, Some(target_id))
         );
+        assert!(info.bindings.is_some());
         assert_eq!(step.active_dependencies(), vec![pattern_id]);
         assert_eq!(step.rule.trace_source(), Some(pattern_id));
         let mut proof = Proof::new(
