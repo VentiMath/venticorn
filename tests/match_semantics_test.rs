@@ -142,3 +142,24 @@ fn malformed_match_values_report_validation_errors() {
         .unwrap_err()
         .contains("pattern has a different type"));
 }
+
+#[test]
+fn repeated_wildcards_take_distinct_slots_without_creating_a_name() {
+    let mut env = Environment::new_test();
+    env.add("inductive Pair {\n make(Bool, Bool)\n}");
+    add(
+        &mut env,
+        "define ignore(p: Pair) -> Bool { match p { Pair.make(_, _) { true } } }",
+    )
+    .unwrap();
+    assert!(add(
+        &mut env,
+        "define leak(p: Pair) -> Bool { match p { Pair.make(_, b) { _ } } }"
+    )
+    .is_err());
+    assert!(add(
+        &mut env,
+        "define bad(p: Pair) -> Bool { match p { Pair.make(new, b) { b } } }"
+    )
+    .is_err());
+}
