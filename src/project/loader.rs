@@ -39,12 +39,15 @@ impl Project {
         // Parse independent syntax concurrently. Keep module IDs, import
         // resolution, scope changes and error precedence on the caller.
         let width = jobs.clamp(1, 8);
+        // An interface check loads every member. Share that work across chunks,
+        // but never across scans, editor updates or separate target requests.
+        let mut packages = HashSet::new();
         for chunk in names.chunks(width * 2) {
             if width > 1 && chunk.len() > 1 {
                 self.prepare_sources(chunk, width);
             }
             let result = chunk.iter().try_for_each(|name| {
-                self.try_add_target_by_name(name)
+                self.try_add_target_in_scan(&ModuleRef::named(name), &mut packages)
                     .map_err(|e| LoadError(e.to_string()))
             });
             self.prepared_sources.clear();
