@@ -539,3 +539,39 @@ fn keep_declaration_order_when_a_witness_uses_the_second_slot_first() {
     "#,
     );
 }
+
+#[test]
+fn conditional_witness_cannot_inhabit_an_empty_structure() {
+    let text = r#"
+
+    inductive Option[T] {
+        some(T)
+        none
+    }
+
+    structure Foo[T] {
+        item: T
+    }
+
+    let bar[T]: T -> Bool = axiom
+    let baz[T]: Foo[T] -> Bool = axiom
+
+    // This axiom doesn't mean much, for example it's trivially true if bar is always false.
+    // The bug is that normalizing it can accidentally introduce a Foo[T] inhabitant.
+    axiom ax1[T] {
+        exists(t: T) {
+            bar(t)
+        } implies exists(f: Foo[T]) {
+            baz(f)
+        }
+    }
+
+    // This should not be provable. It is not true that a Foo[T] exists for all T.
+    theorem goal[T] {
+        exists(f: Foo[T]) {
+            true
+        }
+    }
+    "#;
+    verify_fails(text);
+}

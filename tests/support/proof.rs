@@ -6,11 +6,26 @@ use venticorn::project::Project;
 use venticorn::proof::ConcreteProof;
 use venticorn::prover::{Outcome, Prover};
 
+fn init_test_tracing() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        if let Ok(filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
+            let _ = tracing_subscriber::fmt()
+                .with_env_filter(filter)
+                .with_test_writer()
+                .without_time()
+                .with_ansi(false)
+                .try_init();
+        }
+    });
+}
+
 fn search<'a>(
     project: &'a mut Project,
     module_name: &str,
     goal_name: &str,
 ) -> (&'a Environment, Prover, Outcome) {
+    init_test_tracing();
     let module_id = project
         .load_module_by_name(module_name)
         .expect("load failed");
@@ -74,6 +89,7 @@ pub(super) fn prove_text(text: &str, goal_name: &str) -> Outcome {
 
 // Verifies all the goals in the provided text, returning any non-Success outcome.
 pub(super) fn verify(text: &str) -> Result<Outcome, String> {
+    init_test_tracing();
     let mut project = Project::new_mock();
     project.mock("/mock/main.ac", text);
     let module_id = project.load_module_by_name("main").expect("load failed");
