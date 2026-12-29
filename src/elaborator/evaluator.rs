@@ -150,12 +150,14 @@ impl<'ctx> Evaluator<'ctx> {
                     .and_then(|j| f.indices.get(j))
                 {
                     if let Expression::Singleton(token) = arg {
-                        let key = format!("$index.{}", token.text());
-                        if let Some(PotentialType::Resolved(t @ AcornType::Arbitrary(_))) =
-                            self.bindings.get_type_for_typename(&key)
-                        {
-                            result.push(t.clone());
-                            continue;
+                        if let Some((ty, key)) = self.bindings.index_binders.get(token.text()) {
+                            if ty != expected {
+                                return Err(token.error("family index has the wrong type"));
+                            }
+                            if stack.get(token.text()).is_none() {
+                                result.push(key.clone());
+                                continue;
+                            }
                         }
                     }
                     let value = self.evaluate_value_with_stack(stack, arg, Some(expected))?;
@@ -1657,8 +1659,10 @@ impl<'ctx> Evaluator<'ctx> {
                     .as_ref()
                     .ok_or_else(|| expr.error("expected a value parameter type"))?;
                 let ty = self.evaluate_type(annotation)?;
-                self.bindings
-                    .check_unqualified_name_available(name, &expr.name)?;
+                // The formal can shadow a value from the surrounding module.
+                if self.bindings.index_binders.contains_key(name) {
+                    return Err(expr.error("duplicate index binder"));
+                }
                 result.push(FamilyParam::Value {
                     name: name.into(),
                     ty,

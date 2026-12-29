@@ -22,3 +22,21 @@ fn families_distinguish_index_types_and_values_in_declaration_order() {
     env.add("theorem same(n: Nat, z: Fin[n], w: Fin[n]) { z = w implies w = z }");
     env.bad("let leak: Fin[n] = axiom");
 }
+
+#[test]
+fn indexed_fields_and_constructors_preserve_the_receiver_family() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom\nlet k: Nat = axiom\nlet j: Nat = axiom");
+    env.add("structure Zmod[k: Nat] {\n value: Nat\n}");
+    env.add("structure Vector[T, n: Nat] {\n value: T\n modulus: Zmod[n]\n}");
+    env.add("let a: Zmod[k] = Zmod[k].new(j)");
+    env.add("let b: Vector[Bool, k] = Vector[Bool, k].new(true, a)");
+    env.add("theorem round_trip(n: Nat, x: Nat) { Zmod[n].new(x).value = x }");
+    env.bad("let wrong: Zmod[j] = b.modulus");
+    env.bad("let wrong: Zmod[k] = Zmod[Nat].new(j)");
+    env.bad("let wrong: Zmod[k] = Zmod.new[Nat](j)");
+    env.bad("structure Bad[b: Bool] {\n field: Zmod[b]\n}");
+    env.add("structure Fin[n: Nat] {\n value: Nat\n} constraint { value = value }");
+    env.add("theorem member(n: Nat, x: Fin[n]) { x.value = x.value }");
+    env.bad("let wrong: Fin[k] = Fin[k].new(j)");
+}

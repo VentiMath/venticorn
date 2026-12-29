@@ -259,6 +259,14 @@ impl TypeParam {
         actual: &AcornType,
         registry: &dyn TypeclassRegistry,
     ) -> bool {
+        let index = match actual {
+            AcornType::Index(_) => true,
+            AcornType::Variable(p) | AcornType::Arbitrary(p) => p.name.starts_with("$index."),
+            _ => false,
+        };
+        if index != self.name.starts_with("$index.") {
+            return false;
+        }
         match &self.typeclass {
             None => true,
             Some(class) => match actual {

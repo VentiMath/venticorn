@@ -966,9 +966,7 @@ impl Environment {
         self.bindings
             .check_typename_available(ss.name_token.text(), statement)?;
 
-        let formals = self
-            .evaluator(project)
-            .evaluate_type_params(&ss.type_params)?;
+        let (formals, indices) = self.evaluator(project).family_signature(&ss.type_params)?;
         if let Some(param) = ss
             .type_params
             .iter()
@@ -978,10 +976,7 @@ impl Environment {
                 .name
                 .error("type parameter already defined in this scope"));
         }
-        let mut arbitrary_params = Vec::with_capacity(formals.len());
-        for param in &formals {
-            arbitrary_params.push(self.bindings.add_arbitrary_type_param(param.clone()));
-        }
+        let arbitrary_params = self.bindings.bind_family_formals(&formals, &indices);
 
         // Parse the fields before adding the struct type so that we can't have
         // self-referential structs.
@@ -1013,7 +1008,10 @@ impl Environment {
                 .error("generic structures cannot capture outer arbitrary types"));
         }
 
-        let checked_constructor = ss.constraint.is_some() && self.bindings.has_type_name("Option");
+        // An indexed family can have empty fibers. Without Option, expose
+        // the fields and the constraint but never an unchecked constructor.
+        let checked_constructor = ss.constraint.is_some()
+            && (!indices.is_empty() || self.bindings.has_type_name("Option"));
         // A checked constructor can return none. A total one needs an earlier
         // existence proof. Never silently discard an explicit proof body.
         let (unbound_constraint, constraint_block) = if let Some(constraint) = &ss.constraint {
@@ -1061,7 +1059,7 @@ impl Environment {
         // The member functions take the type itself to a particular member.
         let struct_type = self
             .bindings
-            .add_type_family(ss.name_token.text(), formals.clone())
+            .add_indexed_family(ss.name_token.text(), formals.clone(), indices)
             .resolve(arbitrary_params.clone(), &ss.name_token)?;
         self.bindings.definition_ranges.insert(
             LocalName::unqualified(ss.name_token.text()),
