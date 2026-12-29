@@ -922,7 +922,7 @@ impl Checker {
             graph.insert_typed(&clause, None, Some(symbols.kernel_context().type_store()));
         }
         // Only the premise and counterexample lowering above can allocate
-        // synthetic definitions. Checking a line uses read-only proof lowering.
+        // witness definitions. Checking a line uses read-only proof lowering.
         let used = replay_lines(&mut graph, &mut symbols, None, proof.indirect, "indirect")?;
         let closed = graph.has_contradiction();
         tracing::trace!(closed, used, "finished indirect proof");
