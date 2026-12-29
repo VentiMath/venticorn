@@ -2647,6 +2647,10 @@ fn export_only_the_selected_module_and_write_a_stable_index() {
     assert_eq!(thm["params"][0]["name"], "a");
     assert_eq!(thm["doc_comments"][0], "A reflexive equality.");
     assert_eq!(thm["source_proof"], "a = a");
+    assert_eq!(
+        thm["source_block"],
+        "/// A reflexive equality.\ntheorem identical(a: base.Item) { a = a } by {\n    a = a\n}"
+    );
     assert!(thm["proof"].is_null());
     assert!(thm.get("elaborated_proof").is_none());
     assert!(!run("absent").status.success());
@@ -2788,4 +2792,32 @@ fn export_keeps_the_owner_of_a_citation_after_expansion() {
         exported_theorem(&fixture)["proof_dependencies"],
         serde_json::json!(["base.refl"])
     );
+}
+
+#[test]
+fn export_attribute_blocks_own_their_nested_definitions() {
+    let fixture = Fixture::new("attributes-export");
+    let block = "attributes Item {\n    let extra: Bool = axiom\n}";
+    fs::write(
+        fixture.0.join("library/main.ac"),
+        format!("type Item: axiom\n{block}\n"),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_venticorn"))
+        .current_dir(&fixture.0)
+        .env("VENTICORN_LIBRARY", fixture.0.join("library"))
+        .args(["export", "--module", "main"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let rows: Vec<serde_json::Value> = fs::read_to_string(fixture.0.join("export/main.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rows[2]["kind"], "attributes");
+    assert_eq!(rows[2]["type_name"], "Item");
+    assert_eq!(rows[2]["source_block"], block);
+    assert_eq!(rows[3]["name"], "Item.extra");
+    assert!(rows[3].get("source_block").is_none());
 }
