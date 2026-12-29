@@ -241,7 +241,16 @@ impl SearchState {
         ));
     }
 
+    fn trace_goal(&self) -> &str {
+        self.setup
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .map(|g| g.name.as_str())
+            .unwrap_or("<unset>")
+    }
     fn report_passive_contradiction(&mut self, passive_steps: Vec<ProofStep>) {
+        tracing::trace!(target:"venticorn::prover::activation",goal=self.trace_goal(),passive_count=passive_steps.len(),"passive contradiction");
         assert!(self.useful_passive.is_empty());
         for mut passive_step in passive_steps {
             passive_step.printable = false;
@@ -454,14 +463,19 @@ impl SearchState {
         let sample_deep = threshold > 0
             && n >= ProverParams::QUICK.activation_limit
             && n % self.deep_interval == 0;
-        let step = match self.passive_set.pop_next(sample_deep) {
+        let (step, shallow) = match self.passive_set.pop_scored(sample_deep) {
             Some(step) => step,
             None => {
-                // We're out of clauses to process, so we can't make any more progress.
+                tracing::trace!(target:"venticorn::prover::activation",goal=self.trace_goal(), activations=n, "passive set exhausted");
                 return true;
             }
         };
 
+        tracing::trace!(target:"venticorn::prover::activation",
+            goal=self.trace_goal(),activations=n,active=self.active_set.len(),
+            remaining=self.passive_set.len(),deferred=self.active_set.expansion_count(),
+            shallow,sample_deep,depth=step.depth,truthiness=?step.truthiness,
+            clause=%step.clause,"selected clause");
         if step.truthiness != Truthiness::Factual {
             self.nonfactual_activations += 1;
             // Sample once, after the first local consequences and before
