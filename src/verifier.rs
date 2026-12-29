@@ -517,6 +517,7 @@ impl PreparedVerification<'_> {
         let mut builder =
             crate::builder::Builder::for_project(project, |event| handler(project, event));
         builder.include_declarations = !print_stats;
+        builder.discard_replayed_proofs = self.options.line.is_none();
         builder.module_timings = (self.options.timing && print_stats).then(Vec::new);
         builder.check_jobs = self.options.check_jobs.map_or(1, |n| n.get());
         builder.log_when_slow = self.filtered;
