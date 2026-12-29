@@ -729,3 +729,25 @@ fn quoting_an_operator_counts_even_an_unused_outer_slot() {
     let expected = Value::lambda(vec![Type::Bool], Value::lambda(vec![Type::Bool], inner));
     assert_eq!(quote(&term).unwrap(), expected);
 }
+
+#[test]
+fn forwarding_a_final_argument_preserves_the_outer_capture() {
+    let b = Type::Bool;
+    let f = Value::constant(
+        crate::module::ModuleId(2),
+        "relation".into(),
+        vec![],
+        Type::functional(vec![b.clone(); 2], b.clone()),
+    );
+    let var = |id| Value::Variable(id, b.clone());
+    let bind = |v| Value::lambda(vec![b.clone()], v);
+    let call = |x, y| Value::apply(f.clone(), vec![x, y]);
+    let input = bind(bind(call(var(0), var(1))));
+    let expected = bind(Value::apply(f.clone(), vec![var(0)]));
+    let normalize = |v: &Value| normalize_term(&to_term(v).unwrap()).unwrap();
+    assert_eq!(normalize(&input), expected);
+    for body in [call(var(1), var(1)), call(var(1), var(0))] {
+        let nested = bind(bind(body));
+        assert_eq!(normalize(&nested), nested);
+    }
+}
