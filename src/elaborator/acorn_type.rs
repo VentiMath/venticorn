@@ -920,26 +920,31 @@ impl AcornType {
     // become relative slots. Earlier levels refer to the enclosing function.
     pub(crate) fn declaration_at(mut args: Vec<Self>, mut result: Self, base: usize) -> Self {
         use crate::acorn_value::AcornValue;
+        fn slot(v: AcornValue, base: usize, arity: usize) -> AcornValue {
+            match v {
+                AcornValue::Application(mut app) => {
+                    *app.function = slot(*app.function, base, arity);
+                    app.args = app.args.into_iter().map(|v| slot(v, base, arity)).collect();
+                    AcornValue::Application(app)
+                }
+                AcornValue::Variable(i, t)
+                    if (i as usize)
+                        .checked_sub(base)
+                        .is_some_and(|offset| offset < arity) =>
+                {
+                    let i = i as usize - base;
+                    AcornValue::constant_named(
+                        crate::names::GlobalName::unqualified(ModuleId::UNUSED, format!("$arg{i}")),
+                        vec![],
+                        t,
+                    )
+                }
+                other => other,
+            }
+        }
         fn close(ty: &mut AcornType, base: usize, arity: usize) {
             if ty.has_indices() {
-                *ty = ty.map_indices(&|v| match v {
-                    AcornValue::Variable(i, t)
-                        if (i as usize)
-                            .checked_sub(base)
-                            .is_some_and(|offset| offset < arity) =>
-                    {
-                        let i = i as usize - base;
-                        AcornValue::constant_named(
-                            crate::names::GlobalName::unqualified(
-                                ModuleId::UNUSED,
-                                format!("$arg{i}"),
-                            ),
-                            vec![],
-                            t,
-                        )
-                    }
-                    other => other,
-                });
+                *ty = ty.map_indices(&|v| slot(v, base, arity));
             }
         }
         for (i, t) in args.iter_mut().enumerate() {
@@ -972,7 +977,31 @@ impl AcornType {
             ),
             Self::Index(index) => {
                 let mut v = (**index).clone();
-                if let AcornValue::Constant(c) = &mut v {
+                if matches!(v, AcornValue::Application(_)) {
+                    // Replace each slot once. A caller's arguments may themselves
+                    // contain slots belonging to an enclosing declaration.
+                    v = v.replace_constants(0, &|c, _| {
+                        if c.name.module_id != ModuleId::UNUSED {
+                            return None;
+                        }
+                        let crate::names::LocalName::Unqualified(name) = &c.name.local_name else {
+                            return None;
+                        };
+                        let i = name.strip_prefix("$arg")?.parse::<usize>().ok()?;
+                        Some(if let Some(arg) = args.get(i) {
+                            arg.clone()
+                        } else {
+                            AcornValue::constant_named(
+                                crate::names::GlobalName::unqualified(
+                                    ModuleId::UNUSED,
+                                    format!("$arg{}", i - args.len()),
+                                ),
+                                vec![],
+                                c.instance_type.clone(),
+                            )
+                        })
+                    });
+                } else if let AcornValue::Constant(c) = &mut v {
                     if c.name.module_id == ModuleId::UNUSED {
                         if let crate::names::LocalName::Unqualified(name) = &mut c.name.local_name {
                             if let Some(i) = name
