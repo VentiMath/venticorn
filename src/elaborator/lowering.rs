@@ -340,10 +340,20 @@ impl KernelContext {
 
     /// Decode a fully applied certificate function. Preserve the argument
     /// slots through substitution, before canonicalizing the lookup key.
+    #[cfg(test)]
     pub(crate) fn applied_premise(
         &self,
         value: &AcornValue,
     ) -> Result<Option<(Clause, Clause)>, String> {
+        Ok(self
+            .checked_application(value)?
+            .map(CheckedApplication::into_parts))
+    }
+
+    pub(crate) fn checked_application(
+        &self,
+        value: &AcornValue,
+    ) -> Result<Option<CheckedApplication>, String> {
         let AcornValue::Application(app) = value else {
             return Ok(None);
         };
@@ -382,12 +392,12 @@ impl KernelContext {
             if instance.has_any_variable() {
                 return Err("unbound variable in premise".into());
             }
-            return Ok(Some((premise, instance)));
+            return Ok(Some(CheckedApplication(premise, instance)));
         }
         let substitution = self.lower_claim_arguments(params, &app.args)?;
         let instance = crate::kernel::certificate_step::Application::new(&premise, &substitution)?
             .specialize_for_display()?;
-        Ok(Some((premise, instance)))
+        Ok(Some(CheckedApplication(premise, instance)))
     }
 
     /// Decode an evaluated proof condition with no authority to declare symbols.
@@ -475,4 +485,34 @@ fn claim_arguments_require_the_existing_namespace_and_exact_arity() {
     assert!(k.lower_claim_arguments(&[], args).is_err());
     assert!(k.lower_claim_arguments(params, &[]).is_err());
     assert!(k.lower_claim_arguments(params, args).is_ok());
+}
+
+/// Only the typed decoder may pair a universal premise with an instance.
+/// The checker must still establish that this premise is available.
+pub(crate) struct CheckedApplication(Clause, Clause);
+impl CheckedApplication {
+    pub(crate) fn instance(&self) -> &Clause {
+        &self.1
+    }
+    pub(crate) fn into_parts(self) -> (Clause, Clause) {
+        (self.0, self.1)
+    }
+}
+
+#[test]
+fn mistyped_argument_cannot_create_an_ex_falso_application() {
+    use crate::acorn_type::AcornType;
+    let opaque = AcornType::Data(
+        crate::acorn_type::Datatype::new(crate::module::ModuleId::FIRST_NORMAL, "Other".into()),
+        vec![],
+    );
+    let body = AcornValue::not_equals(
+        AcornValue::Variable(0, opaque.clone()),
+        AcornValue::Variable(0, opaque.clone()),
+    );
+    let claim = AcornValue::Application(FunctionApplication {
+        function: Box::new(AcornValue::Lambda(vec![opaque], Box::new(body))),
+        args: vec![AcornValue::Bool(true)],
+    });
+    assert!(KernelContext::new().checked_application(&claim).is_err());
 }
