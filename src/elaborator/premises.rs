@@ -727,6 +727,42 @@ impl PremiseIndex {
         }
     }
 
+    // A match can acquire a concrete scrutinee only after the
+    // definition is specialized. Require the same constructor instance
+    // and the exact telescope from the checked pattern.
+    fn reduce_closed_case(rhs: &AcornValue) -> Option<AcornValue> {
+        let AcornValue::Match(scrutinee, cases) = rhs else {
+            return None;
+        };
+        let AcornValue::Application(input) = scrutinee.as_ref() else {
+            return None;
+        };
+        input.function.constant_name()?;
+        for (types, pattern, result) in cases {
+            let AcornValue::Application(p) = pattern else {
+                continue;
+            };
+            if p.function != input.function
+                || types.len() != input.args.len()
+                || p.args.len() != types.len()
+            {
+                continue;
+            }
+            for (i, arg) in p.args.iter().enumerate() {
+                let AcornValue::Variable(slot, ty) = arg else {
+                    return None;
+                };
+                if usize::from(*slot) != i || ty != &types[i] || !input.args[i].is_type(ty) {
+                    return None;
+                }
+            }
+            let reduced = result.clone().bind_values(0, 0, &input.args);
+            reduced.validate().ok()?;
+            return (reduced.get_type() == result.get_type()).then_some(reduced);
+        }
+        None
+    }
+
     fn specialize_call(
         &self,
         law: &Proposition,
@@ -790,7 +826,14 @@ impl PremiseIndex {
         if rest.iter().any(AcornType::has_open_index) {
             return None;
         }
-        let body = bind((**body).clone());
+        let mut body = bind((**body).clone());
+        if rest.is_empty() {
+            if let AcornValue::Binary(crate::acorn_value::BinaryOp::Equals, _, rhs) = &mut body {
+                if let Some(reduced) = Self::reduce_closed_case(rhs) {
+                    **rhs = reduced;
+                }
+            }
+        }
         let value = AcornValue::forall(rest, body);
         value.validate().ok()?;
         let mut p = applied.with_value(value);
