@@ -346,3 +346,41 @@ fn binary_head(op: BinaryOp) -> (Logic, bool) {
         BinaryOp::NotEquals => (Logic::Eq, true),
     }
 }
+
+/// Reduce a closed higher-order expression after checking the relative
+/// binder indices. No symbol table or existential definitions are needed.
+pub fn beta_reduce(term: &ValueTerm<'_>) -> Result<Value, String> {
+    let value = quote(term)?;
+    let ty = value.get_type();
+    let reduced = value.expand_lambdas(0);
+    reduced.validate()?;
+    if !reduced.is_type(&ty) {
+        return Err("beta reduction changed the result type".into());
+    }
+    Ok(reduced)
+}
+
+#[test]
+fn beta_reduction_keeps_a_captured_value_outside_the_inner_quantifier() {
+    use Type::Bool;
+    let inner = Value::forall(
+        vec![Bool],
+        Value::equals(Value::Variable(1, Bool), Value::Variable(2, Bool)),
+    );
+    let applied = Value::apply(
+        Value::lambda(vec![Bool], inner),
+        vec![Value::Variable(0, Bool)],
+    );
+    let input = Value::lambda(vec![Bool], applied);
+    let result = beta_reduce(&to_term(&input).unwrap()).unwrap();
+    assert_eq!(
+        result,
+        Value::lambda(
+            vec![Bool],
+            Value::forall(
+                vec![Bool],
+                Value::equals(Value::Variable(0, Bool), Value::Variable(1, Bool))
+            )
+        )
+    );
+}
