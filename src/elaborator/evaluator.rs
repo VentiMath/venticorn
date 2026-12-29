@@ -1432,6 +1432,9 @@ impl<'ctx> Evaluator<'ctx> {
                         tokens.as_mut().map(|t| &mut ***t),
                     );
                     nested.recursive_member = self.recursive_member.clone();
+                    // A specialized lambda is evaluated immediately. It cannot
+                    // export proof obligations from its temporary type scope.
+                    let stack = &mut stack.without_proofs();
                     if args.is_empty() {
                         return nested
                             .evaluate_value_with_stack(stack, body, expected_type)

@@ -59,6 +59,12 @@ impl Stack {
         })
     }
 
+    pub(crate) fn without_proofs(&self) -> Self {
+        let mut context = self.clone();
+        context.proof = None;
+        context
+    }
+
     pub(crate) fn collect_goals(&mut self, goals: LocalGoals) {
         self.proof = Some(Box::new(ProofScope {
             goals,
