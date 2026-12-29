@@ -419,15 +419,17 @@ impl<'a> NodeCursor<'a> {
                 if !claim && !matches!(prop.source.source_type, SourceType::Premise) {
                     continue;
                 }
+                // Compare both statements under the same local equality.
+                // For example, R(a, b) and R(b, a) both become R(b, b).
                 // Only closed constants are substituted, so this cannot
                 // capture bound variables or introduce a new witness.
-                for (from, to) in [(a, b), (b, a)] {
-                    let rewritten = prop.value.replace_constants(0, &|c, _| {
-                        (c == from).then(|| AcornValue::Constant(to.clone()))
-                    });
-                    if rewritten == goal.value {
-                        return true;
-                    }
+                let replace = |c: &crate::acorn_value::ConstantInstance, _| {
+                    (c == a).then(|| AcornValue::Constant(b.clone()))
+                };
+                if prop.value.replace_constants(0, &replace)
+                    == goal.value.replace_constants(0, &replace)
+                {
+                    return true;
                 }
             }
         }
@@ -734,7 +736,7 @@ impl<'a> NodeCursor<'a> {
             // Policy is live even when the source, name and proposition have not changed.
             // A previously verified cache entry must never acquire a new scope.
             goal.proof_scope = block.env.bindings.proof_scope().clone();
-            goal.inconsistency_okay = block.env.includes_explicit_false;
+            goal.inconsistency_okay = block.env.permits_contradiction();
             goal
         } else {
             let NodeKind::Claim(proposition) = &node.kind else {

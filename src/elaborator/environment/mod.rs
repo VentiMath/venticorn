@@ -81,6 +81,10 @@ pub struct Environment {
     /// This indicates that the environment is supposed to have contradictory facts.
     pub includes_explicit_false: bool,
 
+    // A literal false antecedent permits elimination in this block. It
+    // does not terminate the block as a written proof of false would.
+    pub(super) assumes_false: bool,
+
     /// For the base environment, first_line is zero.
     /// first_line is usually nonzero when the environment is a subenvironment.
     /// line_types[0] corresponds to first_line in the source document.
@@ -108,11 +112,16 @@ impl Environment {
             in_preamble: true,
             pending_docs: PendingDocs::default(),
             includes_explicit_false: false,
+            assumes_false: false,
             first_line: 0,
             line_types: Vec::new(),
             top_level: true,
             depth: 0,
         }
+    }
+
+    pub(crate) fn permits_contradiction(&self) -> bool {
+        self.includes_explicit_false || self.assumes_false
     }
 
     /// Create a child environment.
@@ -129,6 +138,7 @@ impl Environment {
             in_preamble: false,
             pending_docs: PendingDocs::default(),
             includes_explicit_false: false,
+            assumes_false: false,
             first_line,
             line_types: Vec::new(),
             top_level: false,

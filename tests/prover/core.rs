@@ -2965,3 +2965,57 @@ fn an_implication_does_not_identify_predicates_at_an_unrelated_input() {
     "#,
     );
 }
+
+#[test]
+fn literal_false_premises_allow_local_elimination_only() {
+    verify_succeeds(
+        "theorem eliminate(a: Bool) { false implies a } by {\n if false {\n a\n }\n}\n",
+    );
+    let mut project = Project::new_mock();
+    project.mock(
+        "/mock/main.ac",
+        "let p: Bool = axiom\nif false {\n p\n}\nif p != p {\n p\n}\n",
+    );
+    let id = project.expect_ok("main");
+    let env = project.get_env_by_id(id).unwrap();
+    let nodes = env.iter_goals().collect::<Vec<_>>();
+    assert_eq!(nodes.len(), 2);
+    assert!(nodes[0].goal().unwrap().inconsistency_okay);
+    assert!(!nodes[1].goal().unwrap().inconsistency_okay);
+    use venticorn::checker::Checker;
+    Checker::check_refutation(&project, &nodes[0], &[]).unwrap();
+    assert!(Checker::check_refutation(&project, &nodes[0], &["(".into()]).is_err());
+    assert!(Checker::check_refutation(&project, &nodes[1], &[]).is_err());
+}
+
+#[test]
+fn branch_equality_can_rewrite_both_sides_of_an_enclosing_fact() {
+    let text = r#"
+        type Thing: axiom
+        let a: Thing = axiom
+        let b: Thing = axiom
+        let r: (Thing, Thing) -> Bool = axiom
+        let s: (Thing, Thing) -> Bool = axiom
+        if r(b, a) {
+            if not r(a, b) {
+                if b = a {
+                    r(a, b)
+                    s(a, b)
+                }
+            }
+        }
+    "#;
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", text);
+    let id = project.expect_ok("main");
+    let env = project.get_env_by_id(id).unwrap();
+    let nodes = env.iter_goals().collect::<Vec<_>>();
+    assert_eq!(nodes.len(), 2);
+    use venticorn::checker::Checker;
+    Checker::check_refutation(&project, &nodes[0], &[]).unwrap();
+    assert!(Checker::check_refutation(&project, &nodes[0], &["(".into()]).is_err());
+    assert!(
+        matches!(Checker::check_refutation(&project, &nodes[1], &[]),
+        Err(venticorn::checker::CheckError::Unsupported(reason)) if reason=="inconsistent starting premises")
+    );
+}
