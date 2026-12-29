@@ -40,3 +40,18 @@ per solved goal can explain a speedup even if each score costs more.
 Test premise selection separately by keeping the scorer fixed and
 tracking any goals lost when inputs are removed. In both experiments,
 replay the resulting certificates against the original sources.
+
+## Comparing queue policies
+
+Keep the input certificates, skip count, activation limit and worker count fixed.
+
+    venticorn eval --policy handcrafted --skip 0 --timing -j 1
+    venticorn eval --policy depth-first --skip 0 --timing -j 1
+    venticorn eval --policy onnx --skip 0 --timing -j 1
+    venticorn eval --policy onnx-no-shallow --skip 0 --timing -j 1
+
+Depth-first gives steps the same score within each priority bucket. Newer
+insertions win ties. The last command removes the depth preference from
+the model ordering while preserving the contradiction priority. Both
+model options require an ONNX build. Omitting the option uses the
+ordinary scorer selected by the build.
