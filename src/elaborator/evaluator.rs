@@ -1570,6 +1570,45 @@ impl<'ctx> Evaluator<'ctx> {
 
     /// Validate a complete parameter list before introducing any temporary bindings.
     /// Bounds retain the canonical typeclass identity and declaration order.
+    /// A family can take ordinary types followed by values of declared types.
+    /// Keep these separate from the proof scope until every binder is valid.
+    pub fn evaluate_family_params(
+        &self,
+        expressions: &[TypeParamExpr],
+    ) -> elaboration::Result<Vec<crate::acorn_type::FamilyParam>> {
+        use crate::acorn_type::FamilyParam;
+        let mut names = HashSet::new();
+        let mut values = false;
+        let mut result = Vec::with_capacity(expressions.len());
+        for expr in expressions {
+            let name = expr.name.text();
+            if !names.insert(name) {
+                return Err(expr.error("duplicate family parameter"));
+            }
+            if name.starts_with(char::is_lowercase) {
+                let annotation = expr
+                    .typeclass
+                    .as_ref()
+                    .ok_or_else(|| expr.error("expected a value parameter type"))?;
+                let ty = self.evaluate_type(annotation)?;
+                self.bindings
+                    .check_unqualified_name_available(name, &expr.name)?;
+                result.push(FamilyParam::Value {
+                    name: name.into(),
+                    ty,
+                });
+                values = true;
+            } else {
+                if values {
+                    return Err(expr.error("type parameters must precede value parameters"));
+                }
+                let mut params = self.evaluate_type_params(std::slice::from_ref(expr))?;
+                result.push(FamilyParam::Type(params.remove(0)));
+            }
+        }
+        Ok(result)
+    }
+
     pub fn evaluate_type_params(
         &self,
         expressions: &[TypeParamExpr],
@@ -1617,4 +1656,36 @@ mod tests {
         assert_eq!(tokens.get(Position::new(0, 1)).unwrap().1.text, "local");
         assert!(tokens.get(Position::new(0, 10)).is_none());
     }
+}
+
+#[test]
+fn family_parameters_retain_type_bounds_and_value_types() {
+    use crate::{
+        acorn_type::FamilyParam,
+        module::ModuleId,
+        statement::{Statement, StatementInfo},
+    };
+    let mut bindings = BindingMap::new(ModuleId(1));
+    let nat = bindings.add_data_type("Nat");
+    let project = Project::new_mock();
+    let eval = Evaluator::new(&bindings, &project);
+    let read = |s: &str| {
+        let statement = Statement::parse_str(s).unwrap();
+        let StatementInfo::Structure(header) = statement.statement else {
+            unreachable!()
+        };
+        eval.evaluate_family_params(&header.type_params)
+    };
+    assert_eq!(
+        read("structure Vector[T, n: Nat] {\n x: T\n}").unwrap(),
+        vec![
+            FamilyParam::Type(TypeParam::unconstrained("T")),
+            FamilyParam::Value {
+                name: "n".into(),
+                ty: nat
+            }
+        ]
+    );
+    assert!(read("structure Bad[n: Nat, T] {\n x: T\n}").is_err());
+    assert!(read("structure Bad[n: Nat, n: Nat] {\n x: Nat\n}").is_err());
 }
