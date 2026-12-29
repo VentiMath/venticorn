@@ -155,7 +155,29 @@ impl Certificate {
                     .map_err(CheckError::Normalization)?;
             }
         }
-        Self::reconstruct_claim(symbols, &value, code)
+        let step = Self::reconstruct_claim(symbols, &value, code)?;
+        #[cfg(feature = "validate")]
+        {
+            use crate::elaborator::to_term::{normalize_claim_arguments, quote, to_term};
+            let mut stable = value.clone();
+            normalize_claim_arguments(&mut stable).map_err(CheckError::Normalization)?;
+            if stable != value {
+                return Err(CheckError::Normalization(
+                    "unstable certificate arguments".into(),
+                ));
+            }
+            // Quoting splits a multi-argument binder into nested binders.
+            // Compare the canonical term representation on both sides.
+            let round_trip = |v: &AcornValue| -> Result<(), String> {
+                let first = quote(&to_term(v)?)?;
+                if first.get_type() != v.get_type() || quote(&to_term(&first)?)? != first {
+                    return Err("certificate value changed on readback".into());
+                }
+                Ok(())
+            };
+            round_trip(&value).map_err(CheckError::Normalization)?;
+        }
+        Ok(step)
     }
 
     /// Reconstruct an evaluated claim without adding declarations to the proof scope.
