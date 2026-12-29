@@ -208,7 +208,8 @@ impl<'a> Conversion<'a> {
     }
     fn signed_cnf(&mut self, value: &AcornValue, negate: bool) -> Result<Cnf, String> {
         match value {
-            AcornValue::Match(..) => {
+            AcornValue::Match(_, cases) => {
+                self.symbols.get().map.match_symbols(cases)?;
                 // Boolean matches are conjunctions of guarded cases. Keep
                 // the entire conjunction under the requested polarity.
                 let depth =
@@ -662,6 +663,7 @@ impl<'a> Conversion<'a> {
         if cases.is_empty() {
             return Err("match must contain at least one case".into());
         }
+        self.symbols.get().map.match_symbols(&cases)?;
         let mut answer = Cnf::true_value();
         for (vars, pattern, result) in cases {
             let count = AtomId::try_from(vars.len()).map_err(|_| "too many pattern variables")?;
