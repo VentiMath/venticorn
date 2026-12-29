@@ -328,3 +328,14 @@ fn types_must_precede_value_indices_even_if_later_types_are_independent() {
     env.bad("type OutOfOrder[n: Nat, T]: axiom");
     env.add("type InOrder[T, n: Nat]: axiom");
 }
+
+#[test]
+fn function_indices_cannot_capture_an_unrelated_result_index() {
+    let mut env = Environment::new_test();
+    env.add(
+        "type Nat: axiom\ntype Fin[n: Nat]: axiom\ntype Fiber[n: Nat, f: Bool -> Fin[n]]: axiom",
+    );
+    env.add("let k: Nat = axiom\nlet j: Nat = axiom\nlet f: Bool -> Fin[k] = axiom");
+    env.add("let ok: Fiber[k, f] = axiom");
+    env.bad("let bad: Fiber[j, f] = axiom");
+}
