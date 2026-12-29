@@ -880,7 +880,19 @@ impl AcornType {
         op: &impl Fn(crate::acorn_value::AcornValue) -> crate::acorn_value::AcornValue,
     ) -> Self {
         match self {
-            Self::Index(v) => Self::Index(Box::new(op((**v).clone()))),
+            Self::Index(v) => {
+                let value = op((**v).clone());
+                if let crate::acorn_value::AcornValue::Constant(c) = &value {
+                    if let [slot @ AcornType::Arbitrary(p)] = c.params.as_slice() {
+                        if p.name.starts_with("$index.")
+                            && matches!(&c.name.local_name,crate::names::LocalName::Unqualified(s) if s=="$index")
+                        {
+                            return slot.clone();
+                        }
+                    }
+                }
+                Self::Index(Box::new(value))
+            }
             Self::Data(d, a) => {
                 Self::Data(d.clone(), a.iter().map(|t| t.map_indices(op)).collect())
             }

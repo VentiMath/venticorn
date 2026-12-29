@@ -688,10 +688,74 @@ impl PremiseIndex {
         p.into_monomorphic().ok()
     }
 
+    // A universal law may quantify an index also present in the type of
+    // a later constant. Specialize both together, before lowering to
+    // first-order terms. A closed, typed argument and exact equality of
+    // the substituted conclusion are required. No premise is discarded.
+    fn demand_indexed_law(&mut self, term: &AcornValue) {
+        let AcornValue::Constant(head) = term.unapply() else {
+            return;
+        };
+        if head.is_generic() || !head.instance_type.has_indices() {
+            return;
+        }
+        let Some(info) = self.constant_info.get(&head.name) else {
+            return;
+        };
+        let mut spine = vec![];
+        let mut f = term;
+        while let AcornValue::Application(call) = f {
+            spine.push(&call.args);
+            f = call.function.as_ref();
+        }
+        let args: Vec<_> = spine.into_iter().rev().flatten().cloned().collect();
+        let Some(AcornValue::Constant(index)) = args.first() else {
+            return;
+        };
+        if !matches!(&index.name.local_name,crate::names::LocalName::Unqualified(s) if s=="$index")
+            || term.validate().is_err()
+        {
+            return;
+        }
+        let flat = AcornValue::apply(f.clone(), args.clone());
+        let actual = ConstantParams::new(head.params.clone());
+        for (id, pattern) in info.occurrences.iter() {
+            let law = &self.prop_info[*id].proposition;
+            let Ok(params) = pattern.match_demand(&actual, &self.scope, &law.params) else {
+                continue;
+            };
+            let Ok(applied) = law.try_instantiate(&params.params, &self.scope) else {
+                continue;
+            };
+            let AcornValue::ForAll(types, body) = &applied.value else {
+                continue;
+            };
+            if types.len() != 1 || !args[0].is_type(&types[0]) {
+                continue;
+            }
+            let value = (**body).clone().bind_values(0, 0, &args[..1]);
+            if value.get_type() != AcornType::Bool || value.validate().is_err() {
+                continue;
+            }
+            if value != *term && value != flat {
+                continue;
+            }
+            let mut proof = applied.with_value(value);
+            proof.arg_count = 0;
+            if let Ok(fact) = proof.into_monomorphic() {
+                self.output.push(fact);
+                return;
+            }
+        }
+    }
+
     pub fn add_monomorphs(&mut self, value: &AcornValue) {
         if !self.indexed_definitions.is_empty() {
             value.visit_until(&mut |term| {
                 if let AcornValue::Application(call) = term {
+                    if matches!(call.args.first(),Some(AcornValue::Constant(c)) if matches!(&c.name.local_name,crate::names::LocalName::Unqualified(s) if s=="$index"))||matches!(call.function.as_ref(),AcornValue::Application(_)){
+                        self.demand_indexed_law(term);
+                    }
                     if let AcornValue::Constant(c) = call.function.as_ref() {
                         if let Some(p) = self.indexed_definitions.get(&c.name) {
                             if !c.is_generic()

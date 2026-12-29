@@ -3500,3 +3500,77 @@ theorem explicit_call[T: TopologicalSpace, a: Set[T]](u: Set[Subspace[T, a]]) {
 "#,
     );
 }
+
+#[test]
+fn a_specialized_empty_set_law_requires_its_actual_premise() {
+    let src = r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+define constant_false[T](x: T) -> Bool {
+    false
+}
+
+attributes Set[T] {
+    let empty_set = Set[T].new(constant_false[T])
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+
+    open_empty {
+        T.is_open(Set[T].empty_set)
+    }
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+define subspace_open[T: TopologicalSpace, a: Set[T]](
+    u: Set[Subspace[T, a]]) -> Bool {
+    exists(v: Set[T]) {
+        T.is_open(v) and u = Set[Subspace[T, a]].new(function(x: Subspace[T, a]) {
+            v.contains(x.value)
+        })
+    }
+}
+
+axiom subspace_open_empty_carrier[T: TopologicalSpace, a: Set[T]] {
+    subspace_open(Set[Subspace[T, a]].empty_set)
+}
+
+instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
+    let is_open: Set[Subspace[T, a]] -> Bool = function(u: Set[Subspace[T, a]]) {
+        subspace_open(u)
+    }
+}
+"#;
+    let f = Fixture::new("indexed_empty");
+    let path = f.0.join("library/main.ac");
+    fs::write(&path, src).unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let out = f.run(&[mode, "main"]);
+        assert!(
+            out.status.success() && text(&out).contains("1/1 OK"),
+            "{}",
+            text(&out)
+        );
+    }
+    let missing = src.replace(
+        "    subspace_open(Set[Subspace[T, a]].empty_set)",
+        "    true",
+    );
+    assert_ne!(src, missing);
+    fs::write(&path, missing).unwrap();
+    let out = f.run(&["--reverify", "main"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(
+        text(&out).contains("saved certificate failed to verify"),
+        "{}",
+        text(&out)
+    );
+}

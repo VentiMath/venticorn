@@ -2918,6 +2918,11 @@ impl Environment {
                     None
                 }
             });
+            let lowered = if formals.is_empty() {
+                lowered
+            } else {
+                lowered.expand_lambdas(0)
+            };
             if lowered.get_type() != AcornType::Bool
                 || lowered.is_generic()
                 || (lowered.has_arbitrary() && lowered.genericize(formals).has_arbitrary())
@@ -3019,7 +3024,24 @@ impl Environment {
                     token.error(&format!("expected {expected}, found {}", value.get_type()))
                 );
             }
-            checked.insert(token.text().to_owned(), (value.clone(), value));
+            // Expose the implementation to its law before elaborating
+            // that law under the as-yet-unextended membership scope.
+            let implementation = match self.bindings.get_definition_and_params_named(&name) {
+                Some((definition, formals)) if formals == params && definition.is_lambda() => {
+                    let subst = formals
+                        .iter()
+                        .zip(&actuals)
+                        .map(|(p, ty)| (p.name.clone(), ty.clone()))
+                        .collect::<Vec<_>>();
+                    let body = definition.instantiate(&subst);
+                    if body.get_type() != expected {
+                        return Err(token.error("invalid specialized implementation"));
+                    }
+                    body
+                }
+                _ => value.clone(),
+            };
+            checked.insert(token.text().to_owned(), (value, implementation));
         }
         if let Some(member) = required.keys().next() {
             return Err(site.error(&format!("missing instance member {member}")));
