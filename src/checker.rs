@@ -819,7 +819,7 @@ impl Checker {
             symbols
                 .term_from_value(
                     &AcornValue::Constant(constant),
-                    crate::normalizer::NewConstantType::Local,
+                    crate::symbol_table::NewConstantType::Local,
                 )
                 .map_err(CheckError::Normalization)?;
         }
