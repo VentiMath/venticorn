@@ -610,9 +610,11 @@ impl KernelContext {
                 term,
             );
         }
-        let instance = substitution
-            .specialize_for_replay(&premise)
-            .ok_or("unbound variable in premise")?;
+        let instance = crate::kernel::certificate_step::Application {
+            premise: &premise,
+            substitution: &substitution,
+        }
+        .specialize()?;
         Ok(Some((premise, instance)))
     }
 
