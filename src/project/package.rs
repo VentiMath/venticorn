@@ -9,7 +9,7 @@ fn signature(s: &Statement) -> Option<(String, String)> {
     let name = match &s.statement {
         Let(d) => &d.name_token,
         Define(d) => &d.name_token,
-        Theorem(d) => return Some((d.name()?.to_owned(), d.statement_string())),
+        Theorem(d) if !d.lemma => return Some((d.name()?.to_owned(), d.statement_string())),
         Structure(d) => &d.name_token,
         Inductive(d) => &d.name_token,
         Type(d) => &d.name_token,
@@ -75,6 +75,9 @@ impl Project {
                     | StatementInfo::Numerals(_)
             ) {
                 continue;
+            }
+            if matches!(&s.statement, StatementInfo::Theorem(t) if t.lemma) {
+                return Err(s.error("interface.ac cannot contain lemmas"));
             }
             let (name, _) =
                 signature(s).ok_or_else(|| s.error("expected a named package declaration"))?;

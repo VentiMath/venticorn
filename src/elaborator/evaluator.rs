@@ -909,6 +909,9 @@ impl<'ctx> Evaluator<'ctx> {
                 }),
             Some(NamedEntity::Module(module)) => {
                 if let Some(bindings) = self.project.get_bindings(module) {
+                    if bindings.private_constant(name) {
+                        return Err(name_token.error("cannot access a private lemma"));
+                    }
                     // The spelling belongs to the importing file. Only its evaluator records it.
                     Evaluator::new(bindings, self.project).resolve_name(
                         name_token,

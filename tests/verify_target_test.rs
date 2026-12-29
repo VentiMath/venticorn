@@ -6827,3 +6827,31 @@ let export: Bool = false
         }
     }
 }
+
+#[test]
+fn lemmas_are_available_only_inside_the_defining_file() {
+    let f = Fixture::new("private_lemma");
+    fs::write(
+        f.0.join("library/base.ac"),
+        "lemma helper { true }\ntheorem visible { helper }",
+    )
+    .unwrap();
+    for src in [
+        "from base import helper",
+        "import base\ntheorem bad { base.helper }",
+    ] {
+        fs::write(f.0.join("library/main.ac"), src).unwrap();
+        let r = f.run(&["main"]);
+        assert_eq!(r.status.code(), Some(1), "{}", text(&r));
+        assert!(text(&r).contains("private"), "{}", text(&r));
+    }
+    fs::write(
+        f.0.join("library/main.ac"),
+        "from base import visible\ntheorem ok { visible }",
+    )
+    .unwrap();
+    for name in ["base", "main"] {
+        let r = f.run(&["--certs", name]);
+        assert!(r.status.success(), "{}", text(&r));
+    }
+}

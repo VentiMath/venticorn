@@ -42,6 +42,7 @@ pub enum TokenType {
     Let,
     Axiom,
     Define,
+    Lemma,
     Theorem,
     Type,
     ForAll,
@@ -95,6 +96,7 @@ pub fn keyword_map() -> &'static BTreeMap<&'static str, TokenType> {
             ("let", TokenType::Let),
             ("axiom", TokenType::Axiom),
             ("define", TokenType::Define),
+            ("lemma", TokenType::Lemma),
             ("theorem", TokenType::Theorem),
             ("type", TokenType::Type),
             ("forall", TokenType::ForAll),
@@ -395,6 +397,7 @@ impl TokenType {
             TokenType::Let => "let",
             TokenType::Axiom => "axiom",
             TokenType::Define => "define",
+            TokenType::Lemma => "lemma",
             TokenType::Theorem => "theorem",
             TokenType::Type => "type",
             TokenType::ForAll => "forall",
@@ -614,6 +617,7 @@ impl Token {
             TokenType::Let
             | TokenType::Axiom
             | TokenType::Define
+            | TokenType::Lemma
             | TokenType::Theorem
             | TokenType::Type
             | TokenType::ForAll
@@ -986,7 +990,7 @@ mod tests {
                 TokenType::Identifier
             );
         }
-        assert_eq!(keyword_map().len(), 36);
+        assert_eq!(keyword_map().len(), 37);
         let tokens = Token::scan("transport relation_transport transported");
         assert_eq!(tokens[0].token_type, TokenType::Transport);
         assert_eq!(tokens[1].token_type, TokenType::Identifier);

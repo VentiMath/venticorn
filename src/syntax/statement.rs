@@ -92,6 +92,8 @@ pub struct DefineStatement {
 /// `theorem identity(p: Bool) { p = p }` creates a proof obligation.
 pub struct TheoremStatement {
     pub axiomatic: bool,
+    /// A file-local result, checked like any other theorem.
+    pub lemma: bool,
     pub name_token: Option<Token>,
     pub type_params: Vec<TypeParamExpr>,
     pub args: Vec<Declaration>,
@@ -102,7 +104,13 @@ pub struct TheoremStatement {
 
 impl TheoremStatement {
     fn declaration<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
-        let mut head = a.text(if self.axiomatic { "axiom" } else { "theorem" });
+        let mut head = a.text(if self.axiomatic {
+            "axiom"
+        } else if self.lemma {
+            "lemma"
+        } else {
+            "theorem"
+        });
         if let Some(name) = self.name() {
             head = head.append(" ").append(name);
         }
@@ -482,6 +490,7 @@ fn parse_theorem_statement(
     let (body, last_token) = parse_by_block(claim_right_brace.clone(), tokens)?;
 
     let ts = TheoremStatement {
+        lemma: keyword.token_type == TokenType::Lemma,
         axiomatic,
         name_token,
         type_params,
@@ -1555,7 +1564,7 @@ impl Statement {
                         let s = parse_theorem_statement(keyword, tokens, true)?;
                         return Ok((Some(s), None));
                     }
-                    TokenType::Theorem => {
+                    TokenType::Theorem | TokenType::Lemma => {
                         let keyword = tokens.next().unwrap();
                         let s = parse_theorem_statement(keyword, tokens, false)?;
                         return Ok((Some(s), None));
