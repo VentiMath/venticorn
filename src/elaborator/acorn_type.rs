@@ -21,6 +21,13 @@ impl Datatype {
 /// Compatibility spelling for callers using the original concrete type name.
 pub use Datatype as Class;
 
+/// A declaration binder classified before its name becomes visible.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FamilyParam {
+    Type(TypeParam),
+    Value { name: String, ty: AcornType },
+}
+
 /// A data family waiting for its ordered type arguments.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct UnresolvedType {
