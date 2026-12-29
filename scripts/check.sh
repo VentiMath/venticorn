@@ -8,7 +8,7 @@ if [[ -d .github/workflows ]]; then
   exit 1
 fi
 
-python3 python/version.py
+python3 scripts/version.py
 python3 tests/version_test.py
 python3 tests/publish_test.py
 python3 tests/tag_test.py

@@ -2,4 +2,4 @@
 # Modified for Venticorn: checked local builds, with no installation or publishing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec python3 python/crossbuild.py "$@"
+exec python3 scripts/crossbuild.py "$@"

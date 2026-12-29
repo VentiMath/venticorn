@@ -10,8 +10,8 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-spec = importlib.util.spec_from_file_location("publish", Path(__file__).resolve().parents[1] / "python/publish.py")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+spec = importlib.util.spec_from_file_location("publish", Path(__file__).resolve().parents[1] / "scripts/publish.py")
 publish = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publish)
 

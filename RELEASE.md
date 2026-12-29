@@ -41,9 +41,9 @@ For a packaging failure, rebuild from the reviewed commit, run the local checks 
 The server and extension share one `major.minor.patch` version, recorded in the root `VERSION` file. Check that `VERSION`, the Rust and extension manifests, and their lockfiles agree, or update them together, using the dependency-free Python tool:
 
 ```sh
-python3 python/version.py
-python3 python/version.py 0.1.1
-python3 python/version.py bump  # Increase only the patch component.
+python3 scripts/version.py
+python3 scripts/version.py 0.1.1
+python3 scripts/version.py bump  # Increase only the patch component.
 ```
 
 The update command changes local files only. Review its diff and run `bash scripts/check.sh` before committing a version change. A mismatched manifest or lockfile causes the command to fail before writing anything; repair the inconsistency deliberately before retrying. The private webview and optional training package are not separately released through this tool.
@@ -75,15 +75,15 @@ Install a missing Rust standard library explicitly with `rustup target add TARGE
 
 ### Windows x64 builds
 
-On Windows, run `python python/crossbuild.py x86_64-pc-windows-msvc` in an MSVC developer shell with the Windows SDK and `dumpbin` available. The Python entrypoint does not require Bash. ONNX builds also require an explicit `ORT_LIB_LOCATION` pointing to a static ONNX Runtime 1.20.0 build compatible with the pinned `ort` and `ort-sys` crates. Build that runtime with its `--enable_msvc_static_runtime` option and keep its dependency archives available; do not mix `/MD` runtime objects into a `/MT` build. See the [ONNX Runtime build instructions](https://onnxruntime.ai/docs/build/inferencing.html) and [Microsoft CRT library reference](https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-library-features).
+On Windows, run `python scripts/crossbuild.py x86_64-pc-windows-msvc` in an MSVC developer shell with the Windows SDK and `dumpbin` available. The Python entrypoint does not require Bash. ONNX builds also require an explicit `ORT_LIB_LOCATION` pointing to a static ONNX Runtime 1.20.0 build compatible with the pinned `ort` and `ort-sys` crates. Build that runtime with its `--enable_msvc_static_runtime` option and keep its dependency archives available; do not mix `/MD` runtime objects into a `/MT` build. See the [ONNX Runtime build instructions](https://onnxruntime.ai/docs/build/inferencing.html) and [Microsoft CRT library reference](https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-library-features).
 
 For example, in PowerShell after preparing that runtime:
 
 ```powershell
 $env:ORT_LIB_LOCATION = "C:\build\onnxruntime\build\Windows"
-python python/crossbuild.py x86_64-pc-windows-msvc
+python scripts/crossbuild.py x86_64-pc-windows-msvc
 # A heuristic-only build does not require ONNX Runtime:
-python python/crossbuild.py --no-default-features x86_64-pc-windows-msvc
+python scripts/crossbuild.py --no-default-features x86_64-pc-windows-msvc
 ```
 
 The helper uses static-runtime flags only for this explicit target, preserves the configured SDK paths, and rejects a request to prefer dynamic ONNX linking.
@@ -126,7 +126,7 @@ Publish and verify the server assets before publishing the extension that reques
 Inspect the synchronized version, clean `main` checkout, configured Venticorn remote and absent local tag without contacting the network or changing Git:
 
 ```sh
-python3 python/tag.py
+python3 scripts/tag.py
 ```
 
 The plan requires local `origin/main` to match the current commit. Use `--remote NAME` for a different configured remote; its single push URL must identify `johnclyde/venticorn`. The tool does not fetch, push a branch or infer a historical upstream branch.
@@ -134,7 +134,7 @@ The plan requires local `origin/main` to match the current commit. Use `--remote
 After the revision and version have been reviewed and merged, explicitly create and publish its lightweight tag by supplying the full reviewed commit SHA:
 
 ```sh
-python3 python/tag.py --publish --expected-head FULL_REVIEWED_COMMIT_SHA
+python3 scripts/tag.py --publish --expected-head FULL_REVIEWED_COMMIT_SHA
 ```
 
 This opt-in command contacts the configured push destination, requires remote `main` to match that exact commit and the tag to be absent, checks local state again, then creates `vVERSION` locally and pushes only that tag without force. It explicitly disables tag signing and automatic publication of related tags, regardless of local Git configuration. It creates no GitHub release or assets. If pushing fails, the local tag remains and the error reports it for inspection; the tool does not delete or overwrite tags. A local plan does not establish current remote state or publish anything.
