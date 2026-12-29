@@ -416,7 +416,7 @@ impl Verifier {
             }
         } else {
             project
-                .add_src_targets()
+                .load_sources(self.options.check_jobs.map_or(1, |n| n.get()))
                 .map_err(|error| format!("error loading project: {}", error))?;
         }
 

@@ -26,18 +26,68 @@ impl Project {
 
     /// Register all source modules below the selected library, including exercises.
     pub fn add_src_targets(&mut self) -> Result<(), LoadError> {
+        self.load_sources(1)
+    }
+
+    pub(crate) fn load_sources(&mut self, jobs: usize) -> Result<(), LoadError> {
         self.scanned_library = false;
         if !self.use_filesystem {
             return Err(LoadError("cannot scan an in-memory project".into()));
         }
         let names = self.source_modules()?;
         self.reserve_modules(&names)?;
-        for name in names {
-            self.try_add_target_by_name(&name)
-                .map_err(|e| LoadError(e.to_string()))?;
+        // Parse independent syntax concurrently. Keep module IDs, import
+        // resolution, scope changes and error precedence on the caller.
+        let width = jobs.clamp(1, 8);
+        for chunk in names.chunks(width * 2) {
+            if width > 1 && chunk.len() > 1 {
+                self.prepare_sources(chunk, width);
+            }
+            let result = chunk.iter().try_for_each(|name| {
+                self.try_add_target_by_name(name)
+                    .map_err(|e| LoadError(e.to_string()))
+            });
+            self.prepared_sources.clear();
+            result?;
         }
         self.scanned_library = true;
         Ok(())
+    }
+
+    fn prepare_sources(&mut self, names: &[String], width: usize) {
+        let paths: Vec<_> = names
+            .iter()
+            .filter_map(|name| {
+                let key = ModuleRef::named(name);
+                if self.module_map.contains_key(&key) {
+                    return None;
+                }
+                self.resolve_module_path(&key).ok()
+            })
+            .collect();
+        let project: &Self = self;
+        let ready = std::thread::scope(|scope| {
+            let mut workers = vec![];
+            for batch in paths.chunks(paths.len().div_ceil(width).max(1)) {
+                workers.push(scope.spawn(move || {
+                    batch
+                        .iter()
+                        .filter_map(|path| {
+                            // Read failures go through the ordinary path, which
+                            // attaches errors to the first importing declaration.
+                            let text = project.read_file(path).ok()?;
+                            let parsed = ParsedSource::parse(Token::scan(&text));
+                            Some((path.clone(), (text, parsed)))
+                        })
+                        .collect::<Vec<_>>()
+                }));
+            }
+            workers
+                .into_iter()
+                .flat_map(|w| w.join().expect("source parser failed"))
+                .collect()
+        });
+        self.prepared_sources = ready;
     }
 
     // Treat a present prelude as an ordinary proof dependency. Its own
@@ -89,7 +139,10 @@ impl Project {
         }
 
         let path = self.resolve_module_path(module_ref)?;
-        let text = self.read_file(&path)?;
+        let (text, prepared) = match self.prepared_sources.remove(&path) {
+            Some((text, source)) => (text, Some(source)),
+            None => (self.read_file(&path)?, None),
+        };
 
         // Load first so the prelude may explicitly depend on this module
         // regardless of the order in which targets were discovered.
@@ -131,7 +184,7 @@ impl Project {
         self.module_map.insert(module_ref.clone(), module_id);
 
         let mut env = Environment::new(module_id);
-        let parsed = ParsedSource::parse(Token::scan(&text));
+        let parsed = prepared.unwrap_or_else(|| ParsedSource::parse(Token::scan(&text)));
         let forbidden = parsed.axiom.as_ref().filter(|_| self.reject_axioms);
         let module = if let Some(token) = forbidden {
             use crate::elaboration::ErrorSource;

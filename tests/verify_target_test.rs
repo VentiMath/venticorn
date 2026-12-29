@@ -5079,3 +5079,44 @@ theorem bad {
     assert_eq!(output.status.code(), Some(1), "{report}");
     assert!(report.contains("bad could not be verified"), "{report}");
 }
+
+#[test]
+fn parallel_source_preparation_respects_imports_and_error_order() {
+    let f = Fixture::new("parallel_source_order");
+    let root = f.0.join("library");
+    fs::write(root.join("broken.ac"), "theorem broken { true }").unwrap();
+    fs::write(root.join("late.ac"), "import main\ntheorem later { true }").unwrap();
+    let seed = f.run(&["--certs"]);
+    assert!(seed.status.success(), "{}", text(&seed));
+    for jobs in ["1", "3", "12"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&f.0)
+            .env("VENTICORN_LIBRARY", &root)
+            .args(["check", "-j", jobs])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && text(&output).contains("0 searches performed"),
+            "{}",
+            text(&output)
+        );
+    }
+    fs::write(
+        root.join("base.ac"),
+        "theorem bad { undeclared }\nlet broken:",
+    )
+    .unwrap();
+    for jobs in ["1", "3"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&f.0)
+            .env("VENTICORN_LIBRARY", &root)
+            .args(["check", "-j", jobs])
+            .output()
+            .unwrap();
+        assert!(
+            !result.status.success() && text(&result).contains("undeclared"),
+            "{}",
+            text(&result)
+        );
+    }
+}
