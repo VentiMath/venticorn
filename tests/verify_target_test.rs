@@ -6876,3 +6876,33 @@ fn missing_exports_are_distinct_from_private_names() {
         assert!(text(&r).contains(message), "{}", text(&r));
     }
 }
+
+#[test]
+fn strict_package_theorems_require_implementation_evidence() {
+    let f = Fixture::new("strict_package_theorems_require_implementation_evidence");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(
+        pkg.join("interface.ac"),
+        r#"
+theorem public { true }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg.join("internal.ac"),
+        r#"
+theorem public { true } by {
+ true
+}
+"#,
+    )
+    .unwrap();
+    let r = f.run(&["--certs", "pkg"]);
+    assert!(r.status.success(), "{}", text(&r));
+    let r = f.check_strict("pkg");
+    assert!(r.status.success(), "{}", text(&r));
+    fs::write(pkg.join("internal.ac"), "axiom public { true }").unwrap();
+    let r = f.check_strict("pkg");
+    assert_eq!(r.status.code(), Some(1), "{}", text(&r));
+}

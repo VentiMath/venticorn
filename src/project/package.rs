@@ -67,7 +67,7 @@ impl Project {
             return Ok(());
         }
         let mut names = HashSet::new();
-        for s in &source.statements {
+        for s in &mut source.statements {
             if matches!(
                 s.statement,
                 StatementInfo::Import(_)
@@ -86,6 +86,9 @@ impl Project {
             }
             if matches!(&s.statement, StatementInfo::Theorem(t) if t.body.is_some()) {
                 return Err(s.error("interface theorems cannot have proof bodies"));
+            }
+            if let StatementInfo::Theorem(t) = &mut s.statement {
+                t.interface_declaration = true;
             }
         }
         Ok(())
