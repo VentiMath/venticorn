@@ -2661,7 +2661,7 @@ fn test_complex_boolean() {
 }
 
 #[test]
-fn a_later_axiom_cannot_discharge_an_earlier_constraint() {
+fn a_later_axiom_can_justify_a_subsequent_checked_construction() {
     let text = r#"
     type Nat: axiom
     let zero: Nat = axiom
@@ -2684,7 +2684,8 @@ fn a_later_axiom_cannot_discharge_an_earlier_constraint() {
 
     let Option.some(bar) = FooNat.new_option(zero)
     "#;
-    verify_fails(text);
+    verify_succeeds(text);
+    verify_fails(&text.replace("    axiom foo_zero {\n        foo(zero)\n    }", ""));
 }
 
 #[test]

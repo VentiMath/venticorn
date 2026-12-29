@@ -1016,8 +1016,9 @@ impl Environment {
                 .error("generic structures cannot capture outer arbitrary types"));
         }
 
-        // If there's a constraint, add a block to prove it can be satisfied.
-        // Validate the complete constraint and its proof before changing parent state.
+        let checked_constructor = ss.constraint.is_some() && self.bindings.has_type_name("Option");
+        // A checked constructor can return none. A total one needs an earlier
+        // existence proof. Never silently discard an explicit proof body.
         let (unbound_constraint, constraint_block) = if let Some(constraint) = &ss.constraint {
             let mut stack = Stack::new();
             for ((name_token, _), t) in ss.fields.iter().zip(&field_types) {
@@ -1028,19 +1029,23 @@ impl Environment {
                 &constraint,
                 Some(&AcornType::Bool),
             )?;
-            let inhabited = AcornValue::Exists(field_types.clone(), Box::new(unbound.clone()));
-            let params = BlockParams::Constraint(inhabited, constraint.range());
-            let block = Block::new(
-                project,
-                &self,
-                vec![], // no type params
-                vec![], // no args, because we already handled them
-                params,
-                &statement.first_token,
-                &statement.last_token,
-                ss.body.as_ref(),
-            )?;
-            (Some(unbound), Some(block))
+            if checked_constructor && ss.body.is_none() {
+                (Some(unbound), None)
+            } else {
+                let inhabited = AcornValue::Exists(field_types.clone(), Box::new(unbound.clone()));
+                let params = BlockParams::Constraint(inhabited, constraint.range());
+                let block = Block::new(
+                    project,
+                    &self,
+                    vec![], // no type params
+                    vec![], // no args, because we already handled them
+                    params,
+                    &statement.first_token,
+                    &statement.last_token,
+                    ss.body.as_ref(),
+                )?;
+                (Some(unbound), Some(block))
+            }
         } else {
             (None, None)
         };
@@ -1073,6 +1078,7 @@ impl Environment {
             return Err(ss.name_token.error("expected a structure type"));
         };
         if formals.is_empty()
+            && !checked_constructor
             && (unbound_constraint.is_some()
                 || field_types
                     .iter()
@@ -1099,8 +1105,6 @@ impl Environment {
 
         // A constrained type with a checked constructor must not also expose
         // a total function returning a possibly invalid instance.
-        let checked_constructor =
-            unbound_constraint.is_some() && self.bindings.has_type_name("Option");
         let total = if checked_constructor {
             None
         } else {
