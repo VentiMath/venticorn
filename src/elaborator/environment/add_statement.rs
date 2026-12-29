@@ -1309,8 +1309,14 @@ impl Environment {
                     None,
                     None,
                 )
-                .clone()
-                .resolve_constant(site, arbitrary_params, self.bindings.proof_scope())?;
+                .clone();
+            self.bindings.add_alias_named(
+                &LocalName::attribute(&owner.name, "new"),
+                GlobalName::datatype_attribute(self.module_id, owner, "new_option"),
+                checked.clone(),
+            );
+            let checked =
+                checked.resolve_constant(site, arbitrary_params, self.bindings.proof_scope())?;
             let round_trip = AcornValue::forall(
                 vec![struct_type.clone()],
                 AcornValue::equals(

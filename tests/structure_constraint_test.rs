@@ -217,7 +217,8 @@ fn checked_construction_has_no_total_fallback() {
     env.add(OPTION);
     env.add("structure Checked {\n flag: Bool\n} constraint { flag }");
     env.add("let result: Option[Checked] = Checked.new_option(false)");
-    assert!(!env.bindings.has_identifier("Checked.new"));
+    env.add("let checked: Option[Checked] = Checked.new(false)");
+    env.bad("let invalid: Checked = Checked.new(false)");
 }
 
 #[test]
