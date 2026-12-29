@@ -397,7 +397,7 @@ fn binary_head(op: BinaryOp) -> (Logic, bool) {
 
 /// Clean up Boolean subterms in a checked value. Keep binder levels and
 /// connective order intact. De Morgan expansion belongs to clausification.
-fn normalize_boolean_terms(value: &mut Value) {
+pub(crate) fn normalize_boolean_terms(value: &mut Value) {
     use Value::*;
     match value {
         Variable(..) | Constant(_) | Bool(_) => {}

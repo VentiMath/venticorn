@@ -2236,3 +2236,27 @@ fn a_wrongly_typed_certificate_argument_fails_before_denormalization() {
     };
     assert!(application.substitution_error().contains("x4 has type"));
 }
+
+#[test]
+fn normalized_claims_agree_on_symmetric_equality_and_signed_arguments() {
+    use crate::elaborator::to_term::normalize_boolean_terms;
+    let n = KernelContext::new();
+    let plain = |b| {
+        let mut value = AcornValue::equals(AcornValue::Bool(b), AcornValue::Bool(!b));
+        normalize_boolean_terms(&mut value);
+        n.value_to_exact_clause(&value).unwrap()
+    };
+    assert_eq!(plain(true), plain(false));
+    let apply = |arg| {
+        let id = AcornValue::lambda(
+            vec![AcornType::Bool],
+            AcornValue::Variable(0, AcornType::Bool),
+        );
+        let mut value = AcornValue::apply(id, vec![arg]);
+        normalize_boolean_terms(&mut value);
+        n.applied_premise(&value).unwrap().unwrap()
+    };
+    let no = AcornValue::Bool(false);
+    let twice = AcornValue::Not(Box::new(AcornValue::Not(Box::new(no.clone()))));
+    assert_eq!(apply(twice), apply(no));
+}
