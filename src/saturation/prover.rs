@@ -314,6 +314,34 @@ impl SearchState {
         (32_768..65_536).contains(&live) && (live / 2..=live + live / 2).contains(&deferred)
     }
 
+    // On a well populated frontier, avoid paying for a large wave
+    // of deferred rewrites while the scorer can make progress. With
+    // similarly sized queues, mix deeper clauses into the shallow run.
+    fn large_frontier(
+        facts: usize,
+        live: usize,
+        deferred: usize,
+        delay: i32,
+    ) -> Option<(i32, i32)> {
+        if delay != 1500 || live == 0 || deferred < live {
+            return None;
+        }
+        if facts < 2000 {
+            return (deferred / 2 >= live && deferred / 3 < live).then_some((1750, 1));
+        }
+        if live < 16_000 {
+            return (facts >= 3500).then_some((1250, 1));
+        }
+        let surplus = deferred - live;
+        if surplus <= live / 8 {
+            Some((1250, 8))
+        } else if surplus <= live / 5 {
+            Some((1750, 8))
+        } else {
+            Some((1750, 1))
+        }
+    }
+
     fn small_backlog(live: usize, deferred: usize) -> bool {
         (live / 2..live.saturating_mul(3) / 4).contains(&deferred)
     }
@@ -349,6 +377,12 @@ impl SearchState {
                 let deferred = self.active_set.expansion_count();
                 self.deep_interval = Self::deep_interval(facts, self.initial_queue, deferred);
                 let delay = Self::expansion_delay(facts, self.initial_queue, deferred);
+                if let Some((release, interval)) =
+                    Self::large_frontier(facts, self.initial_queue, deferred, delay)
+                {
+                    self.deep_interval = interval;
+                    return release;
+                }
                 if self.deep_interval == 8 {
                     // When the deferred work is small compared with the
                     // frontier, spend this short interval on the top scores.
@@ -1954,4 +1988,21 @@ fn score_selection_respects_the_expansion_boundaries() {
     assert!(SearchState::balanced_backlog(40000, 37500));
     assert!(!SearchState::balanced_backlog(40000, 37499));
     assert!(!SearchState::balanced_backlog(40000, 42501));
+}
+
+#[test]
+fn large_frontiers_respect_early_release_and_ratio_boundaries() {
+    let pick = SearchState::large_frontier;
+    assert_eq!(pick(4000, 0, 10, 1500), None);
+    assert_eq!(pick(4000, 1000, 999, 1500), None);
+    assert_eq!(pick(4000, 1000, 2000, 500), None);
+    assert_eq!(pick(1999, 1000, 1999, 1500), None);
+    assert_eq!(pick(1999, 1000, 2000, 1500), Some((1750, 1)));
+    assert_eq!(pick(1999, 1000, 3000, 1500), None);
+    assert_eq!(pick(3499, 15999, 16000, 1500), None);
+    assert_eq!(pick(3500, 15999, 16000, 1500), Some((1250, 1)));
+    assert_eq!(pick(2000, 16000, 18000, 1500), Some((1250, 8)));
+    assert_eq!(pick(2000, 16000, 19200, 1500), Some((1750, 8)));
+    assert_eq!(pick(2000, 16000, 19201, 1500), Some((1750, 1)));
+    assert_eq!(pick(2000, usize::MAX, usize::MAX, 1500), Some((1250, 8)));
 }
