@@ -780,3 +780,38 @@ fn compose_explicit_inverses() {
         "#,
     );
 }
+
+#[test]
+fn combine_conditional_inverse_equations() {
+    verify_succeeds(
+        r#"
+        define compose[X, Y, Z](f: Y -> Z, g: X -> Y) -> X -> Z {
+            function(x: X) {
+                f(g(x))
+            }
+        }
+
+        define are_two_sided_inverses[X, Y](f: X -> Y, g: Y -> X) -> Bool {
+            forall(y: Y) { f(g(y)) = y } and forall(x: X) { g(f(x)) = x }
+        }
+
+        let b: Bool = axiom
+
+        axiom fwd[X, Y, Z](f: X -> Y, g: Y -> Z, invf: Y -> X, invg: Z -> Y) {
+            b implies forall(z: Z) { compose(g, f)(compose(invf, invg)(z)) = z }
+        }
+
+        axiom bwd[X, Y, Z](f: X -> Y, g: Y -> Z, invf: Y -> X, invg: Z -> Y) {
+            b implies forall(x: X) { compose(invf, invg)(compose(g, f)(x)) = x }
+        }
+
+        theorem combined[X, Y, Z](f: X -> Y, g: Y -> Z, invf: Y -> X, invg: Z -> Y) {
+            b implies
+            are_two_sided_inverses(compose(g, f), compose(invf, invg))
+        } by {
+            fwd(f, g, invf, invg)
+            bwd(f, g, invf, invg)
+        }
+        "#,
+    );
+}
