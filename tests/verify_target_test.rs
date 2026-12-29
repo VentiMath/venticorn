@@ -6855,3 +6855,22 @@ fn lemmas_are_available_only_inside_the_defining_file() {
         assert!(r.status.success(), "{}", text(&r));
     }
 }
+
+#[test]
+fn missing_exports_are_distinct_from_private_names() {
+    let f = Fixture::new("missing_export");
+    fs::write(f.0.join("library/base.ac"), "lemma helper { true }").unwrap();
+    for (name, message) in [
+        ("helper", "'helper' is private to module 'base'"),
+        ("missing", "module 'base' does not export 'missing'"),
+    ] {
+        fs::write(
+            f.0.join("library/main.ac"),
+            format!("from base import {name}"),
+        )
+        .unwrap();
+        let r = f.run(&["main"]);
+        assert_eq!(r.status.code(), Some(1));
+        assert!(text(&r).contains(message), "{}", text(&r));
+    }
+}

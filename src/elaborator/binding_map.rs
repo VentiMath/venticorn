@@ -2808,8 +2808,19 @@ impl BindingMap {
                 )
             }
         };
-        if bindings.private_constant(name_token.text()) {
-            return Err(name_token.error("cannot import a private lemma"));
+        let name = name_token.text();
+        if bindings.private_constant(name) || !bindings.name_in_use(name) {
+            let origin = project
+                .iter_modules()
+                .find(|(_, id)| *id == module)
+                .map(|(m, _)| m.to_string())
+                .unwrap_or_else(|| module.to_string());
+            let msg = if bindings.private_constant(name) {
+                format!("'{name}' is private to module '{origin}'")
+            } else {
+                format!("module '{origin}' does not export '{name}'")
+            };
+            return Err(name_token.error(&msg));
         }
         let entity = Evaluator::for_scope(project, bindings, tokens).evaluate_name(
             name_token,
