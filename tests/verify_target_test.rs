@@ -7070,3 +7070,30 @@ let Option.some(public_flag) = Option.some(true) by {
         }
     }
 }
+
+#[test]
+fn inherited_methods_do_not_depend_on_declaration_order() {
+    let f = Fixture::new("late_base");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+typeclass B: Base {
+    seed: B
+}
+typeclass E: Early extends Base {
+    early(a: E) { a = a }
+}
+attributes B: Base {
+    define identity(self, flag: Bool) -> B { self }
+}
+typeclass L: Late extends Base {
+    late(a: L) { a = a }
+}
+let before[E: Early]: E -> E = function(x: E) { x.identity(true) }
+let after[L: Late]: L -> L = function(x: L) { x.identity(true) }
+"#,
+    )
+    .unwrap();
+    let r = f.run(&["--no-cache", "main"]);
+    assert!(r.status.success(), "{}", text(&r));
+}
