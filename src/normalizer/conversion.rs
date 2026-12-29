@@ -169,7 +169,42 @@ impl<'a> Conversion<'a> {
     }
 
     pub(super) fn cnf(&mut self, value: &AcornValue) -> Result<Cnf, String> {
-        self.signed_cnf(value, false)
+        self.term_cnf(value, false)
+    }
+    fn term_cnf(&mut self, value: &AcornValue, negate: bool) -> Result<Cnf, String> {
+        use crate::elaborator::to_term::Formula;
+        use crate::kernel::logic::Logic;
+        match Formula::view(value) {
+            Formula::Connective(Logic::Eq, left, inverted, right) => {
+                if AcornValue::compare_match_arms(left, right)
+                    || !left.is_bool_type() && value.contains_match()
+                {
+                    self.match_cases(value, negate)
+                } else {
+                    self.comparison(left, right, negate ^ inverted)
+                }
+            }
+            Formula::Connective(op, x, negative, y) => {
+                let a = self.term_cnf(x, negate ^ negative)?;
+                let b = self.term_cnf(y, negate)?;
+                Ok(if (op == Logic::And) ^ negate {
+                    a.and(b)
+                } else {
+                    a.or(b)
+                })
+            }
+            Formula::Negative(x) => self.term_cnf(x, !negate),
+            Formula::Quantified(all, types, body) => {
+                self.quantified(types, body, all ^ negate, negate)
+            }
+            Formula::Conditional(c, x, y) => {
+                let guard = self.guard(c)?;
+                let a = self.term_cnf(x, negate)?;
+                let b = self.term_cnf(y, negate)?;
+                Ok(guard.select(a, b))
+            }
+            Formula::Leaf(v) => self.signed_cnf(v, negate),
+        }
     }
     fn signed_cnf(&mut self, value: &AcornValue, negate: bool) -> Result<Cnf, String> {
         match value {
