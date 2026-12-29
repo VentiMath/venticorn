@@ -789,6 +789,32 @@ impl<'a> CodeGenerator<'a> {
         self.parametrize_type_expr(self.name_to_expr(c.global_name())?, &c.params, false)
     }
 
+    // Equality by itself has no inferable domain. Only shorten it when
+    // the receiving function supplies an explicit argument type.
+    fn operator_argument(&self, value: &AcornValue) -> Option<Expression> {
+        use crate::acorn_value::BinaryOp;
+        let AcornValue::Lambda(params, body) = value else {
+            return None;
+        };
+        let var = |expr: &AcornValue, offset: usize| matches!(expr,AcornValue::Variable(i,t) if usize::from(*i) == self.var_names.len()+offset && params.get(offset)==Some(t));
+        let token = match body.as_ref() {
+            AcornValue::Not(x) if params == &[AcornType::Bool] && var(x, 0) => TokenType::Not,
+            AcornValue::Binary(op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Equals), x, y)
+                if params.len() == 2
+                    && params[0] == params[1]
+                    && var(x, 0)
+                    && var(y, 1)
+                    && (*op == BinaryOp::Equals || params[0] == AcornType::Bool) =>
+            {
+                op.token_type()
+            }
+            _ => return None,
+        };
+        Some(Expression::generate_grouping(vec![Expression::Singleton(
+            token.generate(),
+        )]))
+    }
+
     /// Convert an AcornValue to an Expression.
     fn value_to_expr(&mut self, value: &AcornValue) -> Result<Expression, Error> {
         match value {
@@ -825,6 +851,12 @@ impl<'a> CodeGenerator<'a> {
                 }
                 let mut args = vec![];
                 for arg in &fa.args {
+                    if matches!(fa.function.as_ref(), AcornValue::Lambda(..)) {
+                        if let Some(op) = self.operator_argument(arg) {
+                            args.push(op);
+                            continue;
+                        }
+                    }
                     args.push(self.value_to_expr(arg)?);
                 }
 

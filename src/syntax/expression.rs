@@ -1005,11 +1005,21 @@ fn parse_partial_expressions(
         }
         match token.token_type {
             TokenType::LeftParen => {
-                let (subexpression, last_token) = Expression::parse(
-                    tokens,
-                    expected_type,
-                    Terminator::Is(TokenType::RightParen),
-                )?;
+                let reference = expected_type == ExpressionType::Value
+                    && tokens
+                        .peek_type()
+                        .is_some_and(TokenType::is_logical_reference)
+                    && tokens
+                        .peek_nth(1)
+                        .is_some_and(|t| t.token_type == TokenType::RightParen);
+                let (subexpression, last_token) = if reference {
+                    (
+                        Expression::Singleton(tokens.next().unwrap()),
+                        tokens.expect_type(TokenType::RightParen)?,
+                    )
+                } else {
+                    Expression::parse(tokens, expected_type, Terminator::Is(TokenType::RightParen))?
+                };
 
                 // A group that has no operator before it gets an implicit apply.
                 if matches!(

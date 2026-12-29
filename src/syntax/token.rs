@@ -178,6 +178,10 @@ impl TokenType {
         matches!(self, Self::QuestionMark)
     }
 
+    pub(crate) fn is_logical_reference(self) -> bool {
+        matches!(self, Self::Equals | Self::Not | Self::And | Self::Or)
+    }
+
     pub fn is_unary(&self) -> bool {
         match self {
             TokenType::Not | TokenType::Minus => true,

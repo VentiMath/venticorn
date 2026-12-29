@@ -1342,3 +1342,29 @@ fn reject_proof_choices_in_source_and_keep_ordinary_calls() {
     env.bad("let v: Item = choose(x: Item) { p(x) }");
     env.add("let choose: Bool -> Bool = axiom\nlet valid: Bool = choose(true)");
 }
+
+#[test]
+fn operator_values_have_their_lexical_argument_types() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+        type Item: axiom
+        let a: Item = axiom
+        let eq: (Item, Item) -> Bool = (=)
+        let is_a: Item -> Bool = (=)(a)
+        let combined: Bool = (or)((not)(false), (and)(true, (=)(a, a)))
+        define apply[T](op: (T, T) -> Bool, x: T) -> Bool { op(x,x) }
+        define under(x: Item) -> Bool { apply[Item]((=),x) }
+        define captured(x: Item) -> (Item -> Bool) { (=)(x) }
+    "#,
+    );
+    for invalid in [
+        "let wrong: (Item, Bool) -> Bool = (=)",
+        "let wrong: (Item, Item) -> Item = (=)",
+        "let wrong: Bool = (=)(true, a)",
+        "let wrong: Bool = (=)(true, true, true)",
+        "let wrong: Bool = (not)",
+    ] {
+        env.bad(invalid);
+    }
+}
