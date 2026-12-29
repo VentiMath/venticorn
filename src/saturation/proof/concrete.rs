@@ -1105,7 +1105,10 @@ impl Proof<'_> {
             .collect();
         let mut renderer = ProofRenderer::new(bindings, rendering);
         let mut lines = Vec::new();
-        for instance in steps {
+        // Ground Boolean splits are replayed by the checker when their source
+        // is inserted. Only an explicitly rendered, unmodified source counts.
+        let mut emitted = vec![false; steps.len()];
+        for (index, instance) in steps.iter().enumerate() {
             let id = instance.id.proof_step();
             if aliases.contains(&id) || instance.closes_branch() {
                 continue;
@@ -1123,8 +1126,23 @@ impl Proof<'_> {
                     .initial_assumption()
                     .is_some_and(|source| !source.has_any_variable());
             if implicit {
-                renderer.witnesses(&instance, &mut lines)?;
+                renderer.witnesses(instance, &mut lines)?;
                 continue;
+            }
+            if let Rule::BooleanReduction(info) = &step.rule {
+                if let [parent] = instance.premises.as_slice() {
+                    let source = &steps[*parent];
+                    if emitted[*parent]
+                        && source.id == ConcreteStepId::Output(ProofStepId::Active(info.id))
+                        && !step.clause.has_any_variable()
+                        && step.simplification_rules.is_empty()
+                        && source.clause == *self.input_clause(ProofStepId::Active(info.id))?
+                        && !source.clause.has_any_variable()
+                    {
+                        renderer.witnesses(instance, &mut lines)?;
+                        continue;
+                    }
+                }
             }
             if let Some(map) = applications
                 .get(&instance.id)
@@ -1142,7 +1160,9 @@ impl Proof<'_> {
                     continue;
                 }
             }
-            renderer.append_step(&instance, true, &mut lines)?;
+            let before = lines.len();
+            renderer.append_step(instance, true, &mut lines)?;
+            emitted[index] = lines.len() > before;
         }
         Ok(lines)
     }
