@@ -2314,6 +2314,12 @@ impl SearchMeasurement {
     }
 }
 impl Processor {
+    pub(crate) fn evaluation_policy(
+        &mut self,
+        policy: super::scorer::Policy,
+    ) -> Result<(), String> {
+        self.search.passive_set.set_policy(policy)
+    }
     pub(crate) fn measured_search(&mut self, params: ProverParams) -> (Outcome, SearchMeasurement) {
         let active = self.num_activated();
         let local = self.search.nonfactual_activations;

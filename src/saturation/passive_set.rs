@@ -59,6 +59,7 @@ pub struct PassiveSet {
     // For now this doesn't really matter, but maybe in the future the scorer will have a large model,
     // some affiliated GPU state, something like that.
     scorer: Arc<dyn Scorer + Send + Sync>,
+    ignore_depth: bool,
 }
 
 // Whether (left1, right1) can be specialized to get (left2, right2).
@@ -141,9 +142,16 @@ impl PassiveSet {
             contradiction: None,
             all_shallow: true,
             scorer: default_scorer().into(),
+            ignore_depth: false,
         }
     }
 
+    pub(super) fn set_policy(&mut self, policy: super::scorer::Policy) -> Result<(), String> {
+        debug_assert!(self.clauses.is_empty());
+        self.scorer = policy.scorer()?.into();
+        self.ignore_depth = policy == super::scorer::Policy::OnnxNoShallow;
+        Ok(())
+    }
     pub(super) fn register_domains(&mut self, store: &crate::type_store::TypeStore) {
         store.extend_empty_candidates(&mut self.checked_types, &mut self.uncertain);
     }
@@ -178,6 +186,9 @@ impl PassiveSet {
 
     // Adding a new step when we have already scored it.
     fn push_with_score(&mut self, step: ProofStep, mut score: Score) {
+        if self.ignore_depth {
+            score.ignore_depth();
+        }
         const LARGE_SEARCH: usize = 16_384;
         if self.clauses.len() >= LARGE_SEARCH {
             if let crate::proof_step::Rule::Rewrite(info) = &step.rule {
@@ -244,9 +255,9 @@ impl PassiveSet {
             .rev()
             .find(|(score, id)| {
                 score.is_shallow()
-                    || self.clauses[*id]
-                        .as_ref()
-                        .is_some_and(|(step, _)| step.is_shallow())
+                    || self.clauses[*id].as_ref().is_some_and(|(step, _)| {
+                        step.is_shallow() || (self.ignore_depth && step.depth < 2)
+                    })
             })
             .copied()
     }
@@ -315,11 +326,16 @@ impl PassiveSet {
             None => self.queue.pop_last()?,
         };
         // Sampling a deep bucket in full search closes the resumable shallow pass.
-        if !score.is_shallow() {
+        let shallow = score.is_shallow()
+            || (self.ignore_depth
+                && self.clauses[id]
+                    .as_ref()
+                    .is_some_and(|(step, _)| step.depth < 2));
+        if !shallow {
             self.all_shallow = false;
         }
         match self.clauses[id].take() {
-            Some((step, _)) => Some((step, score.is_shallow())),
+            Some((step, _)) => Some((step, shallow)),
             None => panic!("Queue and clauses are out of sync"),
         }
     }

@@ -89,3 +89,30 @@ impl Scorer for DepthFirstScorer {
         Ok(0.0)
     }
 }
+
+/// Explicit evaluation policies never silently substitute a different model.
+#[derive(Debug, Clone, Copy, clap::ValueEnum, PartialEq, Eq)]
+pub(crate) enum Policy {
+    Onnx,
+    Handcrafted,
+    DepthFirst,
+    OnnxNoShallow,
+}
+impl Policy {
+    pub(crate) fn scorer(self) -> Result<Box<dyn Scorer + Send + Sync>, String> {
+        match self {
+            Self::Handcrafted => Ok(Box::new(HandcraftedScorer)),
+            Self::DepthFirst => Ok(Box::new(DepthFirstScorer)),
+            Self::Onnx | Self::OnnxNoShallow => {
+                #[cfg(feature = "onnx")]
+                {
+                    return OrtModel::load()
+                        .map(|m| Box::new(m) as Box<dyn Scorer + Send + Sync>)
+                        .map_err(|e| e.to_string());
+                }
+                #[cfg(not(feature = "onnx"))]
+                Err("this build has no ONNX model".into())
+            }
+        }
+    }
+}
