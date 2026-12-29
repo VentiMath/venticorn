@@ -490,6 +490,11 @@ impl Environment {
         })
     }
 
+    /// Count terminal obligations without allocating a cursor path for each one.
+    pub(crate) fn goal_count(&self) -> usize {
+        self.nodes.iter().map(|n| n.num_goals()).sum()
+    }
+
     /// Returns a NodeCursor for all nodes that correspond to a goal within this environment,
     /// or subenvironments, recursively.
     /// The order is "proving order", ie the goals inside the block are listed before the

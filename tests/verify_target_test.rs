@@ -3045,3 +3045,24 @@ fn load_profile_elaborates_targets_without_requiring_proofs() {
     fs::write(f.0.join("library/broken.ac"), "theorem bad { unbound }").unwrap();
     assert!(!load("broken").status.success());
 }
+
+#[test]
+fn proof_text_cannot_add_dependencies_to_a_selected_module() {
+    let f = Fixture::new("proof_only_dependency");
+    let lib = f.0.join("library");
+    fs::write(lib.join("hidden.ac"), "axiom secret { false }").unwrap();
+    fs::write(lib.join("main.ac"), "theorem target { false }").unwrap();
+    let folder = lib.join(".venticorn-cache/certificates");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("main.jsonl");
+    let forged = r#"{"goal":"target","proof":["lib(hidden).secret"]}"#;
+    fs::write(&file, forged).unwrap();
+    let out = f.run(&["--reverify", "main"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(
+        text(&out).contains("saved certificate failed to verify"),
+        "{}",
+        text(&out)
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), forged);
+}
