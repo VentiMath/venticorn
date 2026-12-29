@@ -735,21 +735,30 @@ impl Checker {
                     .chain(inherited.into_iter().flat_map(|index| index.iter()))
                     .filter(|candidate| candidate.len() >= premise.len())
                     .find(|&candidate| {
-                        let mut key = candidate.clone();
-                        // A later ground fact may now refute an alternative
-                        // that survived insertion. Never remove a variable
-                        // literal, an unknown literal or a literal merely
-                        // because it fails to match the requested instance.
-                        if key.len() > premise.len() {
-                            key.literals.retain(|lit| {
-                                lit.has_any_variable()
-                                    || self.graph.evaluate_literal(lit) != Some(false)
-                            });
-                            if key.len() != premise.len() {
+                        // Late evidence can only remove ground alternatives.
+                        // Reject impossible lengths before copying any terms.
+                        let mut key = if candidate.len() == premise.len() {
+                            candidate.clone()
+                        } else {
+                            let mut keep = Vec::with_capacity(premise.len());
+                            for lit in &candidate.literals {
+                                if !lit.has_any_variable()
+                                    && self.graph.evaluate_literal(lit) == Some(false)
+                                {
+                                    continue;
+                                }
+                                if keep.len() == premise.len() {
+                                    return false;
+                                }
+                                keep.push(lit);
+                            }
+                            if keep.len() != premise.len() {
                                 return false;
                             }
-                            key.literals.sort();
-                        }
+                            let mut literals = keep.into_iter().cloned().collect::<Vec<_>>();
+                            literals.sort();
+                            Clause { literals }
+                        };
                         key.normalize_var_ids_no_flip();
                         key == premise
                     })
@@ -3056,4 +3065,18 @@ fn late_ground_facts_can_reduce_an_inherited_universal_without_mutating_it() {
     }
     assert!(parent.check_application(key, instance).is_err());
     assert!(parent.indexed.contains(&source));
+}
+
+#[test]
+fn every_removed_ground_alternative_must_be_refuted() {
+    let mut checker = Checker::new();
+    checker.insert_clause(&Clause::parse("not m1(x0, c0) or c1 or c2"));
+    checker.insert_clause(&Clause::parse("not c1"));
+    let key = Clause::parse("not m1(x0, c0)");
+    let instance = Clause::parse("not m1(c3, c0)");
+    assert!(checker
+        .check_application(key.clone(), instance.clone())
+        .is_err());
+    checker.insert_clause(&Clause::parse("not c2"));
+    checker.check_application(key, instance).unwrap();
 }
