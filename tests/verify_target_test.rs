@@ -7033,3 +7033,40 @@ let (left: Bool, right: Bool) satisfy {
         }
     }
 }
+
+#[test]
+fn destructured_names_in_package_interfaces() {
+    let f = Fixture::new("destructured_names_in_package_interfaces");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(
+        pkg.join("interface.ac"),
+        r#"
+inductive Option[T] {
+ none
+ some(T)
+}
+let Option.some(public_flag) = Option.some(true)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg.join("internal.ac"),
+        r#"
+inductive Option[T] {
+ none
+ some(T)
+}
+let Option.some(public_flag) = Option.some(true) by {
+}
+"#,
+    )
+    .unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let r = f.run(&[mode, "pkg"]);
+        assert!(r.status.success(), "{}", text(&r));
+        if mode == "--reverify" {
+            assert!(text(&r).contains("0 searches performed"));
+        }
+    }
+}
