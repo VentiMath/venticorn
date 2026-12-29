@@ -681,13 +681,59 @@ impl<'ctx> Evaluator<'ctx> {
         Ok(function)
     }
 
+    // Only reduce the canonical projection of an unconstrained
+    // constructor. A method with the same spelling is not a projection.
+    fn indexed_projection(
+        &self,
+        instance: &AcornValue,
+        name: &str,
+        member: &PotentialValue,
+    ) -> Option<AcornValue> {
+        let AcornValue::Application(app) = instance else {
+            return None;
+        };
+        let (module, owner, "new") = app.function.constant_name()?.attribute_parts()? else {
+            return None;
+        };
+        let projection = match member {
+            PotentialValue::Resolved(v) => v.constant_name()?,
+            PotentialValue::Unresolved(d) => d.global_name(),
+        };
+        if projection.attribute_parts() != Some((module, owner, name)) {
+            return None;
+        }
+        let AcornType::Data(data, indices) = instance.get_type() else {
+            return None;
+        };
+        if module != data.module_id
+            || owner != data.name
+            || !indices.iter().any(|t| matches!(t, AcornType::Index(_)))
+        {
+            return None;
+        }
+        let fields = self
+            .bindings
+            .bindings_for_module(module, self.project)?
+            .structure_fields
+            .get(&data)?;
+        if fields.len() != app.args.len() {
+            return None;
+        }
+        let i = fields.iter().position(|s| s == name)?;
+        app.args.get(i).cloned()
+    }
+
     fn bind_member(
         &self,
         source: &dyn ErrorSource,
         instance: AcornValue,
         name: &str,
     ) -> elaboration::Result<PotentialValue> {
-        match self.instance_member(source, &instance, name)? {
+        let member = self.instance_member(source, &instance, name)?;
+        if let Some(field) = self.indexed_projection(&instance, name, &member) {
+            return Ok(PotentialValue::Resolved(field));
+        }
+        match member {
             PotentialValue::Unresolved(method) => {
                 self.inference().bind_receiver(method, instance, source)
             }

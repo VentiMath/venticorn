@@ -6483,3 +6483,94 @@ fn select_the_local_proof_line_and_its_enclosing_witness() {
         assert!(out.status.success(), "{}", text(&out));
     }
 }
+
+#[test]
+fn a_branch_equality_transports_a_local_field() {
+    check_fresh_replay(
+        "t8",
+        r#"
+type Nat: axiom
+
+structure Box[n: Nat] {
+    value: Nat
+}
+
+define local_transport_value(n: Nat, k: Nat, box: Box[n], fallback: Nat) -> Nat {
+    if n = k {
+        let y: Box[k] = transport box
+        y.value
+    } else {
+        fallback
+    }
+}
+
+theorem local_transport_value_then(n: Nat, k: Nat, box: Box[n], fallback: Nat) {
+    n = k implies local_transport_value(n, k, box, fallback) = box.value
+}
+"#,
+    );
+}
+
+#[test]
+fn vector_tail_replays_through_a_partially_applied_indexed_entry() {
+    check_fresh_replay(
+        "t4",
+        r#"
+type Nat: axiom
+
+define suc(n: Nat) -> Nat {
+    axiom
+}
+
+structure Fin[n: Nat] {
+    value: Nat
+}
+
+define fin_cast_suc(n: Nat, x: Fin[n]) -> Fin[suc(n)] {
+    Fin[suc(n)].new(x.value)
+}
+
+theorem fin_cast_suc_value(n: Nat, x: Fin[n]) {
+    fin_cast_suc(n, x).value = x.value
+}
+
+structure Vector[T, n: Nat] {
+    entry: Fin[n] -> T
+}
+
+define vector_tail_entry[T](n: Nat, xs: Vector[T, suc(n)], i: Fin[n]) -> T {
+    xs.entry(fin_cast_suc(n, i))
+}
+
+define vector_tail[T](n: Nat, xs: Vector[T, suc(n)]) -> Vector[T, n] {
+    Vector[T, n].new(vector_tail_entry[T](n, xs))
+}
+
+theorem vector_tail_entry_eq[T](n: Nat, xs: Vector[T, suc(n)], i: Fin[n]) {
+    vector_tail[T](n, xs).entry(i) = xs.entry(fin_cast_suc(n, i))
+}
+
+theorem transport_preserves_vector_tail[T](m: Nat, n: Nat, xs: Vector[T, suc(m)]) {
+    m = n implies true
+} by {
+    if m = n {
+        let ys: Vector[T, suc(n)] = transport xs
+        let xt: Vector[T, m] = vector_tail[T](m, xs)
+        let yt: Vector[T, n] = vector_tail[T](n, ys)
+        let zt: Vector[T, n] = transport xt
+        forall(i: Fin[m], j: Fin[n]) {
+            if i.value = j.value {
+                fin_cast_suc_value(m, i)
+                fin_cast_suc_value(n, j)
+                fin_cast_suc(m, i).value = fin_cast_suc(n, j).value
+                yt.entry(j) = ys.entry(fin_cast_suc(n, j))
+                xt.entry(i) = xs.entry(fin_cast_suc(m, i))
+                ys.entry(fin_cast_suc(n, j)) = xs.entry(fin_cast_suc(m, i))
+                yt.entry(j) = xt.entry(i)
+            }
+        }
+    }
+}
+"#,
+    );
+}
