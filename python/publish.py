@@ -55,6 +55,13 @@ def release_plan(root):
         source = root / "target" / target / "release" / ("venticorn" + suffix)
         if not source.is_file() or source.stat().st_size == 0:
             raise ValueError(f"Missing or empty server: {source}. Build this target with crossbuild.sh first.")
+        if platform == "linux-x64":
+            # Inspect the artifact selected for upload, even if staging happens
+            # on a different host from the one that built it.
+            with source.open("rb") as binary:
+                header = binary.read(20)
+            if header[:7] != b"\x7fELF\x02\x01\x01" or header[18:20] != b"\x3e\x00":
+                raise ValueError(f"Expected a Linux x86-64 ELF executable at {source}")
         artifacts.append((source, f"venticorn-{tag}-{platform}{suffix}"))
     artifacts.append(extension_asset(root, version))
     return tag, artifacts
