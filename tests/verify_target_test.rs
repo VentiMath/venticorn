@@ -2993,3 +2993,32 @@ fn parallel_checks_match_serial_results_and_fail_closed() {
         );
     }
 }
+
+#[test]
+fn timing_output_is_opt_in_for_verification_and_check() {
+    let f = Fixture::new("check_timing");
+    let seed = f.run(&["main", "--certs", "--timing"]);
+    assert!(
+        seed.status.success() && text(&seed).contains("Timing (wall seconds)"),
+        "{}",
+        text(&seed)
+    );
+    for timed in [false, true] {
+        let mut check = Command::new(env!("CARGO_BIN_EXE_venticorn"));
+        check
+            .current_dir(&f.0)
+            .env("VENTICORN_LIBRARY", f.0.join("library"))
+            .args(["check", "main"]);
+        if timed {
+            check.arg("--timing");
+        }
+        let out = check.output().unwrap();
+        assert!(out.status.success(), "{}", text(&out));
+        assert_eq!(
+            text(&out).contains("certificates/second"),
+            timed,
+            "{}",
+            text(&out)
+        );
+    }
+}

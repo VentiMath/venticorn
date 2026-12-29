@@ -128,6 +128,9 @@ enum Command {
     /// Check saved proofs without running search.
     #[command(visible_alias = "check")]
     Reverify {
+        /// Report wall times and certificate throughput.
+        #[arg(long)]
+        timing: bool,
         /// Maximum workers for independent module checks.
         #[arg(short = 'j', long)]
         jobs: Option<std::num::NonZeroUsize>,
@@ -373,6 +376,7 @@ fn main() -> ExitCode {
             };
         }
         Some(Command::Reverify {
+            timing,
             jobs,
             strict,
             target,
@@ -394,6 +398,7 @@ fn main() -> ExitCode {
                 .replay(target, None)
                 .strict_replay(strict)
                 .replay_jobs(jobs)
+                .replay_timing(timing)
                 .with_position(position);
             args.line = line;
         }

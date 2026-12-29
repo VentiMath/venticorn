@@ -71,6 +71,7 @@ impl VerifierOutput {
 
 #[derive(Clone, Default)]
 struct RunOptions {
+    timing: bool,
     check_jobs: Option<std::num::NonZeroUsize>,
     strict: bool,
     training_dir: Option<std::path::PathBuf>,
@@ -549,6 +550,17 @@ impl PreparedVerification<'_> {
         self.timings.verification = start.elapsed();
         if print_stats {
             builder.metrics.print_stats(builder.status);
+            if self.options.timing {
+                let t = self.timings;
+                println!("Timing (wall seconds)  setup {:.4}  load {:.4}  verification {:.4}  total {:.4}",t.setup.as_secs_f64(),t.load.as_secs_f64(),t.verification.as_secs_f64(),t.total().as_secs_f64());
+                if builder.metrics.searches_total == 0 {
+                    if let Some(rate) =
+                        t.certificates_per_second(builder.metrics.cached_certs as usize)
+                    {
+                        println!("{rate:.1} certificates/second during verification");
+                    }
+                }
+            }
         }
         let succeeded = builder.status.is_good();
         let fell_back = self.filtered && builder.metrics.hint_fallbacks > 0;
@@ -572,6 +584,9 @@ impl PreparedVerification<'_> {
 
 #[derive(Default, clap::Args)]
 pub struct VerificationArgs {
+    /// Report wall time for setup, source loading and verification.
+    #[clap(long)]
+    timing: bool,
     #[clap(skip)]
     jobs: Option<std::num::NonZeroUsize>,
     /// Check unchanged modules even when their source hashes match.
@@ -773,6 +788,7 @@ impl VerificationArgs {
     pub fn replay(self, target: Option<String>, training_dir: Option<std::path::PathBuf>) -> Self {
         Self {
             library: self.library,
+            timing: self.timing,
             target,
             generate_training: training_dir,
             verify: true,
@@ -783,6 +799,11 @@ impl VerificationArgs {
     /// Check source policy even when a stored certificate and its hash match.
     pub fn strict_replay(mut self, enabled: bool) -> Self {
         self.strict = enabled;
+        self
+    }
+
+    pub fn replay_timing(mut self, enabled: bool) -> Self {
+        self.timing |= enabled;
         self
     }
 
@@ -829,6 +850,7 @@ impl VerificationArgs {
         verifier.named_module = named_module;
         verifier.library = self.library;
         verifier.options.strict = self.strict;
+        verifier.options.timing = self.timing;
         if replay {
             verifier.options.check_jobs = self
                 .jobs
