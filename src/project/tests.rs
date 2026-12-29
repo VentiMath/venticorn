@@ -871,3 +871,28 @@ fn theorem_declarations_omit_proof_locals() {
     );
     assert!(!text.contains(" by") && !text.contains("hidden"), "{text}");
 }
+
+#[test]
+fn nested_citation_uses_the_actual_arguments_and_source_location() {
+    let mut p = Project::new_mock();
+    p.mock(
+        "/mock/main.ac",
+        r#"type Thing: axiom
+let f: Thing -> Bool = axiom
+let a: Thing = axiom
+axiom helper(x: Thing) { f(x) }
+theorem goal { f(a) } by {
+    helper(a)
+    f(a)
+}"#,
+    );
+    p.expect_ok("main");
+    let module = ModuleRef::named("main");
+    let c = p.select_citation(&module, 5).unwrap();
+    assert_eq!(c.selection_text, "helper(a)");
+    assert_eq!(c.theorem_name.as_deref(), Some("helper"));
+    assert_eq!(c.expansion, "f(a)");
+    assert_eq!(c.theorem_location.unwrap().range.start.line, 3);
+    assert!(p.select_citation(&module, 4).is_none());
+    assert!(p.select_citation(&module, 6).is_none());
+}

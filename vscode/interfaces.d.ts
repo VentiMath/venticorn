@@ -27,7 +27,15 @@ interface Step {
   location: Location | null;
 }
 
+interface CitationInfo {
+  selectionText: string;
+  theoremName: string | null;
+  theoremLocation: { uri: string; range: Range } | null;
+  expansion: string;
+}
+
 interface SelectionResponse {
+  citation?: CitationInfo;
   uri: string;
   version: number;
   failure: string | null;

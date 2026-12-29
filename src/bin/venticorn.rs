@@ -250,9 +250,21 @@ fn main() -> ExitCode {
             let target = name.unwrap();
             let selected = std::env::current_dir()
                 .map_err(|e| e.to_string())
-                .and_then(|start| args.verification.select(&start, target, line));
+                .and_then(|start| args.verification.inspect_line(&start, target, line));
             return match selected {
-                Ok(goals) => {
+                Ok(venticorn::project::Selection::Citation(citation)) => {
+                    if goal.is_some() {
+                        eprintln!("--goal only applies to proof obligations");
+                        return ExitCode::FAILURE;
+                    }
+                    println!("{}", citation.selection_text);
+                    println!("{}", citation.expansion);
+                    if let Some(site) = citation.theorem_location {
+                        println!("{} at line {}", site.uri, site.range.start.line + 1);
+                    }
+                    ExitCode::SUCCESS
+                }
+                Ok(venticorn::project::Selection::Goals(goals)) => {
                     let multiple = goals.len() > 1;
                     if let Some(number) = goal {
                         if number.get() > goals.len() {

@@ -12,7 +12,40 @@ pub struct SelectedGoal {
     pub steps: Option<Vec<Step>>,
 }
 
+pub enum Selection {
+    Goals(Vec<SelectedGoal>),
+    Citation(crate::interfaces::CitationInfo),
+}
+
 impl Project {
+    /// Expand the elaborated statement in the scope in which it was written.
+    /// No certificate lookup, proof search or text substitution is involved.
+    pub fn select_citation(
+        &self,
+        module: &ModuleRef,
+        line: u32,
+    ) -> Option<crate::interfaces::CitationInfo> {
+        let (scope, node, text, target) = self.get_env_by_ref(module)?.citation_at(line)?;
+        let value = &node.proposition()?.value;
+        let expansion = crate::code_generator::CodeGenerator::new(&scope.bindings)
+            .value_to_code(value)
+            .unwrap_or_else(|_| value.to_string());
+        let theorem_location = target.and_then(|name| {
+            let owner = self.get_env_by_id(name.module_id)?;
+            let site = self.definition_site(name.module_id, &name.local_name, &owner.bindings)?;
+            Some(crate::interfaces::Location {
+                uri: site.uri,
+                range: site.range,
+            })
+        });
+        Some(crate::interfaces::CitationInfo {
+            selection_text: text.to_owned(),
+            theorem_name: target.map(|n| n.local_name.to_string()),
+            theorem_location,
+            expansion,
+        })
+    }
+
     /// Inspect a zero-based source line without starting proof search.
     pub fn select_goal(
         &self,

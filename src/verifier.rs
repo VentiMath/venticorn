@@ -659,6 +659,19 @@ impl VerificationArgs {
         target: String,
         line: u32,
     ) -> Result<Vec<crate::project::SelectedGoal>, String> {
+        match self.inspect_line(start, target, line)? {
+            crate::project::Selection::Goals(goals) => Ok(goals),
+            crate::project::Selection::Citation(_) => Err(format!("no goal at line {line}")),
+        }
+    }
+
+    /// Resolve a citation or a list of obligations using one read-only snapshot.
+    pub fn inspect_line(
+        self,
+        start: &Path,
+        target: String,
+        line: u32,
+    ) -> Result<crate::project::Selection, String> {
         if target == "-" {
             return Err("selection requires a module or file".into());
         }
@@ -675,11 +688,14 @@ impl VerificationArgs {
             return Err(error);
         }
         let project = prepared.project.as_ref();
+        if let Some(citation) = project.select_citation(project.only_target()?, index) {
+            return Ok(crate::project::Selection::Citation(citation));
+        }
         let goals = project.select_goals(project.only_target()?, index)?;
         if goals.is_empty() {
             return Err(format!("no goal at line {line}"));
         }
-        Ok(goals)
+        Ok(crate::project::Selection::Goals(goals))
     }
 
     /// Force proof discovery and checking with no saved evidence or cache writes.
