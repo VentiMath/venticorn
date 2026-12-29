@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashSet};
 use tokio_util::sync::CancellationToken;
 
 use super::active_set::ActiveSet;
-use super::passive_set::PassiveSet;
+use super::passive_set::{BacklogPolicy, PassiveSet};
 use super::proof::{Difficulty, Proof};
 #[cfg(test)]
 use crate::acorn_value::AcornValue;
@@ -65,6 +65,7 @@ struct SearchState {
     expansion_threshold: Option<i32>,
     initial_queue: usize,
     deep_interval: i32,
+    last_reordered: i32,
 
     // A failed setup invalidates any previous goal, even if a prefix already
     // produced a contradiction. Compatibility callers can still inspect the error.
@@ -139,6 +140,7 @@ impl SearchState {
             expansion_threshold: None,
             initial_queue: 0,
             deep_interval: 128,
+            last_reordered: 0,
             setup: Ok(None),
         }
     }
@@ -351,6 +353,31 @@ impl SearchState {
         }
     }
 
+    // A large fact base can flood the queue with long terms. Bias
+    // toward smaller steps when facts are still a substantial fraction
+    // of the frontier. For a smaller base, or before releasing a much
+    // larger rewrite backlog, give goal-directed steps a turn instead.
+    fn backlog_policy(
+        n: i32,
+        release: i32,
+        interval: i32,
+        facts: usize,
+        live: usize,
+        deferred: usize,
+    ) -> Option<BacklogPolicy> {
+        if live < 10_000 || release <= n || deferred <= live {
+            return None;
+        }
+        match (n, release, interval) {
+            (500, 1000, 128) if live < 16_000 => Some(BacklogPolicy::PreferGoal),
+            (500, 1750, 8) if live > 20_000 && facts >= live / 6 => {
+                Some(BacklogPolicy::PreferSmall)
+            }
+            (1500, _, _) if deferred > live.saturating_mul(2) => Some(BacklogPolicy::PreferGoal),
+            _ => None,
+        }
+    }
+
     fn small_backlog(live: usize, deferred: usize) -> bool {
         (live / 2..live.saturating_mul(3) / 4).contains(&deferred)
     }
@@ -459,6 +486,27 @@ impl SearchState {
             && Self::favor_score(self.passive_set.len(), self.active_set.expansion_count())
         {
             self.deep_interval = 1;
+        }
+        // A factual activation or resumed search can revisit the same
+        // nonfactual count. Apply each discount at most once.
+        if matches!(n, 500 | 1500)
+            && threshold > n
+            && self.last_reordered != n
+            && self.active_set.expansions_pending()
+        {
+            self.last_reordered = n;
+            let facts = self.active_set.len().saturating_sub(n as usize);
+            if let Some(policy) = Self::backlog_policy(
+                n,
+                threshold,
+                self.deep_interval,
+                facts,
+                self.passive_set.len(),
+                self.active_set.expansion_count(),
+            ) {
+                tracing::trace!(target:"venticorn::prover::activation",?policy,activations=n,"reordered pending clauses");
+                self.passive_set.reprioritize(policy);
+            }
         }
         let sample_deep = threshold > 0
             && n >= ProverParams::QUICK.activation_limit
@@ -2025,4 +2073,16 @@ fn large_frontiers_respect_early_release_and_ratio_boundaries() {
     assert_eq!(pick(2000, 16000, 19200, 1500), Some((1750, 8)));
     assert_eq!(pick(2000, 16000, 19201, 1500), Some((1750, 1)));
     assert_eq!(pick(2000, usize::MAX, usize::MAX, 1500), Some((1250, 8)));
+}
+
+#[test]
+fn backlog_sampling_respects_the_release_boundary_and_available_facts() {
+    use BacklogPolicy::*;
+    let pick = SearchState::backlog_policy;
+    assert_eq!(pick(500, 1000, 128, 600, 12000, 15000), Some(PreferGoal));
+    assert_eq!(pick(500, 1000, 128, 600, 12000, 10000), None);
+    assert_eq!(pick(500, 1750, 8, 4000, 24000, 28000), Some(PreferSmall));
+    assert_eq!(pick(500, 1750, 8, 3000, 24000, 28000), None);
+    assert_eq!(pick(1500, 1750, 1, 2000, 60000, 140000), Some(PreferGoal));
+    assert_eq!(pick(1500, 1500, 1, 2000, 60000, 140000), None);
 }

@@ -29,6 +29,12 @@ impl Score {
         }
     }
 
+    pub(super) fn penalize(&mut self, cost: f32) {
+        if !self.contradiction {
+            self.score.0 -= cost;
+        }
+    }
+
     pub(super) fn beats_shallow(&self, other: &Self) -> bool {
         !other.contradiction && self.score > other.score
     }
