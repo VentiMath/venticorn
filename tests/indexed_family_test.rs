@@ -456,3 +456,12 @@ fn transport_hint_requires_matching_non_index_parameters() {
     assert!(env.bad("let y: Box[Bool, n] = x").contains("transport"));
     assert!(!env.bad("let y: Box[Nat, n] = x").contains("transport"));
 }
+
+#[test]
+fn numeral_led_family_indices_are_values_with_checked_types() {
+    let mut env = Environment::new_test();
+    env.add("inductive Nat {\n 0\n suc(Nat)\n}\nnumerals Nat\ntype Fin[n: Nat]: axiom");
+    env.add("let x: Fin[0.suc] = axiom\nlet y: Fin[Nat.suc(0)] = x");
+    env.bad("let bad: Fin[0] = x");
+    env.bad("let bad: Fin[true] = x");
+}

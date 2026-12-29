@@ -16,6 +16,8 @@ use crate::token::{Token, TokenIter, TokenType};
 enum ExpressionType {
     Value,
     Type,
+    // Family parameter kinds determine whether an argument is a type or a value.
+    TypeArg,
 }
 
 // An Expression represents the basic structuring of tokens into a syntax tree.
@@ -352,8 +354,11 @@ impl TypeParamExpr {
             let name = tokens.expect_type(TokenType::Identifier)?;
             let application = if receiver && tokens.peek_type() == Some(TokenType::LeftBracket) {
                 let left = tokens.next().unwrap();
-                let (inner, right) =
-                    Expression::parse_type(tokens, Terminator::Is(TokenType::RightBracket))?;
+                let (inner, right) = Expression::parse(
+                    tokens,
+                    ExpressionType::TypeArg,
+                    Terminator::Is(TokenType::RightBracket),
+                )?;
                 let group = Expression::Grouping(left, Box::new(inner), right);
                 Some(Expression::Apply(
                     Box::new(Expression::Singleton(name.clone())),
@@ -884,6 +889,9 @@ fn parse_type_arguments(less_than: &Token, tokens: &mut TokenIter) -> Result<Opt
             TokenType::LeftParen => parens += 1,
             TokenType::RightParen if parens > 0 => parens -= 1,
             TokenType::Identifier
+            | TokenType::Numeral
+            | TokenType::True
+            | TokenType::False
             | TokenType::Comma
             | TokenType::Dot
             | TokenType::RightArrow
@@ -916,8 +924,11 @@ fn parse_type_arguments(less_than: &Token, tokens: &mut TokenIter) -> Result<Opt
         .map(|i| tokens.peek_nth(i).unwrap().clone())
         .collect();
     let mut trial = TokenIter::new(candidate);
-    let (arguments, greater_than) =
-        Expression::parse_type(&mut trial, Terminator::Is(TokenType::GreaterThan))?;
+    let (arguments, greater_than) = Expression::parse(
+        &mut trial,
+        ExpressionType::TypeArg,
+        Terminator::Is(TokenType::GreaterThan),
+    )?;
     for _ in 0..=length {
         tokens.next();
     }
@@ -945,8 +956,11 @@ fn parse_partial_expressions(
             if !matches!(partials.back(), Some(PartialExpression::Expression(_))) {
                 return Err(token.error("expected a name before type arguments"));
             }
-            let (args, end) =
-                Expression::parse_type(tokens, Terminator::Is(TokenType::RightBracket))?;
+            let (args, end) = Expression::parse(
+                tokens,
+                ExpressionType::TypeArg,
+                Terminator::Is(TokenType::RightBracket),
+            )?;
             partials.push_back(PartialExpression::ImplicitApply(token.clone()));
             partials.push_back(PartialExpression::Expression(Expression::Grouping(
                 token,
@@ -976,7 +990,7 @@ fn parse_partial_expressions(
             }
         }
         if token.token_type.is_postfix() {
-            if expected_type != ExpressionType::Value
+            if expected_type == ExpressionType::Type
                 || !matches!(
                     partials.back(),
                     Some(PartialExpression::Expression(_) | PartialExpression::Postfix(_))
@@ -988,7 +1002,7 @@ fn parse_partial_expressions(
             continue;
         }
         if token.token_type.is_binary() {
-            if expected_type == ExpressionType::Value
+            if expected_type != ExpressionType::Type
                 && token.token_type.is_unary()
                 && !matches!(
                     partials.back(),
@@ -999,10 +1013,10 @@ fn parse_partial_expressions(
                 continue;
             }
             match (expected_type, token.token_type) {
-                (ExpressionType::Value, TokenType::Colon) => {
+                (ExpressionType::Value | ExpressionType::TypeArg, TokenType::Colon) => {
                     return Err(token.error("unexpected colon in value"));
                 }
-                (ExpressionType::Value, _) => {
+                (ExpressionType::Value | ExpressionType::TypeArg, _) => {
                     // Anything else can be in a value
                 }
                 (ExpressionType::Type, TokenType::Comma)
@@ -1075,7 +1089,7 @@ fn parse_partial_expressions(
             }
 
             TokenType::ForAll | TokenType::Exists | TokenType::Function => {
-                if expected_type != ExpressionType::Value {
+                if expected_type == ExpressionType::Type {
                     return Err(token.error("quantifiers cannot be used here"));
                 }
                 let params = if token.token_type == TokenType::Function {
@@ -1111,7 +1125,7 @@ fn parse_partial_expressions(
             }
 
             TokenType::If => {
-                if expected_type != ExpressionType::Value {
+                if expected_type == ExpressionType::Type {
                     return Err(token.error("'if' expressions cannot be used here"));
                 }
                 let (condition, _) =
@@ -1142,7 +1156,7 @@ fn parse_partial_expressions(
                     partials.push_back(PartialExpression::Expression(Expression::Singleton(token)));
                     continue;
                 }
-                if expected_type != ExpressionType::Value {
+                if expected_type == ExpressionType::Type {
                     return Err(token.error("'match' cannot be used here"));
                 }
                 let (scrutinee, _) =
@@ -1226,7 +1240,7 @@ fn find_last_operator(
     // Only function types associate to the right. In propositions, both
     // spellings of implication group left, matching the pretty-printer.
     let root = operators.reduce(|left, right| {
-        let type_arrow = expected_type == ExpressionType::Type
+        let type_arrow = expected_type != ExpressionType::Value
             && matches!(&partials[left.1], PartialExpression::Binary(t) if t.token_type == TokenType::RightArrow);
         if left.0 > right.0 || (left.0 == right.0 && type_arrow) {
             left
@@ -1479,6 +1493,11 @@ mod tests {
     #[test]
     fn square_type_arguments_keep_type_and_value_grouping_distinct() {
         check_type("List[List[T]]");
+        check_type("Fin[0.suc]");
+        check_type("Fin<0.suc>");
+        check_type("Matrix[T, 0.suc, 0.suc]");
+        check_not_type("0.suc");
+        check_not_type("Fin[0: Nat]");
         check_type("Pair[Foo, (Foo, Bar) -> Baz[Qux]]");
         check_value("List[Pair[T1, T2]].new(nil)");
         check_value("List[Pair[T1, T2]].new(nil).map[Bool](f)");
