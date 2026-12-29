@@ -72,6 +72,25 @@ impl Stack {
         }));
     }
 
+    pub(crate) fn under_match<T>(
+        &mut self,
+        scrutinee: &AcornValue,
+        pattern: &AcornValue,
+        arity: usize,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let start = (self.len() - arity) as AtomId;
+        self.under_guard(
+            || {
+                AcornValue::equals(
+                    scrutinee.clone().insert_stack(start, arity as _),
+                    pattern.clone(),
+                )
+            },
+            f,
+        )
+    }
+
     pub(crate) fn under_guard<T>(
         &mut self,
         condition: impl FnOnce() -> AcornValue,
