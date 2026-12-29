@@ -223,6 +223,13 @@ impl<A: Copy> Expression<A> {
     }
 }
 impl<'a, A: Copy> View<'a, A> {
+    /// Return the polarity, domain and body together. Keep the quantifier
+    /// kind attached to both children when walking nested binders.
+    pub(crate) fn split_quantifier(self) -> Option<(bool, Self, Self)> {
+        self.split_forall()
+            .map(|(ty, x)| (true, ty, x))
+            .or_else(|| self.split_exists().map(|(ty, x)| (false, ty, x)))
+    }
     pub fn split_forall(self) -> Option<(Self, Self)> {
         matches!(self.0[0], Component::Forall { .. }).then(|| self.children())
     }

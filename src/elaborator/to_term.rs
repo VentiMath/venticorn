@@ -162,10 +162,11 @@ pub fn quote(term: &ValueTerm<'_>) -> Result<Value, String> {
 }
 
 fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
-    if let Some((ty, body)) = t
-        .split_lambda()
-        .or_else(|| t.split_forall())
-        .or_else(|| t.split_exists())
+    if let Some((quantifier, ty, body)) =
+        t.split_lambda().map(|(ty, x)| (None, ty, x)).or_else(|| {
+            t.split_quantifier()
+                .map(|(forall, ty, x)| (Some(forall), ty, x))
+        })
     {
         let Some(Head::Domain(ty)) = ty.atom() else {
             return Err("missing domain".into());
@@ -174,13 +175,13 @@ fn read(t: TermView<'_>, scope: &mut Vec<Type>) -> Result<Value, String> {
         let result = read(body, scope);
         scope.pop();
         let x = result?;
-        if t.split_lambda().is_some() {
+        let Some(forall) = quantifier else {
             return Ok(Value::lambda(vec![ty.clone()], x));
-        }
+        };
         if !x.is_bool_type() {
             return Err("expected a proposition".into());
         }
-        return Ok(if t.split_forall().is_some() {
+        return Ok(if forall {
             Value::forall(vec![ty.clone()], x)
         } else {
             Value::exists(vec![ty.clone()], x)
@@ -411,4 +412,21 @@ fn a_failed_binder_read_restores_the_callers_type_context() {
             Value::lambda(vec![b.clone()], Value::Variable(0, f.clone()))
         );
     }
+}
+
+#[test]
+fn quantified_predicates_keep_inner_and_outer_references_distinct() {
+    use Type::Bool;
+    let body = Value::Variable(0, Bool);
+    let a = Value::lambda(vec![Bool], Value::exists(vec![Bool], body.clone()));
+    let b = Value::lambda(vec![Bool], Value::forall(vec![Bool], body));
+    let c = Value::lambda(
+        vec![Bool],
+        Value::exists(vec![Bool], Value::Variable(1, Bool)),
+    );
+    for v in [&a, &b, &c] {
+        assert_eq!(&quote(&to_term(v).unwrap()).unwrap(), v);
+    }
+    assert_ne!(to_term(&a).unwrap(), to_term(&b).unwrap());
+    assert_ne!(to_term(&a).unwrap(), to_term(&c).unwrap());
 }
