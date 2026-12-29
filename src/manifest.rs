@@ -10,7 +10,8 @@ use std::path::Path;
 // Shared Boolean heads change the premises available to certificates.
 // Explicit examples change which witness declarations a reader accepts.
 // Binder-aware application decoding requires rechecking older proof text.
-const VERSION: u32 = 6;
+// Choice expressions require readers to validate the selected predicate.
+const VERSION: u32 = 7;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
