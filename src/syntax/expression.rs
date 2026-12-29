@@ -999,10 +999,6 @@ fn parse_partial_expressions(
             partials.push_back(PartialExpression::Unary(token));
             continue;
         }
-        let mut token = token;
-        if tokens.starts_choice(&token) {
-            token.token_type = TokenType::Choose;
-        }
         match token.token_type {
             TokenType::LeftParen => {
                 let reference = expected_type == ExpressionType::Value
@@ -1043,7 +1039,7 @@ fn parse_partial_expressions(
                 partials.push_back(PartialExpression::Expression(Expression::Singleton(token)));
             }
 
-            TokenType::ForAll | TokenType::Exists | TokenType::Function | TokenType::Choose => {
+            TokenType::ForAll | TokenType::Exists | TokenType::Function => {
                 if expected_type != ExpressionType::Value {
                     return Err(token.error("quantifiers cannot be used here"));
                 }
