@@ -418,6 +418,11 @@ impl Verifier {
                     load_failure = Some(format!("error loading standard input: {error}"));
                 }
             } else if !self.named_module && target.ends_with(".ac") {
+                if self.options.include_pending && self.options.line.is_none() {
+                    project
+                        .load_pending(Some(&start.join(target)))
+                        .map_err(|e| e.to_string())?;
+                }
                 project
                     .add_target_by_path(&start.join(target))
                     .map_err(|error| format!("error loading file: {}", error))?;
@@ -430,14 +435,8 @@ impl Verifier {
                 .map_err(|error| format!("error loading project: {}", error))?;
         }
 
-        if self.options.include_pending && self.options.line.is_none() {
-            if let Some(file) = self.target.as_ref().filter(|s| s.ends_with(".ac")) {
-                project
-                    .load_pending(Some(&start.join(file)))
-                    .map_err(|e| e.to_string())?;
-            } else if !targeted {
-                project.load_pending(None).map_err(|e| e.to_string())?;
-            }
+        if self.options.include_pending && self.options.line.is_none() && !targeted {
+            project.load_pending(None).map_err(|e| e.to_string())?;
         }
 
         if targeted {

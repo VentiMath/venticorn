@@ -185,7 +185,13 @@ impl Project {
 
         let mut env = Environment::new(module_id);
         let mut parsed = prepared.unwrap_or_else(|| ParsedSource::parse(Token::scan(&text)));
-        let forbidden = parsed.axiom.as_ref().filter(|_| self.reject_axioms);
+        // External draft files have no importable module identity. Only these
+        // files are exempt, never modules that they happen to import.
+        let draft = matches!(module_ref, ModuleRef::File(_)) && self.surface_files.contains(&path);
+        let forbidden = parsed
+            .axiom
+            .as_ref()
+            .filter(|_| self.reject_axioms && !draft);
         let module = if let Some(token) = forbidden {
             use crate::elaboration::ErrorSource;
             Module::Error(token.error("axiom keyword is not allowed in strict mode"))
