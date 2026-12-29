@@ -182,7 +182,10 @@ impl KernelContext {
     /// Number of distinct normalized shapes and recorded witness identities.
     /// Bare skolemization does not provide clauses and creates no index entries.
     pub fn witness_counts(&self) -> (usize, usize) {
-        (self.witnesses.by_shape.len(), self.witnesses.by_id.len())
+        (
+            self.premises.witness_shapes.len(),
+            self.premises.witness_ids.len(),
+        )
     }
 
     /// A closed function used only for proof rendering has no defining
@@ -221,7 +224,7 @@ impl KernelContext {
 
     /// Look up the actual allocation, never another instance of the same shape.
     pub fn get_synthetic_info(&self, id: AtomId) -> Option<&SyntheticDefinition> {
-        self.witnesses.by_id.get(&id).map(AsRef::as_ref)
+        self.premises.witness_ids.get(&id).map(AsRef::as_ref)
     }
 
     #[cfg(test)]
@@ -307,7 +310,7 @@ impl KernelContext {
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|_| "witness index overflow")?;
         let key = SyntheticKey::new(&clauses, &ids, types)?;
-        Ok(self.witnesses.by_shape.get(&key).map(AsRef::as_ref))
+        Ok(self.premises.witness_shapes.get(&key).map(AsRef::as_ref))
     }
 
     #[cfg(test)]
@@ -727,7 +730,10 @@ impl KernelContext {
             .map(AtomId::try_from)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| "witness index overflow")?;
-        if ids.iter().any(|id| self.witnesses.by_id.contains_key(id)) {
+        if ids
+            .iter()
+            .any(|id| self.premises.witness_ids.contains_key(id))
+        {
             return Err("synthetic atom already defined".into());
         }
         let signatures: Vec<_> = self.map.synthetic_types()[created]
@@ -743,9 +749,9 @@ impl KernelContext {
         // Distinct allocations retain their identities. Equivalent declarations
         // may use the earliest premise without redirecting the new symbols.
         for &id in info.ids() {
-            self.witnesses.by_id.insert(id, Arc::clone(&info));
+            self.premises.witness_ids.insert(id, Arc::clone(&info));
         }
-        self.witnesses.by_shape.entry(key).or_insert(info);
+        self.premises.witness_shapes.entry(key).or_insert(info);
         Ok(())
     }
 

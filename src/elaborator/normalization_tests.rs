@@ -1998,8 +1998,8 @@ fn test_normalizing_exists() {
     assert_eq!(norm.get_synthetic_type(0), norm.get_synthetic_type(1));
     assert!(norm.get_synthetic_info(0).unwrap().clauses()[0].has_synthetic());
     assert!(!Arc::ptr_eq(
-        &norm.witnesses.by_id[&0],
-        &norm.witnesses.by_id[&1]
+        &norm.premises.witness_ids[&0],
+        &norm.premises.witness_ids[&1]
     ));
 }
 

@@ -102,6 +102,14 @@ struct GenericConstantInfo {
 /// Tracks the generic constants used by each fact and the concrete instances needed by proofs.
 #[derive(Clone)]
 pub struct PremiseIndex {
+    // Keep declarations in their originating proof scope. Lowering a
+    // query against a fresh premise set must not import these entries.
+    pub(crate) witness_ids:
+        HashMap<crate::atom::AtomId, Arc<crate::kernel::synthetic::SyntheticDefinition>>,
+    pub(crate) witness_shapes: HashMap<
+        crate::kernel::synthetic::SyntheticKey,
+        Arc<crate::kernel::synthetic::SyntheticDefinition>,
+    >,
     /// Immutable lexical authority; relation facts cannot grant or revive memberships.
     pub(crate) scope: crate::proof_scope::ProofScope,
     /// Generic propositions retain their own independent type-variable namespaces.
@@ -134,6 +142,8 @@ impl PremiseIndex {
 
     pub fn with_scope(scope: crate::proof_scope::ProofScope) -> Self {
         PremiseIndex {
+            witness_ids: HashMap::new(),
+            witness_shapes: HashMap::new(),
             scope,
             prop_info: vec![],
             output: vec![],
