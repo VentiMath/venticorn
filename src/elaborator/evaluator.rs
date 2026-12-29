@@ -46,7 +46,9 @@ impl<'ctx> Evaluator<'ctx> {
         Self {
             bindings,
             project,
-            token_map: tokens.map(std::cell::RefCell::new),
+            token_map: tokens
+                .filter(|_| project.retain_navigation())
+                .map(std::cell::RefCell::new),
             recursive_member: None,
         }
     }

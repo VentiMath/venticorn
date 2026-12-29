@@ -496,6 +496,12 @@ impl Project {
     // A Project where nothing can be imported.
     /// In-memory sources with the same proof policy as a configured project.
     /// Neither input files nor saved proofs are read from disk.
+    // Strict certificate replay never answers editor queries. Avoid cloning
+    // resolved entities into a token index for every module in the graph.
+    pub(crate) fn retain_navigation(&self) -> bool {
+        self.usage != UsageMode::Check
+    }
+
     pub fn mock_with_config(config: ProjectConfig) -> Project {
         let mut project = Self::new_mock();
         project.configure(config);
@@ -2282,4 +2288,27 @@ fn prelude_is_a_hashed_dependency_and_bad_preludes_are_errors() {
     project.mock("/mock/main.ac", "theorem easy { true }");
     let id = project.load_module_by_name("main").unwrap();
     assert!(project.get_env_by_id(id).is_none());
+}
+
+#[test]
+fn strict_replay_can_skip_navigation_without_losing_goals() {
+    for strict in [false, true] {
+        let mut project = if strict {
+            Project::mock_with_config(ProjectConfig {
+                verify: true,
+                check_hashes: false,
+                ..ProjectConfig::default()
+            })
+        } else {
+            Project::new_mock()
+        };
+        project.mock(
+            "/mock/main.ac",
+            "type Item: axiom\nlet value: Item = axiom\ntheorem goal { value = value }",
+        );
+        let id = project.expect_ok("main");
+        let env = project.get_env_by_id(id).unwrap();
+        assert_eq!(env.get_token_info(1, 12).is_some(), !strict);
+        assert_eq!(env.iter_goals().count(), 1);
+    }
 }
