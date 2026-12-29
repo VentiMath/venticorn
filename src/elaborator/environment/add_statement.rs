@@ -545,7 +545,7 @@ impl Environment {
             }
         }
 
-        let already_proven = ts.axiomatic || is_citation;
+        let already_proven = ts.axiomatic || ts.interface_declaration || is_citation;
         // A checked theorem may use a parameter only inside its proof. Its
         // proposition retains that formal and cannot become a ground fact
         // without a checked substitution. Never drop a bound through expansion,

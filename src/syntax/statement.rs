@@ -94,6 +94,7 @@ pub struct TheoremStatement {
     pub axiomatic: bool,
     /// A file-local result, checked like any other theorem.
     pub lemma: bool,
+    pub(crate) interface_declaration: bool,
     pub name_token: Option<Token>,
     pub type_params: Vec<TypeParamExpr>,
     pub args: Vec<Declaration>,
@@ -491,6 +492,7 @@ fn parse_theorem_statement(
 
     let ts = TheoremStatement {
         lemma: keyword.token_type == TokenType::Lemma,
+        interface_declaration: false,
         axiomatic,
         name_token,
         type_params,
