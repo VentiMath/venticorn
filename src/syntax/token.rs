@@ -20,6 +20,7 @@ pub enum TokenType {
     /// A standalone line beginning with three slashes.
     DocComment,
     Lib,
+    Transport,
     NewLine,
     Comma,
     Colon,
@@ -125,6 +126,7 @@ pub fn keyword_map() -> &'static BTreeMap<&'static str, TokenType> {
             ("typeclass", TokenType::Typeclass),
             ("extends", TokenType::Extends),
             ("lib", TokenType::Lib),
+            ("transport", TokenType::Transport),
             ("instance", TokenType::Instance),
         ])
     })
@@ -436,6 +438,7 @@ impl TokenType {
             TokenType::Typeclass => "typeclass",
             TokenType::Extends => "extends",
             TokenType::Lib => "lib",
+            TokenType::Transport => "transport",
             TokenType::Instance => "instance",
         }
     }
@@ -526,7 +529,10 @@ impl Token {
 
     /// Names used by receivers and automatically generated declarations.
     pub fn is_reserved_name(name: &str) -> bool {
-        matches!(name, "self" | "new" | "induction" | "constraint")
+        matches!(
+            name,
+            "self" | "new" | "induction" | "constraint" | "transport"
+        )
     }
 
     pub fn check_not_reserved(&self) -> Result<()> {
@@ -639,6 +645,7 @@ impl Token {
             | TokenType::Typeclass
             | TokenType::Extends
             | TokenType::Lib
+            | TokenType::Transport
             | TokenType::Instance => Some(SemanticTokenType::KEYWORD),
 
             TokenType::DocComment => Some(SemanticTokenType::COMMENT),
@@ -979,7 +986,13 @@ mod tests {
                 TokenType::Identifier
             );
         }
-        assert_eq!(keyword_map().len(), 35);
+        assert_eq!(keyword_map().len(), 36);
+        let tokens = Token::scan("transport relation_transport transported");
+        assert_eq!(tokens[0].token_type, TokenType::Transport);
+        assert_eq!(tokens[1].token_type, TokenType::Identifier);
+        assert_eq!(tokens[2].token_type, TokenType::Identifier);
+        assert!(Token::is_reserved_name("transport"));
+        assert_eq!(tokens[0].lsp_type(), Some(SemanticTokenType::KEYWORD));
         assert_eq!(keyword_map().get("lib"), Some(&TokenType::Lib));
         assert_eq!(
             TokenType::Lib.generate().lsp_type(),
