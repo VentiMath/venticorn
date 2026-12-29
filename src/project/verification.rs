@@ -168,6 +168,11 @@ impl ProjectBuild<'_, '_, '_> {
             let module = project.get_module_by_ref(target);
             match module {
                 Module::Ok(env) => {
+                    if project.pending_targets.contains(*target) {
+                        self.builder.pending_modules += 1;
+                        self.builder.pending_goals += env.goal_count();
+                        continue;
+                    }
                     self.builder.module_loaded(&env);
                     envs.push((target, env));
                 }

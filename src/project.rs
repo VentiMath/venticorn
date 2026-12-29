@@ -166,6 +166,7 @@ pub struct Project {
 
     // The module references that we want to build.
     targets: HashSet<ModuleRef>,
+    pending_targets: HashSet<ModuleRef>,
     // Only a complete source walk can replace the certificate inventory.
     scanned_library: bool,
     // Named targets owned by the workspace survive closing an editor tab.
@@ -332,6 +333,7 @@ impl Project {
             module_map: HashMap::new(),
             reserved: HashMap::new(),
             targets: HashSet::new(),
+            pending_targets: HashSet::new(),
             scanned_library: false,
             workspace_targets: HashSet::new(),
             module_caches: Arc::new(Mutex::new(ModuleCacheSet::default())),
@@ -587,6 +589,59 @@ impl Project {
         let module_ref = Self::module_ref_from_path_in_root(path, root)?;
         self.try_add_target(&module_ref)
             .map_err(|error| LoadError(error.to_string()))
+    }
+
+    // Only a manifest workspace with a dedicated src/ has a separate
+    // pending/ tree. Never downgrade a source target through a symlink.
+    pub(crate) fn load_pending(&mut self, explicit: Option<&Path>) -> Result<(), LoadError> {
+        if !self.src_dir.ends_with("src") {
+            return Ok(());
+        }
+        let Some(root) = self
+            .src_dir
+            .parent()
+            .filter(|r| r.join("acorn.toml").is_file())
+        else {
+            return Ok(());
+        };
+        let pending = root.join("pending");
+        match pending.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+            Ok(m) if !m.is_dir() => {
+                return Err(LoadError(format!(
+                    "expected directory {}",
+                    pending.display()
+                )))
+            }
+            _ => {}
+        }
+        let pending = pending.canonicalize()?;
+        let mut files = Vec::new();
+        if let Some(file) = explicit {
+            let path = file.canonicalize()?;
+            if path.starts_with(&pending) {
+                files.push(path);
+            }
+        } else {
+            for entry in WalkDir::new(&pending).sort_by_file_name() {
+                let entry = entry.map_err(|e| LoadError(e.to_string()))?;
+                if entry.file_type().is_file()
+                    && entry.path().extension().is_some_and(|e| e == "ac")
+                {
+                    files.push(entry.into_path());
+                }
+            }
+        }
+        for file in files {
+            self.add_target_by_path(&file)?;
+            let target = ModuleRef::File(file);
+            if !self.targets.contains(&target) {
+                return Err(LoadError("pending module overlaps a source target".into()));
+            }
+            self.pending_targets.insert(target);
+        }
+        Ok(())
     }
 
     pub(crate) fn builds_workspace(&self) -> bool {
