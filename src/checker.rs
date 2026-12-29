@@ -1097,6 +1097,14 @@ impl Checker {
                         pending.push((reduced, Simplified));
                     }
                 }
+                if current.len() > 1 {
+                    pending.extend(
+                        current
+                            .guarded_extensionalities(types)
+                            .into_iter()
+                            .map(|row| (row, Extensionality(parent))),
+                    );
+                }
                 let equality = match types {
                     Some(store) => current.extensionality_with(|ty, arg| ty.apply(store, arg)),
                     None => current.extensionality(),
