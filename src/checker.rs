@@ -2832,3 +2832,39 @@ fn an_explicit_constant_function_argument_still_requires_its_premise() {
         .check_code(&code, &project, &mut scope, &n, &mut n.clone())
         .unwrap();
 }
+
+#[test]
+fn a_certificate_choice_requires_an_exact_premise_and_the_claim_still_needs_evidence() {
+    let project = Project::new_mock();
+    let bindings = BindingMap::new(crate::module::ModuleId::FIRST_NORMAL);
+    let mut scope = std::borrow::Cow::Borrowed(&bindings);
+    let mut premises = crate::kernel::kernel_context::KernelContext::new();
+    let mut checker = Checker::new();
+    let code = "choose(x: Bool) { x }";
+    assert!(Checker::evaluate_source(code, &project, &bindings).is_err());
+    assert!(checker
+        .check_code(code, &project, &mut scope, &premises, &mut premises.clone())
+        .is_err());
+    let value = Checker::evaluate_source("exists(x: Bool) { x }", &project, &bindings).unwrap();
+    let clauses = premises.normalize_value(&value, true).unwrap();
+    let count = premises.witness_counts();
+    assert!(checker
+        .check_code(code, &project, &mut scope, &premises, &mut premises.clone())
+        .is_err());
+    for clause in &clauses {
+        checker.insert_clause(clause);
+    }
+    checker
+        .check_code(code, &project, &mut scope, &premises, &mut premises.clone())
+        .unwrap();
+    for bad in [
+        "choose(x: Bool) { not x }",
+        "choose(x: Bool) { true }",
+        "choose(x: Bool, y: Bool) { x }",
+    ] {
+        assert!(checker
+            .check_code(bad, &project, &mut scope, &premises, &mut premises.clone())
+            .is_err());
+    }
+    assert_eq!(premises.witness_counts(), count);
+}

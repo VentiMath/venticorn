@@ -19,6 +19,7 @@ use std::collections::HashSet;
 pub struct Evaluator<'a> {
     bindings: &'a BindingMap,
     project: &'a Project,
+    choice_premises: Option<&'a crate::kernel::kernel_context::KernelContext>,
     recursive_member: Option<(crate::names::GlobalName, AcornType, AcornValue)>,
     // Evaluators are short-lived. Only an explicitly attached index is mutable.
     token_map: Option<std::cell::RefCell<&'a mut TokenMap<TokenInfo>>>,
@@ -48,7 +49,16 @@ impl<'ctx> Evaluator<'ctx> {
             project,
             token_map: tokens.map(std::cell::RefCell::new),
             recursive_member: None,
+            choice_premises: None,
         }
+    }
+
+    pub(crate) fn with_choices(
+        mut self,
+        premises: &'ctx crate::kernel::kernel_context::KernelContext,
+    ) -> Self {
+        self.choice_premises = Some(premises);
+        self
     }
 
     // Resolve only the exact class member at its own receiver type. Granting
@@ -1348,6 +1358,38 @@ impl<'ctx> Evaluator<'ctx> {
             Expression::Binder(token, args, body, _) => {
                 if args.len() < 1 {
                     return Err(token.error("binders must have at least one argument"));
+                }
+                if token.token_type == TokenType::Choose {
+                    let premises = self
+                        .choice_premises
+                        .ok_or_else(|| token.error("choose is restricted to certificate claims"))?;
+                    if args.len() != 1 || !stack.names().is_empty() {
+                        return Err(token.error("expected a closed choice over one variable"));
+                    }
+                    let (names, types) = self.bind_args(stack, args, None)?;
+                    let predicate =
+                        self.evaluate_value_with_stack(stack, body, Some(&AcornType::Bool));
+                    stack.remove_all(&names);
+                    let exists = AcornValue::exists(types.clone(), predicate?);
+                    let group = premises
+                        .find_exact_synthetic_info(&exists)
+                        .map_err(|why| token.error(&why))?
+                        .ok_or_else(|| {
+                            token.error("choice requires a matching existential premise")
+                        })?;
+                    let [id] = group.ids() else {
+                        return Err(token.error("expected one witness"));
+                    };
+                    if premises.get_synthetic_type(*id) != Some(&types[0]) {
+                        return Err(token.error("choice domain mismatch"));
+                    }
+                    let value = AcornValue::constant_named(
+                        crate::names::GlobalName::synthetic(*id),
+                        vec![],
+                        types[0].clone(),
+                    );
+                    value.check_type(expected_type, token)?;
+                    return Ok(PotentialValue::Resolved(value));
                 }
                 let (arg_names, arg_types) = self.bind_args(stack, args, None)?;
                 let body_type = match token.token_type {
