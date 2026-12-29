@@ -591,13 +591,16 @@ impl KernelContext {
         if !premise.has_any_variable() {
             return Ok(None);
         }
+        // A closed lambda argument may reduce a predicate application to
+        // a literal. Keep the exact universal premise as a separate obligation.
+        // Never allocate a new function while reading the resulting clause.
         // False denotes a signed literal, not a standalone kernel term.
         // Substitute in source space in that case, keeping the premise intact
         // for the independent universal lookup. Never simplify the disjunction.
         if app
             .args
             .iter()
-            .any(|arg| matches!(arg, AcornValue::Bool(false)))
+            .any(|arg| matches!(arg, AcornValue::Bool(false) | AcornValue::Lambda(..)))
         {
             let ground = value.clone().expand_lambdas(0);
             let instance = self.value_to_exact_clause(&ground)?;
