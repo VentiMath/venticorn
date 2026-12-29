@@ -37,7 +37,7 @@ use crate::verifier::VerifierMode;
 
 mod guidance;
 mod selection;
-pub use selection::SelectedGoal;
+pub use selection::{SelectedGoal, Selection};
 mod verification;
 
 #[derive(Default)]

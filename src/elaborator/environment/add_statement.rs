@@ -824,7 +824,7 @@ impl Environment {
         let index = self.push_node(node);
         self.add_node_lines(index, &statement.range());
         if is_citation {
-            self.record_citation(statement, cited_name);
+            self.record_citation(statement, cited_name, index);
         }
         if let Some(name) = theorem {
             self.bindings.mark_as_theorem_named(&name);
@@ -3204,8 +3204,8 @@ impl Environment {
                 .ok_or_else(|| ps.claim.error("could not instantiate the cited theorem"))?;
             let cited_name = proposition.value.unapply().constant_name().cloned();
             let proposition = proposition.with_value(value);
-            self.record_citation(statement, cited_name);
-            self.push_node(Node::structural(project, self, proposition));
+            let index = self.push_node(Node::structural(project, self, proposition));
+            self.record_citation(statement, cited_name, index);
             self.add_other_lines(statement);
         } else {
             let index = self.push_node(Node::claim(project, self, proposition));

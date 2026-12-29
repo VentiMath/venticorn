@@ -43,6 +43,14 @@ pub enum LineType {
     Closing,
 }
 
+// Keep the original spelling and the exact structural node that owns its expansion.
+struct WrittenCitation {
+    range: Range,
+    text: String,
+    target: Option<GlobalName>,
+    index: usize,
+}
+
 /// The Environment takes Statements as input and processes them.
 /// It does not prove anything directly, but it is responsible for determining which
 /// things need to be proved, and which statements are usable in which proofs.
@@ -58,7 +66,7 @@ pub struct Environment {
     /// Each node depends only on the nodes before it.
     pub nodes: Vec<Node>,
     // Written citations only. Structural facts may also be generated internally.
-    citations: Vec<(u32, String, Option<GlobalName>)>,
+    citations: Vec<WrittenCitation>,
 
     // Source locations belong to this scope and must not follow cloned bindings.
     module_docs: String,
@@ -219,26 +227,45 @@ impl Environment {
         self.push_node(node)
     }
 
-    fn record_citation(&mut self, statement: &Statement, target: Option<GlobalName>) {
+    fn record_citation(&mut self, statement: &Statement, target: Option<GlobalName>, index: usize) {
         let text = statement
             .to_string()
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
-        self.citations
-            .push((statement.first_line() + 1, text, target));
+        self.citations.push(WrittenCitation {
+            range: statement.range(),
+            text,
+            target,
+            index,
+        });
+    }
+
+    pub(crate) fn citation_at(
+        &self,
+        line: u32,
+    ) -> Option<(&Self, &Node, &str, Option<&GlobalName>)> {
+        if let Some(c) = self
+            .citations
+            .iter()
+            .find(|c| (c.range.start.line..=c.range.end.line).contains(&line))
+        {
+            return Some((self, self.nodes.get(c.index)?, &c.text, c.target.as_ref()));
+        }
+        self.nodes
+            .iter()
+            .filter_map(Node::block)
+            .find_map(|b| b.env.citation_at(line))
     }
 
     /// Resolved identities before a citation expands to its proposition.
     pub(crate) fn cited_theorems(&self) -> impl Iterator<Item = &GlobalName> {
-        self.citations
-            .iter()
-            .filter_map(|(_, _, name)| name.as_ref())
+        self.citations.iter().filter_map(|c| c.target.as_ref())
     }
 
     pub(crate) fn visit_citations(&self, visit: &mut impl FnMut(u32, &str)) {
-        for (line, text, _) in &self.citations {
-            visit(*line, text);
+        for c in &self.citations {
+            visit(c.range.start.line + 1, &c.text);
         }
         for block in self.nodes.iter().filter_map(Node::block) {
             block.env.visit_citations(visit);

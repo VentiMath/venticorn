@@ -315,6 +315,17 @@ pub struct SelectionResponse {
     pub failure: Option<String>,
     pub goal_range: Option<Range>,
     pub goals: Vec<GoalInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citation: Option<CitationInfo>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CitationInfo {
+    pub selection_text: String,
+    pub theorem_name: Option<String>,
+    pub theorem_location: Option<Location>,
+    pub expansion: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

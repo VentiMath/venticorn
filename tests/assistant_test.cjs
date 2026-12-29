@@ -331,3 +331,14 @@ test("a pending goal refreshes until checked even while other goals are building
   assert.deepEqual(f.calls.map(([method]) => method), ["acorn/selection", "acorn/selection"]);
   assert.deepEqual(f.messages.at(-1).response.goals[1].steps, []);
 });
+
+test("a citation with no goals opens its expansion without a search", async () => {
+  const citation = { selectionText: "helper(a)", theoremName: "helper", theoremLocation: null, expansion: "p(a)" };
+  const f = searchFixture({ selection: true, sendRequest: (_method, params) => ({
+    ...params, loading: false, goals: [], citation,
+  }) });
+  await f.view.handleSelection(true);
+  assert.deepEqual(f.calls.map(([method]) => method), ["acorn/selection"]);
+  assert.equal(f.messages.at(-1).type, "selection");
+  assert.deepEqual(f.messages.at(-1).response.citation, citation);
+});

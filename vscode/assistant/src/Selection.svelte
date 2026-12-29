@@ -6,6 +6,19 @@
   export let search: (id: number) => void;
 </script>
 
+{#if selection.citation}
+  <section aria-label="Theorem citation">
+    <h3>{selection.citation.selectionText}</h3>
+    <p>{selection.citation.expansion}</p>
+    {#if selection.citation.theoremLocation}
+      <button type="button" on:click={() => {
+        const site = selection.citation?.theoremLocation;
+        if (site) showLocation(site.uri, site.range);
+      }}>Go to {selection.citation.theoremName ?? "theorem"}</button>
+    {/if}
+  </section>
+{/if}
+
 {#each selection.goals as goal}
   <Goal goal={{ goalName: goal.goalName, uri: selection.uri, goalRange: selection.goalRange }} {showLocation} />
   {#if goal.steps !== null}

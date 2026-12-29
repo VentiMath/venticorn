@@ -227,6 +227,7 @@ impl SearchManager {
             failure: None,
             goal_range: None,
             goals: Vec::new(),
+            citation: None,
         };
         let snapshot = Self::saved_snapshot(workspace, &params).await;
         let proofs = {
@@ -238,6 +239,10 @@ impl SearchManager {
             Err(error) => response.failure = Some(error),
             Ok(None) => response.loading = true,
             Ok(Some((project, module_ref))) => {
+                response.citation = project.select_citation(&module_ref, params.selected_line);
+                if response.citation.is_some() {
+                    return response;
+                }
                 let recent = proofs.as_ref().and_then(|c| c.get(&module_ref));
                 match project.select_with_candidates(&module_ref, params.selected_line, recent) {
                     Err(e) => {
