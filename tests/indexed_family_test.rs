@@ -40,3 +40,18 @@ fn indexed_fields_and_constructors_preserve_the_receiver_family() {
     env.add("theorem member(n: Nat, x: Fin[n]) { x.value = x.value }");
     env.bad("let wrong: Fin[k] = Fin[k].new(j)");
 }
+
+#[test]
+fn indexed_attributes_require_typed_binders_and_share_one_receiver() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom\nlet k: Nat = axiom\nlet j: Nat = axiom\nstructure Zmod[k: Nat] {\n value: Nat\n}");
+    for header in ["Zmod[k]", "Zmod[k: Bool]", "Zmod[T]", "Zmod[Nat]"] {
+        env.bad(&format!(
+            "attributes {header} {{\n let wrong: Bool = axiom\n}}"
+        ));
+    }
+    env.add("attributes Zmod[k: Nat] {\n let zero: Zmod[k] = axiom\n define add(self, other: Zmod[k]) -> Zmod[k] { self }\n let witness: Zmod[k] satisfy { witness = Zmod[k].zero }\n let pick(other: Zmod[k]) -> result: Zmod[k] satisfy { result = Zmod[k].zero }\n}");
+    env.add("let x: Zmod[k] = Zmod[k].zero\nlet y: Zmod[k] = x.add(Zmod[k].pick(x))");
+    env.bad("let wrong: Zmod[k] = x.add(Zmod[j].zero)");
+    env.add("let z: Nat = k");
+}
