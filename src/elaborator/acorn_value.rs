@@ -413,7 +413,16 @@ impl AcornValue {
             AcornValue::Variable(_, t) => t.clone(),
             AcornValue::Application(t) => t.get_type(),
             AcornValue::Lambda(args, return_value) => {
-                AcornType::declaration(args.clone(), return_value.get_type())
+                // Quoting a kernel lambda yields one binder per node. Close
+                // the signature once, while the original levels still refer
+                // to the full argument list.
+                let mut domains = args.clone();
+                let mut body = return_value.as_ref();
+                while let Self::Lambda(inner, rest) = body {
+                    domains.extend_from_slice(inner);
+                    body = rest;
+                }
+                AcornType::declaration(domains, body.get_type())
             }
             AcornValue::Binary(_, _, _) => AcornType::Bool,
             AcornValue::Try(_, ty) => ty.clone(),
