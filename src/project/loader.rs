@@ -131,14 +131,8 @@ impl Project {
         self.module_map.insert(module_ref.clone(), module_id);
 
         let mut env = Environment::new(module_id);
-        let tokens = Token::scan(&text);
-        // Enforce the source policy before admitting cached evidence. The
-        // lexer distinguishes a keyword from comments and identifiers.
-        let forbidden = if self.reject_axioms {
-            tokens.iter().find(|t| t.token_type == TokenType::Axiom)
-        } else {
-            None
-        };
+        let parsed = ParsedSource::parse(Token::scan(&text));
+        let forbidden = parsed.axiom.as_ref().filter(|_| self.reject_axioms);
         let module = if let Some(token) = forbidden {
             use crate::elaboration::ErrorSource;
             Module::Error(token.error("axiom keyword is not allowed in strict mode"))
@@ -147,7 +141,7 @@ impl Project {
                 let owner = self.get_bindings(id).expect("loaded prelude");
                 env.bindings.import_prelude(self, owner)?;
             }
-            env.add_tokens(self, tokens)
+            env.add_parsed(self, parsed)
         }) {
             Module::Error(e)
         } else {
