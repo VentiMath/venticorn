@@ -817,3 +817,14 @@ fn a_parenthesized_negation_stays_under_the_function_witness() {
     "#,
     );
 }
+
+#[test]
+fn grouping_a_lambda_preserves_its_captured_parameter() {
+    verify_succeeds(
+        r#"
+        type Item: axiom
+        define apply(f: Item -> Item, a: Item) -> Item { f(a) }
+        theorem goal(a: Item, b: Item) { apply((function(x: Item) { a }), b) = a }
+    "#,
+    );
+}
