@@ -1851,7 +1851,7 @@ fn reprove_checks_fresh_evidence_without_touching_saved_proofs() {
         Command::new(env!("CARGO_BIN_EXE_venticorn"))
             .current_dir(&f.0)
             .env("VENTICORN_LIBRARY", f.0.join("library"))
-            .arg("reprove")
+            .args(["verify", "--force-search"])
             .args(args)
             .output()
             .unwrap()
@@ -1887,7 +1887,7 @@ fn select_and_replay_all_laws_at_the_same_declaration() {
     };
     let select = || run(&["select", "main", "9"]);
     for i in ["1", "2"] {
-        let one = run(&["reprove", "main:9", "--goal", i]);
+        let one = run(&["verify", "--force-search", "main:9", "--goal", i]);
         assert!(
             one.status.success() && text(&one).contains("1/1 OK"),
             "{}",
@@ -1896,7 +1896,8 @@ fn select_and_replay_all_laws_at_the_same_declaration() {
     }
     for target in ["main:8-10", "main", "main:9"] {
         let bad = run(&[
-            "reprove",
+            "verify",
+            "--force-search",
             target,
             "--goal",
             if target == "main:9" { "3" } else { "1" },
@@ -2088,6 +2089,11 @@ fn replay_inherited_predicate_without_assuming_proof_length() {
 
 impl Fixture {
     fn cli(&self, args: &[&str]) -> Output {
+        if let Some(("verify --force-search", rest)) =
+            args.split_first().map(|(head, tail)| (*head, tail))
+        {
+            return self.cli(&[&["verify", "--force-search"][..], rest].concat());
+        }
         Command::new(env!("CARGO_BIN_EXE_venticorn"))
             .current_dir(&self.0)
             .env("VENTICORN_LIBRARY", self.0.join("library"))
@@ -2104,8 +2110,8 @@ fn reprove_can_stop_after_the_first_search_warning() {
         "let p: Bool = axiom\ntheorem first { p }\ntheorem second { true }",
     )
     .unwrap();
-    let stop = f.cli(&["reprove", "pair", "--fail-fast"]);
-    let all = f.cli(&["reprove", "pair"]);
+    let stop = f.cli(&["verify", "--force-search", "pair", "--fail-fast"]);
+    let all = f.cli(&["verify", "--force-search", "pair"]);
     assert!(
         text(&stop).contains("could not be reproved"),
         "{}",
@@ -2130,7 +2136,7 @@ fn stop_on_warning_applies_within_a_theorem_body() {
         "let p: Bool = axiom\ntheorem many { true } by {\n    p\n    true\n}\ntheorem later { true }",
     )
     .unwrap();
-    let out = f.cli(&["reprove", "--fail-fast", "many"]);
+    let out = f.cli(&["verify", "--force-search", "--fail-fast", "many"]);
     assert!(!out.status.success());
     assert!(
         text(&out).contains("1 searches performed"),
@@ -2142,7 +2148,7 @@ fn stop_on_warning_applies_within_a_theorem_body() {
 #[test]
 fn search_timeout_must_be_a_positive_finite_number() {
     let f = Fixture::new("timeout");
-    for mode in ["verify", "reprove"] {
+    for mode in ["verify", "verify --force-search"] {
         let ok = f.cli(&[mode, "main", "--timeout", "2.5"]);
         assert!(ok.status.success(), "{}", text(&ok));
         for arg in ["0", "-2", "inf", "NaN"] {
@@ -2160,7 +2166,7 @@ fn search_timeout_must_be_a_positive_finite_number() {
 fn line_forms_select_the_same_goal_and_reject_duplicates() {
     let f = Fixture::new("source_line_forms");
     assert!(f.run(&["--certs", "main"]).status.success());
-    for op in ["verify", "reprove", "select", "reverify"] {
+    for op in ["verify", "verify --force-search", "select", "reverify"] {
         for args in [
             &[op, "main:2"][..],
             &[op, "main", "2"],
@@ -2181,11 +2187,11 @@ fn reprove_saves_checked_modules_only_on_request() {
     let f = Fixture::new("save_fresh");
     let saved = f.0.join("library/.venticorn-cache/certificates/main.jsonl");
     assert!(!f
-        .cli(&["reprove", "main:2", "--save-results"])
+        .cli(&["verify", "--force-search", "main:2", "--save-results"])
         .status
         .success());
     assert!(!saved.exists());
-    let out = f.cli(&["reprove", "main", "--save-results"]);
+    let out = f.cli(&["verify", "--force-search", "main", "--save-results"]);
     assert!(
         out.status.success() && text(&out).contains("1 searches performed"),
         "{}",
@@ -2222,10 +2228,10 @@ fn ranges_include_both_boundaries_and_exclude_other_claims() {
     let module = f.0.join("library/ranged.ac");
     fs::write(&module,"theorem first { true }\ntheorem second { true }\ntheorem third { true }\ntheorem fourth { true }").unwrap();
     assert!(f
-        .cli(&["reprove", "ranged", "--save-results"])
+        .cli(&["verify", "--force-search", "ranged", "--save-results"])
         .status
         .success());
-    for mode in ["verify", "reprove", "reverify"] {
+    for mode in ["verify", "verify --force-search", "reverify"] {
         let out = f.cli(&[mode, "ranged:2-3"]);
         assert!(
             out.status.success() && text(&out).contains("2/2 OK"),
@@ -2238,7 +2244,7 @@ fn ranges_include_both_boundaries_and_exclude_other_claims() {
     }
     assert!(!f.cli(&["select", "ranged:2-3"]).status.success());
     assert!(!f
-        .cli(&["reprove", "ranged:2-3", "--save-results"])
+        .cli(&["verify", "--force-search", "ranged:2-3", "--save-results"])
         .status
         .success());
 }
@@ -2251,12 +2257,12 @@ fn writing_one_reproved_module_keeps_its_neighbors_in_the_manifest() {
     let store = dir.join(".venticorn-cache/certificates");
     let other = store.join("other.jsonl");
     assert!(f
-        .cli(&["reprove", "other", "--save-results"])
+        .cli(&["verify", "--force-search", "other", "--save-results"])
         .status
         .success());
     let before = fs::read(&other).unwrap();
     assert!(f
-        .cli(&["reprove", "main", "--save-results"])
+        .cli(&["verify", "--force-search", "main", "--save-results"])
         .status
         .success());
     let manifest = venticorn::manifest::Manifest::load(&store).unwrap();
@@ -2277,7 +2283,7 @@ fn rebuilding_never_reuses_a_prior_proof_even_when_it_is_valid() {
         if corrupt {
             fs::write(&saved, "malformed proof").unwrap();
         }
-        let out = f.cli(&["reprove", "main", "--save-results"]);
+        let out = f.cli(&["verify", "--force-search", "main", "--save-results"]);
         assert!(
             out.status.success() && text(&out).contains("1 searches performed"),
             "{}",
@@ -2288,7 +2294,7 @@ fn rebuilding_never_reuses_a_prior_proof_even_when_it_is_valid() {
     let before = fs::read(&saved).unwrap();
     fs::write(f.0.join("library/main.ac"), "theorem impossible { false }").unwrap();
     assert!(!f
-        .cli(&["reprove", "main", "--save-results"])
+        .cli(&["verify", "--force-search", "main", "--save-results"])
         .status
         .success());
     assert_eq!(fs::read(&saved).unwrap(), before);
@@ -2363,7 +2369,7 @@ fn verification_probe_stops_early_and_leaves_the_cache_alone() {
 fn verbose_search_is_limited_to_a_single_line() {
     let f = Fixture::new("trace_one_line");
     fs::write(f.0.join("library/main.ac"),"type Item: axiom\nlet p: Item -> Bool = axiom\naxiom every(x: Item) { p(x) }\ntheorem goal(a: Item) { p(a) }").unwrap();
-    for mode in ["verify", "reprove"] {
+    for mode in ["verify", "verify --force-search"] {
         for target in ["main", "main:3-4"] {
             let out = f.cli(&[mode, target, "--verbose"]);
             assert!(
@@ -2393,7 +2399,7 @@ fn verbose_search_is_limited_to_a_single_line() {
 #[test]
 fn activation_limits_are_positive_and_search_only() {
     let f = Fixture::new("activation_limit");
-    for mode in ["verify", "reprove"] {
+    for mode in ["verify", "verify --force-search"] {
         let ok = f.cli(&[mode, "main", "--activations", "2000"]);
         assert!(ok.status.success(), "{}", text(&ok));
         for count in ["0", "-1", "2147483648"] {
@@ -2415,7 +2421,7 @@ fn retired_cache_switches_are_rejected_by_the_cli() {
     for (cmd, flag) in [
         ("verify", "--no-cache-skip"),
         ("verify", "--no-write-cache"),
-        ("reprove", "--write-cache"),
+        ("verify", "--write-cache"),
     ] {
         let out = f.cli(&[cmd, "main", flag]);
         assert_eq!(out.status.code(), Some(2), "{flag}");
@@ -2454,13 +2460,18 @@ fn citations_include_nested_proofs_and_suppress_partial_output() {
 fn fresh_search_uses_the_same_stable_target_order_as_verification() {
     let f = Fixture::new("stable_order");
     fs::write(f.0.join("library/broken.ac"), "theorem ok { true }").unwrap();
-    let out = f.cli(&["reprove"]);
+    let out = f.cli(&["verify", "--force-search"]);
     assert!(
         out.status.success() && text(&out).contains("verifying modules: base, broken, main"),
         "{}",
         text(&out)
     );
-    assert_eq!(f.cli(&["reprove", "--reverse"]).status.code(), Some(2));
+    assert_eq!(
+        f.cli(&["verify", "--force-search", "--reverse"])
+            .status
+            .code(),
+        Some(2)
+    );
 }
 
 #[test]
@@ -2520,7 +2531,7 @@ theorem fix_neg(a: Int) {
         .position(|line| line.trim() == "n = Nat.zero")
         .unwrap()
         + 1;
-    let out = f.cli(&["reprove", &format!("nested:{line}")]);
+    let out = f.cli(&["verify", "--force-search", &format!("nested:{line}")]);
     assert!(
         out.status.success() && text(&out).contains("1/1 OK"),
         "{}",
@@ -2838,13 +2849,13 @@ fn export_attribute_blocks_own_their_nested_definitions() {
 fn print_the_found_proof_for_one_line() {
     let f = Fixture::new("found-proof");
     fs::write(f.0.join("library/main.ac"),"type Item: axiom\nlet p: Item -> Bool = axiom\naxiom every(x: Item) { p(x) }\ntheorem goal(a: Item) { p(a) }").unwrap();
-    let out = f.cli(&["reprove", "main:4", "--print-proof"]);
+    let out = f.cli(&["verify", "--force-search", "main:4", "--print-proof"]);
     assert!(
         out.status.success() && text(&out).contains("Proof uses "),
         "{}",
         text(&out)
     );
-    let only = f.cli(&["reprove", "main", "--print-proof"]);
+    let only = f.cli(&["verify", "--force-search", "main", "--print-proof"]);
     assert!(
         only.status.success() && text(&only).contains("Proof uses "),
         "{}",
@@ -2855,13 +2866,13 @@ fn print_the_found_proof_for_one_line() {
         "theorem one(a: Bool) { a = a }\ntheorem two(b: Bool) { b = b }\n",
     )
     .unwrap();
-    let many = f.cli(&["reprove", "main", "--print-proof"]);
+    let many = f.cli(&["verify", "--force-search", "main", "--print-proof"]);
     assert!(
         !many.status.success() && text(&many).contains("exactly one goal"),
         "{}",
         text(&many)
     );
-    let range = f.cli(&["reprove", "main:2-4", "--print-proof"]);
+    let range = f.cli(&["verify", "--force-search", "main:2-4", "--print-proof"]);
     assert!(!range.status.success() && text(&range).contains("--print-proof"));
 }
 
@@ -2892,7 +2903,7 @@ fn relative_line_targets_share_the_named_module_certificate_store() {
 fn shallow_mode_stops_before_a_deep_chain_even_with_a_large_budget() {
     let f = Fixture::new("shallow_only");
     fs::write(f.0.join("library/main.ac"),"type Item: axiom\nlet t: Item = axiom\nlet p: Item -> Bool = axiom\nlet f: Item -> Item = axiom\naxiom step(x: Item) { p(x) implies p(f(x)) }\naxiom start { p(t) }\ntheorem goal { p(f(f(f(f(f(t)))))) }\n").unwrap();
-    for mode in ["verify", "reprove"] {
+    for mode in ["verify", "verify --force-search"] {
         let limited = f.cli(&[mode, "main:7", "--activations", "5000", "--shallow"]);
         assert!(
             !limited.status.success() && text(&limited).contains("shallow"),
@@ -3159,4 +3170,25 @@ theorem make_outer_first[O, M](i: Inner[O, M]) {
 }
 "#,
     );
+}
+
+#[test]
+fn fresh_search_rejects_ambiguous_cache_options() {
+    let f = Fixture::new("conflicting_search");
+    for flag in [
+        "--certs",
+        "--reverify",
+        "--cache",
+        "--filtered",
+        "--no-cache",
+        "--read-only",
+    ] {
+        let out = f.cli(&["verify", "--force-search", flag, "main"]);
+        assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    }
+    assert_eq!(
+        f.cli(&["verify", "--save-results", "main"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(f.cli(&["reprove", "main"]).status.code(), Some(2));
 }

@@ -90,38 +90,6 @@ enum Command {
         #[arg(long)]
         line: Option<u32>,
     },
-    /// Search for fresh proofs. Saving the results requires --save-results.
-    Reprove {
-        /// Restrict one selected line to the given one-based obligation.
-        #[arg(long)]
-        goal: Option<std::num::NonZeroUsize>,
-        /// Save checked certificates for whole modules after successful search.
-        #[arg(long = "save-results")]
-        save_results: bool,
-        target: Option<String>,
-        position: Option<u32>,
-        /// Stop after the first unsuccessful goal.
-        #[arg(long)]
-        fail_fast: bool,
-        /// Restrict new proof searches to shallow inferences.
-        #[arg(long)]
-        shallow: bool,
-
-        /// Show activated clauses and the final contradiction for one source line.
-        #[arg(long)]
-        verbose: bool,
-        /// Show the detailed derivation found for a single goal.
-        #[arg(long)]
-        print_proof: bool,
-        /// Limit nonfactual activations in each full search.
-        #[arg(long,value_name="COUNT",value_parser=clap::value_parser!(i32).range(1..))]
-        activations: Option<i32>,
-        /// Override the time allowed for each full proof search.
-        #[arg(long, value_name = "SECONDS")]
-        timeout: Option<f32>,
-        #[arg(long, requires = "target")]
-        line: Option<u32>,
-    },
     /// Check saved proofs without running search.
     #[command(visible_alias = "check")]
     Reverify {
@@ -334,40 +302,6 @@ fn main() -> ExitCode {
                     eprintln!("{message}");
                     ExitCode::FAILURE
                 }
-            };
-        }
-        Some(Command::Reprove {
-            goal,
-            save_results,
-            mut target,
-            position,
-            fail_fast,
-            timeout,
-            activations,
-            shallow,
-            verbose,
-            print_proof,
-            line,
-        }) => {
-            let (line, end) = parse_location(&mut target, position, line);
-            let verifier = args
-                .verification
-                .reprove(target)
-                .with_reprove_output(save_results)
-                .with_goal_index(goal)
-                .with_range_end(end)
-                .with_fail_fast(fail_fast)
-                .with_shallow(shallow)
-                .with_activation_trace(verbose)
-                .with_found_proof(print_proof)
-                .with_activations(activations)
-                .with_timeout(timeout);
-            return match line {
-                Some(line) => verifier
-                    .with_line(line)
-                    .with_print_proof(!print_proof)
-                    .run(),
-                None => verifier.run(),
             };
         }
         Some(Command::Reverify {
