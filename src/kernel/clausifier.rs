@@ -281,6 +281,21 @@ impl<'a> Clausifier<'a> {
         use crate::elaborator::to_term::Formula;
         use crate::kernel::logic::Logic;
         match Formula::view(value) {
+            #[cfg(feature = "kfc")]
+            Formula::Connective(Logic::Eq, left, inverted, right)
+                if matches!(
+                    (left, right),
+                    (AcornValue::ForAll(..), AcornValue::Bool(true))
+                        | (AcornValue::Bool(true), AcornValue::ForAll(..))
+                ) =>
+            {
+                let all = if matches!(left, AcornValue::ForAll(..)) {
+                    left
+                } else {
+                    right
+                };
+                self.branch_cnf(all, negate ^ inverted)
+            }
             Formula::Connective(Logic::Eq, left, inverted, right) => {
                 if AcornValue::compare_match_arms(left, right)
                     || !left.is_bool_type() && value.contains_match()
@@ -1759,4 +1774,23 @@ fn mixed_universal_clauses_keep_the_guard_on_the_conclusion() {
         assert!(rows[..2].iter().any(Clause::has_any_variable));
         assert!(rows[..2].iter().all(Clause::has_synthetic));
     }
+}
+
+#[cfg(feature = "kfc")]
+#[test]
+fn a_closed_singleton_round_trips_without_opening_the_clause() {
+    use crate::elaborator::to_term::{literal_value, quote, to_term};
+    let all = AcornValue::forall(
+        vec![AcornType::Bool],
+        AcornValue::Variable(0, AcornType::Bool),
+    );
+    let marker = literal_value(all.clone());
+    let quoted = quote(&to_term(&marker).unwrap()).unwrap();
+    let mut k = KernelContext::new();
+    let bare = Clausifier::new(&mut k).fact_clauses(&all).unwrap();
+    assert!(bare[0].has_any_variable());
+    let closed = Clausifier::new(&mut k).fact_clauses(&quoted).unwrap();
+    let conclusion = closed.last().unwrap();
+    assert!(!conclusion.has_any_variable());
+    assert!(conclusion.has_synthetic());
 }
