@@ -1097,7 +1097,11 @@ impl AcornValue {
             }
             AcornValue::Lambda(args, value) => {
                 let new_stack_size = stack_size + args.len() as AtomId;
-                AcornValue::Lambda(args, Box::new(value.expand_lambdas(new_stack_size)))
+                let body = value.expand_lambdas(new_stack_size);
+                if let Some(short) = Self::eta_prefix(&args, &body, stack_size) {
+                    return short;
+                }
+                AcornValue::Lambda(args, Box::new(body))
             }
             AcornValue::IfThenElse(cond, if_value, else_value) => AcornValue::IfThenElse(
                 Box::new(cond.expand_lambdas(stack_size)),
@@ -2111,4 +2115,69 @@ fn compare_nested_lambda_types_after_flattening() {
         ty.clone()
     )));
     assert!(!value.is_type(&AcornType::functional(vec![ty.clone()], ty)));
+}
+
+impl AcornValue {
+    // A forwarded suffix can span several applications. Restrict the
+    // retained prefix to terms without binders so it needs no reindexing.
+    fn eta_prefix(types: &[AcornType], body: &Self, start: AtomId) -> Option<Self> {
+        let mut current = body;
+        let mut suffix = types.len();
+        while suffix > 0 {
+            let Self::Application(call) = current else {
+                return None;
+            };
+            let count = suffix.min(call.args.len());
+            let (prefix, tail) = call.args.split_at(call.args.len() - count);
+            suffix -= count;
+            for (i, arg) in tail.iter().enumerate() {
+                if !matches!(arg, Self::Variable(id,ty) if usize::from(*id)==usize::from(start)+suffix+i && ty==&types[suffix+i])
+                {
+                    return None;
+                }
+            }
+            current = &call.function;
+            if suffix == 0 {
+                let mut captures = |v: &Self| {
+                    matches!(v,Self::Variable(id,_) if *id>=start)
+                        || matches!(
+                            v,
+                            Self::Lambda(..)
+                                | Self::ForAll(..)
+                                | Self::Exists(..)
+                                | Self::Match(..)
+                        )
+                };
+                if current.visit_until(&mut captures)
+                    || prefix.iter().any(|v| v.visit_until(&mut captures))
+                {
+                    return None;
+                }
+                let f = Self::apply(current.clone(), prefix.to_vec());
+                let ty = AcornType::functional(types.to_vec(), body.get_type());
+                return f.is_type(&ty).then_some(f);
+            }
+        }
+        None
+    }
+}
+
+#[test]
+fn eta_reduction_drops_only_a_forwarded_suffix() {
+    let b = AcornType::Bool;
+    let x = |i| AcornValue::Variable(i, AcornType::Bool);
+    let f = AcornValue::constant(
+        crate::module::ModuleId(2),
+        "op".into(),
+        vec![],
+        AcornType::functional(vec![b.clone(); 2], b.clone()),
+    );
+    let forward = |a, c| AcornValue::apply(AcornValue::apply(f.clone(), vec![a]), vec![c]);
+    let both = |v| AcornValue::lambda(vec![b.clone(); 2], v);
+    assert_eq!(both(forward(x(0), x(1))).expand_lambdas(0), f);
+    for body in [forward(x(1), x(0)), forward(x(0), x(0))] {
+        assert_eq!(both(body.clone()).expand_lambdas(0), both(body));
+    }
+    let captured = AcornValue::lambda(vec![b], forward(x(0), x(0)));
+    assert_eq!(captured.clone().expand_lambdas(0), captured);
 }
