@@ -829,7 +829,7 @@ fn conditional_head_and_argument_are_independent() {
     );
     let app = AcornValue::apply(head, vec![arg]);
     n.register_value(&app, NewConstantType::Global).unwrap();
-    let Branching::If(heads) = Conversion::proof(&n).term_with_bindings(&app, &[]).unwrap() else {
+    let Branching::If(heads) = Clausifier::proof(&n).term_with_bindings(&app, &[]).unwrap() else {
         panic!()
     };
     let (Branching::If(left), Branching::If(right)) = (heads.1, heads.2) else {
@@ -858,7 +858,7 @@ fn nested_term_branches_keep_their_own_guards() {
     let x = AcornValue::Bool(true);
     let choose = |b| AcornValue::IfThenElse(Box::new(x.clone()), Box::new(b), Box::new(x.clone()));
     let nested = choose(choose(x.clone()));
-    let Branching::If(branch) = Conversion::proof(&n)
+    let Branching::If(branch) = Clausifier::proof(&n)
         .term_with_bindings(&nested, &[])
         .unwrap()
     else {
@@ -950,7 +950,7 @@ fn negated_quantifiers_exchange_roles_without_leaking_binders() {
     assert!(!lit.positive);
     assert_eq!(lit.left.head(), Atom::Variable(0));
     assert!(n.proof_condition(&forall).is_err());
-    let clauses = Conversion::new(&mut n).clauses(&forall).unwrap();
+    let clauses = Clausifier::new(&mut n).clauses(&forall).unwrap();
     let lit = &clauses[0].literals[0];
     assert!(!lit.positive);
     assert_eq!(
@@ -1307,7 +1307,7 @@ fn two_partial_applications_retain_their_typed_equality() {
         n.normalize_value(&value, NewConstantType::Disallowed)
             .unwrap()
     );
-    assert_eq!(result[1..], Conversion::proof(&n).clauses(&value).unwrap());
+    assert_eq!(result[1..], Clausifier::proof(&n).clauses(&value).unwrap());
 }
 #[test]
 fn pointwise_expansion_and_function_equality_have_distinct_uses() {
@@ -1320,9 +1320,9 @@ fn pointwise_expansion_and_function_equality_have_distinct_uses() {
         |name: &str| AcornValue::constant(ModuleId(2), name.into(), vec![], signature.clone());
     let value = AcornValue::equals(term("f"), term("g"));
     let mut n = Normalizer::new();
-    assert!(Conversion::proof(&n).clauses(&value).is_err());
+    assert!(Clausifier::proof(&n).clauses(&value).is_err());
     n.register_value(&value, NewConstantType::Global).unwrap();
-    let direct = Conversion::proof(&n).clauses(&value).unwrap();
+    let direct = Clausifier::proof(&n).clauses(&value).unwrap();
     let expanded = n.convert_then_normalize(&value, false.into()).unwrap();
     assert_eq!((direct.len(), expanded.len()), (1, 1));
     assert!(!direct[0].has_any_variable());

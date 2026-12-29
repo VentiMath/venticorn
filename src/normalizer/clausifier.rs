@@ -1,4 +1,7 @@
 // Modified for Venticorn.
+//! One clausifier owns the local variable stack and accumulated
+//! definitions for a single conversion. Only the facts constructor can
+//! allocate symbols. Proof decoding borrows a read-only context.
 use super::*;
 
 use crate::cnf::Cnf;
@@ -26,7 +29,7 @@ impl Symbols<'_> {
 
 /// One stack slot per source binder. Variable IDs remain fresh across sibling
 /// branches because distribution may put both branches in the same clause.
-pub(super) struct Conversion<'a> {
+pub(super) struct Clausifier<'a> {
     symbols: Symbols<'a>,
     stack: Vec<Term>,
     // An argument can itself be a variable. Only universal binders supply
@@ -43,7 +46,7 @@ pub(super) struct Conversion<'a> {
     lambdas: Vec<(AcornValue, Vec<Term>, Term)>,
 }
 
-impl<'a> Conversion<'a> {
+impl<'a> Clausifier<'a> {
     pub(super) fn new(symbols: &'a mut Normalizer) -> Self {
         Self::with_symbols(Symbols::Facts(symbols))
     }
@@ -845,7 +848,7 @@ impl<'a> Conversion<'a> {
 #[test]
 fn failed_quantifiers_restore_the_binding_stack() {
     let n = Normalizer::new();
-    let mut cv = Conversion::proof(&n);
+    let mut cv = Clausifier::proof(&n);
     let invalid = AcornValue::Variable(1, AcornType::Bool);
     assert!(cv
         .quantified(&[AcornType::Bool], &invalid, true, false)
@@ -901,7 +904,7 @@ fn lambda_in_a_term_position_preserves_the_outer_binding() {
     let apply = AcornValue::apply(AcornValue::lambda(vec![b.clone()], body), vec![v(0)]);
 
     let x = Term::atom(Term::new_true().get_term_type(), Atom::Variable(0));
-    let mut c = Conversion::proof(&n);
+    let mut c = Clausifier::proof(&n);
     let term = c
         .term_with_bindings(&apply, std::slice::from_ref(&x))
         .unwrap();
@@ -930,7 +933,7 @@ fn curried_application_reduces_before_term_assembly() {
     let pick = AcornValue::apply(first, vec![AcornValue::Variable(0, b)]);
     let app = AcornValue::apply(pick, vec![AcornValue::Bool(true)]);
     let x = Term::atom(Term::new_true().get_term_type(), Atom::Variable(2));
-    let term = Conversion::proof(&n)
+    let term = Clausifier::proof(&n)
         .term_with_bindings(&app, std::slice::from_ref(&x))
         .unwrap();
     assert_eq!(term, Branching::Plain(x));
@@ -940,7 +943,7 @@ fn curried_application_reduces_before_term_assembly() {
 #[test]
 fn witness_dependencies_exclude_an_alias_of_a_universal() {
     let mut n = Normalizer::new();
-    let mut c = Conversion::new(&mut n);
+    let mut c = Clausifier::new(&mut n);
     c.push_universals(&[AcornType::Bool]).unwrap();
     c.stack.push(c.stack[0].clone());
     c.push_witnesses(&[AcornType::Bool]).unwrap();
@@ -955,7 +958,7 @@ fn witness_dependencies_exclude_an_alias_of_a_universal() {
 #[test]
 fn witness_group_does_not_extend_its_own_scope() {
     let mut n = Normalizer::new();
-    let mut c = Conversion::new(&mut n);
+    let mut c = Clausifier::new(&mut n);
     c.push_universals(&[AcornType::Bool]).unwrap();
     let w = c
         .make_witnesses(&[AcornType::Bool, AcornType::Bool])
@@ -971,7 +974,7 @@ fn witness_group_does_not_extend_its_own_scope() {
 #[test]
 fn lambda_aliases_leave_scope_even_on_failure() {
     let n = Normalizer::new();
-    let mut c = Conversion::proof(&n);
+    let mut c = Clausifier::proof(&n);
     let b = AcornType::Bool;
     let app = AcornValue::apply(
         AcornValue::lambda(vec![b.clone()], AcornValue::Variable(1, b)),
@@ -994,7 +997,7 @@ fn a_signed_lambda_result_cannot_be_used_as_an_unsigned_argument() {
         )))),
         vec![AcornValue::Bool(true)],
     );
-    let mut c = Conversion::proof(&n);
+    let mut c = Clausifier::proof(&n);
     assert_eq!(c.cnf(&inner).unwrap(), Cnf::false_value());
     assert_eq!(c.term_cnf(&inner, true).unwrap(), Cnf::true_value());
     assert!(c.branching_term(&inner).is_err());
@@ -1013,7 +1016,7 @@ fn lambda_parameters_are_bound_simultaneously() {
         vec![v(1), v(0)],
     );
     let x = |i| Term::atom(Term::new_true().get_term_type(), Atom::Variable(i));
-    let mut c = Conversion::proof(&n);
+    let mut c = Clausifier::proof(&n);
     let args = [x(4), x(3)];
     let tree = c.term_with_bindings(&app, &args).unwrap();
     assert_eq!(
@@ -1087,7 +1090,7 @@ fn predicate_comparison_matches_explicit_expansion() {
 #[test]
 fn invalid_application_shapes_return_errors_before_lowering() {
     let n = Normalizer::new();
-    let mut c = Conversion::proof(&n);
+    let mut c = Clausifier::proof(&n);
     let truth = AcornValue::Bool(true);
     let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
     let head = AcornValue::Variable(0, ty);
@@ -1138,7 +1141,7 @@ fn external_arguments_contribute_distinct_typed_variable_heads() {
     let x = Term::atom(id, Atom::Variable(1));
     let f = Term::atom(ty, Atom::Variable(3));
     let app = Term::new(id, ty, f.head(), vec![x.clone()]);
-    let mut c = Conversion::new(&mut n);
+    let mut c = Clausifier::new(&mut n);
     c.term_with_bindings(&AcornValue::Bool(true), &[app, x.clone()])
         .unwrap();
     assert_eq!(c.external_width + c.declared.len(), 4);
@@ -1188,7 +1191,7 @@ fn predicate_lambdas_compare_at_one_shared_input() {
 fn scoped_witness_retains_nonconsecutive_outer_variables() {
     let mut n = Normalizer::new();
     let b = AcornType::Bool;
-    let mut c = Conversion::new(&mut n);
+    let mut c = Clausifier::new(&mut n);
     c.push_universals(std::slice::from_ref(&b)).unwrap();
     c.push_universals(std::slice::from_ref(&b)).unwrap();
     c.restore_scope(1);

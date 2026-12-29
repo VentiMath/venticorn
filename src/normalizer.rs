@@ -48,8 +48,8 @@ impl SignedTerm {
     }
 }
 
-mod conversion;
-use conversion::Conversion;
+mod clausifier;
+use clausifier::Clausifier;
 
 #[derive(Debug)]
 pub enum Normalization {
@@ -572,7 +572,7 @@ impl Normalizer {
         if !matches!(value, AcornValue::IfThenElse(..)) {
             return Ok(None);
         }
-        let mut conversion = Conversion::proof(self);
+        let mut conversion = Clausifier::proof(self);
         let Branching::If(branch) = conversion.term_with_bindings(value, stack)? else {
             return Ok(None);
         };
@@ -778,13 +778,13 @@ impl Normalizer {
     /// Decode an evaluated proof condition with no authority to declare symbols.
     pub(crate) fn proof_condition(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
         Self::validate_statement(value)?;
-        Conversion::proof(self).clauses(value)
+        Clausifier::proof(self).clauses(value)
     }
 
     /// Sort for matching, without removing duplicate or reflexive literals.
     pub(crate) fn proof_clauses(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
         Self::validate_statement(value)?;
-        Ok(Conversion::proof(self)
+        Ok(Clausifier::proof(self)
             .cnf(value)?
             .into_iter()
             .map(|mut literals| {
@@ -801,7 +801,7 @@ impl Normalizer {
         if !value.is_bool_type() {
             return Err("a clause must be Boolean".into());
         }
-        let mut clauses = Conversion::proof(self).cnf(value)?.into_iter();
+        let mut clauses = Clausifier::proof(self).cnf(value)?.into_iter();
         if clauses.len() != 1 {
             return Err("expected a single clause".into());
         }
@@ -814,7 +814,7 @@ impl Normalizer {
     /// their literal positions. Each conjunct may bind its own variables.
     pub fn clauses_from_value(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
         Self::validate_statement(value)?;
-        Ok(Conversion::proof(self)
+        Ok(Clausifier::proof(self)
             .cnf(value)?
             .into_iter()
             .map(|literals| Clause { literals })
@@ -847,7 +847,7 @@ impl Normalizer {
         // drops an unused argument or expands a partial application.
         self.register_value(value, policy)?;
         // Reduce explicit calls before comparison introduces new arguments.
-        // Conversion reduces calls introduced by pointwise comparison in scope.
+        // Clausifier reduces calls introduced by pointwise comparison in scope.
         let expanded;
         let value = if value.contains_lambda() {
             expanded = value.clone().expand_lambdas(0);
@@ -857,7 +857,7 @@ impl Normalizer {
         };
         // Lower choices only once their surrounding binders are in scope.
         let start = self.map.synthetic_types().len();
-        let result = Conversion::new(self).fact_clauses(value);
+        let result = Clausifier::new(self).fact_clauses(value);
         match result {
             Ok(clauses) => Ok((clauses, start..self.map.synthetic_types().len())),
             Err(error) => {
