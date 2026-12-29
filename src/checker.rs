@@ -866,9 +866,13 @@ impl Checker {
         // A direct step may mention a parameter that occurs only in the
         // goal. Make its identity available without assuming its truth or
         // allocating any of the goal's existential witnesses.
-        symbols
-            .register_goal_constants(negated)
-            .map_err(CheckError::Normalization)?;
+        // Pure refutations register these same occurrences during
+        // counterexample lowering, before their first submitted line.
+        if direct || proof.direct.is_some_and(|lines| !lines.is_empty()) {
+            symbols
+                .register_goal_constants(negated)
+                .map_err(CheckError::Normalization)?;
+        }
         let mut make_scope = Some(make_scope);
         let mut lexical_scope = None;
         let mut submitted = std::collections::HashSet::new();
