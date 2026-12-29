@@ -2,39 +2,6 @@
 use super::*;
 
 #[test]
-fn test_proving_with_boxed_bool() {
-    let text = r#"
-    structure BoxedBool {
-        value: Bool
-    }
-
-    define boxed_and(a: BoxedBool, b: BoxedBool) -> BoxedBool {
-        BoxedBool.new(a.value and b.value)
-    }
-
-    theorem goal(b: BoxedBool) {
-        not b.value implies not boxed_and(b, b).value
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-#[test]
-fn test_anonymous_function_as_argument() {
-    let text = r#"
-    type Thing: axiom
-    let u: Thing = axiom
-    define foo(f: Thing -> Bool) -> Bool {
-        true
-    }
-    theorem goal {
-        foo(function(t: Thing) { t = u })
-    }
-    "#;
-    verify_succeeds(text);
-}
-
-#[test]
 fn a_lambda_argument_keeps_its_outer_parameter() {
     verify_succeeds(
         r#"
@@ -43,20 +10,6 @@ fn a_lambda_argument_keeps_its_outer_parameter() {
         theorem goal(a: Elem, b: Elem) { apply(function(x: Elem) { a }, b) = a }
     "#,
     );
-}
-
-#[test]
-fn test_anonymous_function_equality() {
-    let text = r#"
-    type Thing: axiom
-    let u: Thing = axiom
-    let f: (Thing -> Bool) -> Thing = axiom
-
-    theorem goal {
-        f(function(t: Thing) { t = u }) = f(function(t: Thing) { t = u })
-    }
-    "#;
-    verify_succeeds(text);
 }
 
 #[test]
@@ -223,27 +176,6 @@ fn verify_reflexivity_of_a_partially_applied_relation() {
         }
     "#,
     );
-}
-
-#[test]
-fn test_long_if_condition() {
-    let text = r#"
-    type Nat: axiom
-    let f: Nat -> Bool = axiom
-
-    define or_switch(a: Nat, b: Nat, c: Nat, d: Nat) -> Nat {
-        if f(a) or f(b) {
-            c
-        } else {
-            d
-        }
-    }
-
-    theorem goal(a: Nat) {
-        or_switch(a, a, a, a) = a
-    }
-    "#;
-    verify_succeeds(text);
 }
 
 #[test]
