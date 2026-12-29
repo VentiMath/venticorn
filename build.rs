@@ -17,7 +17,37 @@ fn source_files(directory: &Path, paths: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+fn embedded_library() {
+    let dir = Path::new("vscode/extension/acornlib");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut names = fs::read_dir(dir)
+        .expect("read bundled library")
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".ac") || matches!(name.as_str(), "LICENSE" | "NOTICE"))
+        .collect::<Vec<_>>();
+    names.sort();
+    for required in ["nat.ac", "LICENSE", "NOTICE"] {
+        assert!(
+            names.iter().any(|s| s == required),
+            "missing library file {required}"
+        );
+    }
+    let mut source = String::from("&[\n");
+    for name in names {
+        let path = dir.join(&name);
+        assert!(path.symlink_metadata().unwrap().is_file());
+        source.push_str(&format!(
+            "({name:?},include_bytes!({:?}) as &[u8]),\n",
+            path.canonicalize().unwrap()
+        ));
+    }
+    source.push(']');
+    let out = env::var_os("OUT_DIR").unwrap();
+    fs::write(Path::new(&out).join("library.rs"), source).unwrap();
+}
+
 fn main() {
+    embedded_library();
     let mut hash = Sha256::new();
     frame(&mut hash, b"venticorn:compiled-checker:v1");
     let mut files = vec![
