@@ -79,12 +79,44 @@ fn a_disjunction_of_conjunctions_preserves_both_alternatives() {
     let mut clauses = |value: &V| normalizer.normalize_value(value, false).unwrap();
     let positive = clauses(&claim);
     let negative = clauses(&claim.negate());
-    assert_eq!(positive.len(), 4);
+    // Two shared Boolean definitions and their outer disjunction.
+    // Every assignment to the four inputs must have exactly one
+    // extension to the two helpers if it satisfies the original formula,
+    // and no extension otherwise.
+    assert_eq!(positive.len(), 7);
     assert_eq!(negative.len(), 2);
-    for (left, right) in [(&a, &c), (&b, &c), (&a, &d), (&b, &d)] {
-        let expected = clauses(&V::or(left.clone(), right.clone()));
-        assert_eq!(expected.len(), 1);
-        assert!(positive.contains(&expected[0]));
+    let inputs = [&a, &b, &c, &d].map(|v| clauses(v)[0].literals[0].left.clone());
+    let mut helpers = Vec::new();
+    for literal in positive.iter().flat_map(|row| &row.literals) {
+        assert!(literal.is_boolean());
+        let t = &literal.left;
+        if !inputs.contains(t) && !helpers.contains(t) {
+            assert!(t.has_synthetic());
+            helpers.push(t.clone());
+        }
+    }
+    assert_eq!(helpers.len(), 2);
+    for mask in 0u8..16 {
+        let extensions = (0u8..4)
+            .filter(|&bits| {
+                let assignment = mask | bits << 4;
+                positive.iter().all(|row| {
+                    row.literals.iter().any(|lit| {
+                        let index = inputs
+                            .iter()
+                            .chain(helpers.iter())
+                            .position(|t| t == &lit.left)
+                            .unwrap();
+                        (assignment & (1 << index) != 0) == lit.positive
+                    })
+                })
+            })
+            .count();
+        assert_eq!(
+            extensions,
+            usize::from(mask & 3 == 3 || mask & 12 == 12),
+            "inputs {mask:04b}"
+        );
     }
     for (left, right) in [(a, b), (c, d)] {
         let expected = clauses(&V::or(left.negate(), right.negate()));
