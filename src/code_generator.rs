@@ -1201,3 +1201,33 @@ fn parenthesize_conditional_operands_and_read_them_back() {
         assert_eq!(read(&code), value);
     }
 }
+
+#[test]
+fn function_examples_use_only_their_inputs_or_closed_results() {
+    let mut env = crate::environment::Environment::new_test();
+    let t = env.bindings.add_arbitrary_type("T");
+    let u = env.bindings.add_arbitrary_type("U");
+    let project = crate::project::Project::new_mock();
+    let mut kernel = crate::kernel::kernel_context::KernelContext::new();
+    for ty in [
+        AcornType::functional(vec![t.clone()], AcornType::Bool),
+        AcornType::functional(vec![u.clone(), t.clone()], t.clone()),
+    ] {
+        let v = env.bindings.find_inhabitant(&ty).unwrap();
+        let term = kernel.proof_example(v.clone()).unwrap();
+        assert_eq!(term, kernel.proof_example(v.clone()).unwrap());
+        let code = env.bindings.value_to_code(&v).unwrap();
+        let expr = crate::expression::Expression::parse_value_string(&code).unwrap();
+        assert_eq!(
+            env.bindings
+                .evaluate_value(&expr, Some(&ty), &project)
+                .unwrap(),
+            v
+        );
+    }
+    assert_eq!(kernel.witness_counts(), (0, 0));
+    assert!(env
+        .bindings
+        .find_inhabitant(&AcornType::functional(vec![t], u))
+        .is_none());
+}

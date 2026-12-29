@@ -5076,6 +5076,17 @@ impl BindingMap {
                 }
             }
         }
+        if let AcornType::Function(f) = ty {
+            // A projection needs no value of its input type. A constant
+            // function, in contrast, needs a closed value of the result type.
+            let body =
+                if let Some(index) = f.arg_types.iter().position(|t| t == f.return_type.as_ref()) {
+                    AcornValue::Variable(index.try_into().ok()?, f.arg_types[index].clone())
+                } else {
+                    self.construct_value(&f.return_type, names, path)?
+                };
+            return Some(AcornValue::lambda(f.arg_types.clone(), body));
+        }
         let origin = crate::token::TokenType::True.generate();
         // Prefer a provider without fields before attempting any recursive construction.
         let mut fields = Vec::new();

@@ -41,7 +41,7 @@ impl ProofChoices<'_> {
                         .1
                         .and_then(|bindings| bindings.find_inhabitant(signature))
                     {
-                        Some(value) => normalizer.to_mut().term_from_value(&value, true),
+                        Some(value) => normalizer.to_mut().proof_example(value),
                         None if cfg!(feature = "naw") && self.1.is_some() => {
                             Err(format!("missing concrete example of {signature}"))
                         }
