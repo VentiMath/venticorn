@@ -3271,3 +3271,22 @@ fn a_constant_function_with_an_explicit_example_replays() {
     "#;
     verify_succeeds(text);
 }
+
+#[test]
+fn pointwise_equality_of_binary_functions_is_provable() {
+    let p_text = r#"
+        type Nat: axiom
+        let f: (Nat, Nat) -> Nat = axiom
+        let g: (Nat, Nat) -> Nat = axiom
+
+        axiom results_equal(a: Nat, b: Nat) {
+            f(a, b) = g(a, b)
+        }
+
+        theorem goal {
+            f = g
+        }
+        "#;
+
+    verify_succeeds(p_text);
+}
