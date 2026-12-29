@@ -1099,6 +1099,23 @@ impl Checker {
         // Keep raw alternatives until proof matching has succeeded. A
         // discarded variable could require an inhabitant of an empty type.
         // Universal facts arrive with their own checked binder scope.
+        // Borrow the existing input for duplicate checks. A repeated ground
+        // unit has no new consequences. Keep variable reduction against
+        // later ground facts in the application checker.
+        if let [literal] = clause.literals.as_slice() {
+            if self.units.contains(literal) {
+                return;
+            }
+        }
+        if clause.has_any_variable()
+            && (self.indexed.contains(clause)
+                || self
+                    .inherited
+                    .as_ref()
+                    .is_some_and(|(_, index)| index.contains(clause)))
+        {
+            return;
+        }
         let mut input = clause.clone();
         if (input.len() > 1 || input.literals.first().is_some_and(|l| l.is_impossible()))
             && !input.has_any_variable()
@@ -1121,13 +1138,19 @@ impl Checker {
                 // removed uniformly for every substitution. A failed lookup
                 // (including a literal with variables) proves nothing.
                 if current.len() > 1 {
-                    let mut reduced = current.clone();
-                    reduced.literals.retain(|lit| {
-                        lit.has_any_variable() || self.graph.evaluate_literal(lit) != Some(false)
-                    });
-                    if reduced.len() < current.len() {
-                        reduced.normalize();
-                        pending.push((reduced, Simplified));
+                    let refuted = |lit: &crate::literal::Literal| {
+                        !lit.has_any_variable() && self.graph.evaluate_literal(lit) == Some(false)
+                    };
+                    if let Some(first) = current.literals.iter().position(refuted) {
+                        let mut kept = Vec::with_capacity(current.len() - 1);
+                        kept.extend_from_slice(&current.literals[..first]);
+                        kept.extend(
+                            current.literals[first + 1..]
+                                .iter()
+                                .filter(|lit| !refuted(lit))
+                                .cloned(),
+                        );
+                        pending.push((Clause::new(kept), Simplified));
                     }
                 }
                 if current.len() > 1 {
@@ -3173,4 +3196,19 @@ fn repeated_premises_allow_only_the_same_witness_condition() {
     check("let y: Bool satisfy { y }").unwrap();
     check("y").unwrap();
     assert!(check("not y").is_err());
+}
+
+#[test]
+fn repeated_inputs_preserve_distinct_branches_and_step_ids() {
+    let mut checker = Checker::new();
+    for input in ["c0", "not m1(x0, c0) or c1", "c1 or c2"] {
+        let row = Clause::parse(input);
+        checker.insert_clause(&row);
+        let next = checker.next;
+        checker.insert_clause(&row);
+        assert_eq!(checker.next, next);
+        assert!(!checker.has_contradiction());
+    }
+    checker.insert_clause(&Clause::parse("not c0"));
+    assert!(checker.has_contradiction());
 }
