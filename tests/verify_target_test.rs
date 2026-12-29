@@ -3263,6 +3263,14 @@ fn check_elaborates_pending_files_outside_the_verified_total() {
         "{}",
         text(&explicit)
     );
+    let search = f.cli(&["verify", path.to_str().unwrap()]);
+    assert_eq!(search.status.code(), Some(1), "{}", text(&search));
+    assert!(
+        text(&search).contains("1 searches performed")
+            && !text(&search).contains("pending goals elaborated"),
+        "{}",
+        text(&search)
+    );
     fs::write(&path, "theorem bad { unbound }").unwrap();
     assert_eq!(f.cli(&["check"]).status.code(), Some(1));
     assert!(f.cli(&["check", "ready"]).status.success());
