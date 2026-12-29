@@ -448,3 +448,11 @@ fn constructor_indices_follow_the_actual_argument_under_partial_application() {
     env.bad("let mismatch: Boxed[suc(n)] = second(n)(m)(val)");
     env.bad("let wrong: Boxed[suc(m)] = second(m)(n)(val)");
 }
+
+#[test]
+fn transport_hint_requires_matching_non_index_parameters() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom\nstructure Box[T, n: Nat] {\n value: T\n}\nlet m: Nat = axiom\nlet n: Nat = axiom\nlet x: Box[Bool, m] = axiom");
+    assert!(env.bad("let y: Box[Bool, n] = x").contains("transport"));
+    assert!(!env.bad("let y: Box[Nat, n] = x").contains("transport"));
+}
