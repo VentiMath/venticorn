@@ -8,7 +8,8 @@ use std::path::Path;
 // Covers the arrangement of saved proof obligations as well as the file inventory.
 // Explicit universal applications require a reader that can verify their premise.
 // Shared Boolean heads change the premises available to certificates.
-const VERSION: u32 = 4;
+// Explicit examples change which witness declarations a reader accepts.
+const VERSION: u32 = if cfg!(feature = "naw") { 5 } else { 4 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -155,7 +156,7 @@ mod tests {
         let hash = blake3::hash(b"source");
         let mut other = Manifest::new();
         other.insert("sample", hash).unwrap();
-        other.version = 3;
+        other.version = VERSION - 1;
         assert!(!Manifest::from_bytes(&other.to_bytes().unwrap())
             .unwrap()
             .matches_entry("sample", hash));
