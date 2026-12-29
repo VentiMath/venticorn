@@ -40,7 +40,7 @@ impl Clause {
 
     /// Preserve the variable slots shared across a group of clauses.
     /// Only a stand-alone clause can safely renumber its own variables.
-    pub fn new_without_normalizing_ids(literals: Vec<Literal>) -> Self {
+    fn new_without_normalizing_ids(literals: Vec<Literal>) -> Self {
         let mut clause = Self { literals };
         clause.clean_literals();
         clause
@@ -108,7 +108,7 @@ impl Clause {
     }
 
     /// Canonicalize a standalone clause after traces have consumed the raw positions.
-    pub fn normalize(&mut self) {
+    pub(crate) fn normalize(&mut self) {
         self.clean_literals();
         self.finish_normalization(None);
     }
@@ -165,7 +165,7 @@ impl Clause {
         (clause, trace.into_inner())
     }
 
-    pub fn normalize_with_trace(literals: Vec<Literal>) -> (Self, ClauseTrace) {
+    pub(crate) fn normalize_with_trace(literals: Vec<Literal>) -> (Self, ClauseTrace) {
         let mut trace = vec![LiteralTrace::Impossible; literals.len()];
 
         // Pair each literal with its initial index.
@@ -281,7 +281,7 @@ impl Clause {
     }
 
     /// Number variables by first occurrence and orient each literal.
-    pub fn normalize_var_ids(&mut self) {
+    pub(crate) fn normalize_var_ids(&mut self) {
         let mut ids = Vec::new();
         for literal in &mut self.literals {
             literal.normalize_var_ids(&mut ids);
@@ -289,7 +289,7 @@ impl Clause {
     }
 
     /// Pattern keys have already chosen a direction for each equality.
-    pub fn normalize_var_ids_no_flip(&mut self) {
+    pub(crate) fn normalize_var_ids_no_flip(&mut self) {
         let mut var_ids = Vec::new();
         for literal in &mut self.literals {
             literal.left.normalize_var_ids(&mut var_ids);
