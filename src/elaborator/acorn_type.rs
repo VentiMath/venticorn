@@ -55,7 +55,9 @@ impl UnresolvedType {
         if !ty.has_generic() {
             return Some(ty.clone());
         }
-        let actuals = self.params[..split]
+        // An annotation can mention earlier values as well as ordinary types.
+        // Never include this slot or a future argument in its substitution.
+        let actuals = self.params[..slot]
             .iter()
             .zip(args)
             .map(|(formal, actual)| (formal.name.clone(), actual.clone()))
@@ -108,7 +110,8 @@ impl PotentialType {
                     match (i.checked_sub(split), actual) {
                         (Some(_), AcornType::Index(v))
                             if Some(v.get_type()) == t.index_type(i, &params) => {}
-                        (Some(_), AcornType::Arbitrary(p)) if p.name.starts_with("$index.") => {}
+                        (Some(_), AcornType::Arbitrary(p) | AcornType::Variable(p))
+                            if p.name.starts_with("$index.") => {}
                         (None, AcornType::Index(_)) | (Some(_), _) => {
                             return Err(source.error("incorrect kind or type of family argument"))
                         }

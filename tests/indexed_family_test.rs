@@ -273,3 +273,16 @@ instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
     );
     assert_eq!(unions.len(), 1, "{}", law.value());
 }
+
+#[test]
+fn later_family_parameters_see_only_the_prefix() {
+    let mut e = Environment::new_test();
+    e.add("type Nat: axiom\ntype Fin[n: Nat]: axiom\nlet k: Nat = axiom\nlet j: Nat = axiom\nlet a: Fin[k] = axiom\nlet b: Fin[j] = axiom");
+    e.bad("type Future[x: Fin[n], n: Nat]: axiom");
+    e.bad("type Cycle[n: Fin[n]]: axiom");
+    e.add("type At[n: Nat, x: Fin[n]]: axiom\nlet val: At[k,a] = axiom");
+    e.bad("let wrong: At[j,a] = axiom");
+    e.bad("let wrong: At[k,b] = axiom");
+    e.bad("let leaked: Fin[n] = axiom");
+    e.add("let ok: At[j,b] = axiom");
+}
