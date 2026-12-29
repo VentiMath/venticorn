@@ -92,7 +92,7 @@ fn removing_later_explicit_false_rechecks_earlier_inconsistency_policy() {
     assert!(failed.events.iter().any(|event| event
         .diagnostic
         .as_ref()
-        .is_some_and(|d| d.message.contains("inconsistency"))));
+        .is_some_and(|d| d.message.contains("inconsistent assumptions"))));
 }
 
 #[test]
