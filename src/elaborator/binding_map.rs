@@ -5235,3 +5235,23 @@ fn a_binary_operation_does_not_supply_its_own_operands() {
     assert!(env.bindings.find_inhabitant(&t).is_none());
     assert!(!env.bindings.proof_scope().inhabited(&t));
 }
+
+#[test]
+fn constructor_fields_can_use_a_closed_predicate_over_an_unknown_domain() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("type Item: axiom\ninductive Family[T] {\n    make(T -> Bool)\n}\nlet inspect: Family[Item] -> Bool = axiom");
+    let AcornType::Function(f) = env.bindings.get_type_for_constant_name("inspect").unwrap() else {
+        panic!()
+    };
+    let ty = &f.arg_types[0];
+    let example = env.bindings.find_inhabitant(ty).unwrap();
+    assert_eq!(&example.get_type(), ty);
+    example.validate().unwrap();
+    let text = env.bindings.value_to_code(&example).unwrap();
+    let expr = crate::expression::Expression::parse_value_string(&text).unwrap();
+    let parsed = env
+        .bindings
+        .evaluate_value(&expr, Some(ty), &crate::project::Project::new_mock())
+        .unwrap();
+    assert_eq!(example, parsed);
+}
