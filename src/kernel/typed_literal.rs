@@ -64,6 +64,23 @@ impl Literal {
 
     /// Return the normalized literal and whether the input sides changed places.
     pub fn new_with_flip(positive: bool, left: Term, right: Term) -> (Literal, bool) {
+        // Substitution can move a Boolean argument into proposition
+        // position. Canonicalize false only at the root of either side.
+        // Nested occurrences still denote data, e.g. f(false).
+        let signed = |term: Term| {
+            if term.is_atomic()
+                && term.head() == Atom::Symbol(crate::atom::Symbol::False)
+                && term.get_term_type() == crate::term::BOOL
+                && term.get_head_type() == crate::term::BOOL
+            {
+                (Term::new_true(), true)
+            } else {
+                (term, false)
+            }
+        };
+        let (left, a) = signed(left);
+        let (right, b) = signed(right);
+        let positive = positive ^ a ^ b;
         let flipped = Self::needs_flip(&left, &right);
         let mut literal = Literal {
             positive,
@@ -452,4 +469,20 @@ fn stable_literal_order_compares_the_right_side_before_variable_ids() {
     assert_eq!(x.stable_cmp(&z), y.stable_cmp(&z));
     assert_ne!(x.stable_cmp(&z), Ordering::Equal);
     assert_ne!(x.cmp(&y), Ordering::Equal);
+}
+
+#[test]
+fn a_substituted_false_reverses_only_its_own_side() {
+    let no = Term::boolean_data(false);
+    let x = Term::atom(crate::term::BOOL, Atom::Variable(0));
+    assert_eq!(
+        Literal::equals(x.clone(), no.clone()),
+        Literal::negative(x.clone())
+    );
+    assert_eq!(
+        Literal::not_equals(no.clone(), x.clone()),
+        Literal::positive(x)
+    );
+    assert!(Literal::equals(no.clone(), no.clone()).is_true_value());
+    assert!(Literal::positive(no).is_false_value());
 }

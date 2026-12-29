@@ -2278,3 +2278,27 @@ fn default_target_and_parent_replay_the_same_certificate() {
         );
     }
 }
+
+#[test]
+fn verification_probe_stops_early_and_leaves_the_cache_alone() {
+    let f = Fixture::new("verification_probe");
+    fs::write(
+        f.0.join("library/pair.ac"),
+        "let p: Bool = axiom\ntheorem first { p }\ntheorem second { true }",
+    )
+    .unwrap();
+    for (fast, count) in [(true, 1), (false, 2)] {
+        let mut args = vec!["verify", "pair", "--no-cache-skip", "--no-write-cache"];
+        if fast {
+            args.push("--fail-fast");
+        }
+        let out = f.cli(&args);
+        assert!(!out.status.success());
+        assert!(
+            text(&out).contains(&format!("{count} searches performed")),
+            "{}",
+            text(&out)
+        );
+        assert!(!f.0.join("library/.venticorn-cache").exists());
+    }
+}

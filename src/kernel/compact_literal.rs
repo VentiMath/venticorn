@@ -32,7 +32,18 @@ impl ThinLiteral {
 
     /// Construct an ordered equality and report the change of direction.
     pub fn new_with_flip(positive: bool, left: ThinTerm, right: ThinTerm) -> (Self, bool) {
-        let mut result = Self::oriented(positive, left, right);
+        // Match typed literals after substituting a Boolean argument.
+        let signed = |term: ThinTerm| {
+            if term.is_atomic() && *term.get_head_atom() == Atom::Symbol(crate::atom::Symbol::False)
+            {
+                (ThinTerm::atom(Atom::True), true)
+            } else {
+                (term, false)
+            }
+        };
+        let (left, a) = signed(left);
+        let (right, b) = signed(right);
+        let mut result = Self::oriented(positive ^ a ^ b, left, right);
         let flipped = !result.is_normalized();
         if flipped {
             result.flip();
