@@ -1231,6 +1231,25 @@ impl Checker {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn only_generated_candidates_can_drop_an_unused_suffix() {
+        let mut project = Project::new_mock();
+        project.mock("/mock/main.ac", "theorem goal { true }\n");
+        let module = project.expect_ok("main");
+        let node = project
+            .get_env_by_id(module)
+            .unwrap()
+            .get_node_by_name("goal");
+        let lines = vec!["unknown_name".to_owned()];
+        let goal = node.goal().unwrap();
+        let submitted =
+            crate::certificate::Certificate::new(goal.name.clone(), Some(lines.clone()));
+        assert!(Checker::check_cert(&project, &node, &submitted).is_err());
+        let generated = Checker::finish_certificate(&project, &node, goal, lines, None).unwrap();
+        assert_eq!(generated.proof, Some(vec![]));
+        Checker::check_cert(&project, &node, &generated).unwrap();
+    }
+
+    #[test]
     fn minimize_only_valid_certificates() {
         let mut project = Project::new_mock();
         project.mock("/mock/main.ac", "theorem goal { true }\n");
