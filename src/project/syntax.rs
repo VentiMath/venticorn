@@ -9,10 +9,15 @@ pub(crate) struct ParsedSource {
     pub(crate) statements: Vec<Statement>,
     pub(crate) error: Option<elaboration::ElaborationError>,
     pub(crate) axiom: Option<Token>,
+    pub(crate) proof_marker: Option<Token>,
 }
 
 impl ParsedSource {
     pub(crate) fn parse(tokens: Vec<Token>) -> Self {
+        let proof_marker = tokens
+            .iter()
+            .find(|t| t.token_type == TokenType::By)
+            .cloned();
         let axiom = tokens
             .iter()
             .find(|t| t.token_type == TokenType::Axiom)
@@ -69,6 +74,7 @@ impl ParsedSource {
             statements,
             error,
             axiom,
+            proof_marker,
         }
     }
 }
