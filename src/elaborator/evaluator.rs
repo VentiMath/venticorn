@@ -1727,9 +1727,12 @@ impl<'ctx> Evaluator<'ctx> {
         use crate::acorn_type::FamilyParam;
         let mut names = HashSet::new();
         let mut values = false;
-        let mut scope = None;
+        let mut scope: Option<crate::binding_map::BindingMap> = None;
+        let has_values = expressions
+            .iter()
+            .any(|arg| arg.name.text().starts_with(char::is_lowercase));
         let mut result = Vec::with_capacity(expressions.len());
-        for expr in expressions {
+        for (pos, expr) in expressions.iter().enumerate() {
             let name = expr.name.text();
             if !names.insert(name) {
                 return Err(expr.error(if name.starts_with(char::is_lowercase) {
@@ -1743,23 +1746,28 @@ impl<'ctx> Evaluator<'ctx> {
                     .typeclass
                     .as_ref()
                     .ok_or_else(|| expr.error("expected a value parameter type"))?;
-                let ty = if result.is_empty() {
-                    self.evaluate_type(annotation)?
-                } else {
-                    let local = scope.get_or_insert_with(|| {
-                        let mut bindings = self.bindings.clone();
-                        for param in &result {
-                            if let FamilyParam::Type(p) = param {
-                                bindings.add_type_variable(&p.name, p.typeclass.clone());
-                            }
-                        }
-                        bindings
-                    });
-                    Evaluator::new(local, self.project).evaluate_type(annotation)?
-                };
-                // The formal can shadow a value from the surrounding module.
+                // Each annotation sees exactly the validated prefix. Use a
+                // private scope so a failed telescope cannot leak any names.
                 if self.bindings.index_binders.contains_key(name) {
                     return Err(expr.error("duplicate index binder"));
+                }
+                let ty = match scope.as_ref() {
+                    Some(local) => Evaluator::new(local, self.project).evaluate_type(annotation)?,
+                    None => self.evaluate_type(annotation)?,
+                };
+                if pos + 1 < expressions.len() {
+                    scope
+                        .get_or_insert_with(|| self.bindings.clone())
+                        .index_binders
+                        .insert(
+                            name.into(),
+                            (
+                                ty.clone(),
+                                AcornType::Variable(TypeParam::unconstrained(&format!(
+                                    "$index.{name}"
+                                ))),
+                            ),
+                        );
                 }
                 result.push(FamilyParam::Value {
                     name: name.into(),
@@ -1771,7 +1779,13 @@ impl<'ctx> Evaluator<'ctx> {
                     return Err(expr.error("type parameters must precede value parameters"));
                 }
                 let mut params = self.evaluate_type_params(std::slice::from_ref(expr))?;
-                result.push(FamilyParam::Type(params.remove(0)));
+                let param = params.remove(0);
+                if has_values {
+                    scope
+                        .get_or_insert_with(|| self.bindings.clone())
+                        .add_type_variable(&param.name, param.typeclass.clone());
+                }
+                result.push(FamilyParam::Type(param));
             }
         }
         Ok(result)
