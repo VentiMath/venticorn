@@ -73,3 +73,5 @@ pub mod logic;
 pub mod synthetic;
 
 pub(crate) mod clausifier;
+
+pub mod canonicalize;
