@@ -260,6 +260,14 @@ fn a_type_only_claim_uses_its_concrete_instance() {
     };
     assert_eq!(actual, expected);
     assert!(parse("function[T0] { flag[T0] }").is_err());
+    // Renaming an explicit type binder must select the same instance.
+    for formal in ["Local", "Element"] {
+        let line = format!("function[{formal}] {{ flag[{formal}] }}[Bool]");
+        let step =
+            Certificate::parse_statement(&line, &project, &mut scope, None, &mut symbols).unwrap();
+        assert!(matches!(step, ParsedStep::Claim(c) if c==expected));
+    }
+    assert!(parse("function[A] { flag[B] }[Bool]").is_err());
 }
 
 #[test]

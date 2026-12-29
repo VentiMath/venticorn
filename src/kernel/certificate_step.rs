@@ -122,3 +122,13 @@ fn reject_a_local_slot_even_inside_a_ground_looking_application() {
     bindings.set(0, crate::term::Term::parse("c1(x0)"));
     assert!(Application::new(&premise, &bindings).is_err());
 }
+
+#[test]
+fn sparse_claim_arguments_cannot_shift_a_surviving_slot() {
+    let premise = Clause::parse("c0(x0,x1)");
+    let mut args = crate::variable_map::VariableMap::new();
+    args.set(0, crate::term::Term::parse("c1"));
+    args.set(2, crate::term::Term::parse("c2"));
+    let claim = Application::new(&premise, &args).unwrap();
+    assert!(claim.specialize_for_display().is_err());
+}
