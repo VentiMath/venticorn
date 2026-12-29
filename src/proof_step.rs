@@ -379,7 +379,7 @@ impl ProofStep {
         }
         if target.truthiness != Truthiness::Counterfactual {
             if simplifying {
-                return if cfg!(feature = "dsr") { Deep } else { Fresh };
+                return Deep;
             }
             if pattern.truthiness == Truthiness::Factual
                 && target.truthiness == Truthiness::Hypothetical
@@ -1105,14 +1105,7 @@ fn reducing_a_premise_respects_the_rewrite_policy() {
     let mut target = ProofStep::mock("c1");
     target.truthiness = Truthiness::Hypothetical;
     let status = ProofStep::rewrite_status(1, &fact, 2, &target, true);
-    assert_eq!(
-        status,
-        if cfg!(feature = "dsr") {
-            Shallow::Deep
-        } else {
-            Shallow::Fresh
-        }
-    );
+    assert_eq!(status, Shallow::Deep);
 }
 
 #[test]
