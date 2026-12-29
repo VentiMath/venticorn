@@ -440,7 +440,8 @@ impl ThinClause {
         &self,
         k: &super::kernel_context::KernelContext,
     ) -> Result<(Self, super::trace::ClauseTrace), &'static str> {
-        let (c, trace) = crate::clause::Clause::normalize_with_trace(self.materialize(k)?.literals);
+        let crate::clause::NormalizedClauseTrace { clause: c, trace } =
+            crate::clause::Clause::normalize_with_trace(self.materialize(k)?.literals);
         Ok((Self::encode_result(c, k)?, trace))
     }
 }
