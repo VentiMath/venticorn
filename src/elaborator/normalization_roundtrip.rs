@@ -63,3 +63,13 @@ fn typed_terms_and_single_clauses_round_trip_through_source() {
           "forall(x: Item, y: Item) { f(y,x) != a or p(x) }"],
     );
 }
+
+#[test]
+fn source_type_parameters_keep_their_order_across_specialization() {
+    check_round_trips(
+        "type Alpha: axiom\ntype Beta: axiom\nlet a: Alpha = axiom\nlet b: Beta = axiom\ndefine left[X, Y](x: X, y: Y) -> X { x }",
+        &["a","b","left[Alpha, Beta]","left[Beta, Alpha]"],
+        &["left[Alpha, Beta](a, b)", "left[Beta, Alpha](b, a)"],
+        &["left[Alpha, Beta](a,b) = a","left[Beta, Alpha](b,a) = b"],
+    );
+}
