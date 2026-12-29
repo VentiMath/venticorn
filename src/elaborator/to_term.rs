@@ -385,9 +385,12 @@ fn normalize_boolean_terms(value: &mut Value) {
                 *value = std::mem::replace(inner.as_mut(), Bool(false));
             }
         }
-        Binary(_, x, y) => {
+        Binary(op, x, y) => {
             normalize_boolean_terms(x);
             normalize_boolean_terms(y);
+            if matches!(op, BinaryOp::Equals | BinaryOp::NotEquals) && **y < **x {
+                std::mem::swap(x, y);
+            }
         }
         IfThenElse(c, x, y) => {
             normalize_boolean_terms(c);
@@ -524,4 +527,11 @@ fn partially_applied_equality_closes_over_the_first_argument() {
             Value::lambda(vec![Type::Bool], Value::equals(var(0), var(1)))
         )
     );
+}
+
+#[test]
+fn reversed_equality_has_the_same_checked_boolean_form() {
+    let eq =
+        |a, b| quote(&to_term(&Value::equals(Value::Bool(a), Value::Bool(b))).unwrap()).unwrap();
+    assert_eq!(eq(true, false), eq(false, true));
 }
