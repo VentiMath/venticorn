@@ -57,16 +57,19 @@ fn nested_generic_calls_preserve_argument_types_across_instances() {
 }
 
 #[test]
-fn generic_theorem_references_keep_nested_quantifier_bindings() {
+fn generic_citations_keep_nested_quantifier_bindings() {
     let declarations = r#"
         theorem reflexive<T>(value: T) { value = value }
         theorem lifted<T>(outer: T, other: Bool) {
             forall(inner: Bool) { inner = inner and outer = outer }
         } by {
-            (forall(inner: Bool) { reflexive(inner) and reflexive(outer) })
+            forall(inner: Bool) {
+                reflexive(inner)
+                reflexive(outer)
+            }
         }
     "#;
-    let proof = "by { (forall(flag: Bool) { lifted(flag, false) }) }";
+    let proof = "by { forall(flag: Bool) { lifted(flag, false) } }";
     let outcomes = prove_all(&format!("{declarations}\ntheorem goal {{ true }} {proof}"));
     assert!(!outcomes.is_empty());
     assert!(outcomes.iter().all(|outcome| *outcome == Outcome::Success));
@@ -77,4 +80,40 @@ fn generic_theorem_references_keep_nested_quantifier_bindings() {
     assert!(outcomes[..outcomes.len() - 1]
         .iter()
         .all(|outcome| *outcome == Outcome::Success));
+}
+
+#[test]
+fn embedded_theorem_calls_are_not_implicit_evidence() {
+    let outcomes = prove_all(
+        r#"
+        theorem reflexive<T>(value: T) { value = value }
+        theorem goal<T>(outer: T) { outer = outer } by {
+            (forall(inner: Bool) { reflexive(inner) and reflexive(outer) })
+        }
+    "#,
+    );
+    assert_eq!(
+        outcomes,
+        [Outcome::Success, Outcome::Exhausted, Outcome::Success]
+    );
+}
+
+#[test]
+fn a_cited_declaration_preserves_its_outer_argument_under_a_new_binder() {
+    let source = r#"
+        theorem same<T>(outer: T) {
+            forall(flag: Bool) { outer = outer and flag = flag }
+        }
+        theorem relay<T>(other: Bool, outer: T) { same(outer) }
+    "#;
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", source);
+    let id = project.expect_ok("main");
+    let env = project.get_env_by_id(id).unwrap();
+    let claim = &env.nodes.last().unwrap().proposition().unwrap().value;
+    claim.validate().unwrap();
+    assert_eq!(
+        claim.to_string(),
+        "forall(x0: Bool, x1: T) { forall(x2: Bool) { ((x1 = x1) and (x2 = x2)) } }"
+    );
 }

@@ -3100,13 +3100,15 @@ impl BindingMap {
     /// Only the cited head may supply evidence. Arguments are ordinary terms.
     pub(crate) fn expand_citation(
         &self,
-        proposition: Proposition,
+        claim: &AcornValue,
         project: &Project,
-    ) -> Proposition {
+        depth: crate::atom::AtomId,
+    ) -> Option<AcornValue> {
         fn expand(
             bindings: &BindingMap,
             project: &Project,
             value: &AcornValue,
+            depth: crate::atom::AtomId,
         ) -> Option<AcornValue> {
             match value {
                 AcornValue::Constant(c) => {
@@ -3123,19 +3125,23 @@ impl BindingMap {
                     if pairs.len() != params.len() {
                         return None;
                     }
-                    Some(info.definition.as_ref()?.instantiate(&pairs))
+                    // Shift the closed definition past the caller's parameters.
+                    // The supplied arguments already live in that scope.
+                    Some(
+                        info.definition
+                            .as_ref()?
+                            .instantiate(&pairs)
+                            .insert_stack(0, depth),
+                    )
                 }
                 AcornValue::Application(app) => Some(AcornValue::apply(
-                    expand(bindings, project, &app.function)?,
+                    expand(bindings, project, &app.function, depth)?,
                     app.args.clone(),
                 )),
                 _ => None,
             }
         }
-        let Some(value) = expand(self, project, &proposition.value) else {
-            return proposition;
-        };
-        proposition.with_value(value.expand_lambdas(0))
+        Some(expand(self, project, claim, depth)?.expand_lambdas(depth))
     }
 
     ////////////////////////////////////////////////////////////////////////////////

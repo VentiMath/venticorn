@@ -65,14 +65,20 @@ fn prove(source: &str) -> Vec<Outcome> {
 }
 
 #[test]
-fn generic_theorem_expansion_preserves_distinct_outer_binders() {
+fn generic_citations_preserve_distinct_outer_binders() {
     let declarations = r#"
         type Item: axiom
         theorem reflexive<T>(value: T) { value = value }
         theorem wrapper(value: Bool) { reflexive(value) }
     "#;
-    let proof =
-        "by { (forall(item: Item) { forall(flag: Bool) { wrapper(flag) and reflexive(item) } }) }";
+    let proof = r#"by {
+        forall(item: Item) {
+            forall(flag: Bool) {
+                wrapper(flag)
+                reflexive(item)
+            }
+        }
+    }"#;
     let source =
         format!("{declarations}\ntheorem goal {{ forall(item: Item) {{ item = item }} }} {proof}");
     let outcomes = prove(&source);

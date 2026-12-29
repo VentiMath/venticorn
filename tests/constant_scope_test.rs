@@ -1,4 +1,4 @@
-// Modified for Venticorn: theorem expansion preserves surrounding binder identities.
+// Modified for Venticorn: explicit citation preserves surrounding binder identities.
 use venticorn::project::Project;
 use venticorn::prover::{Outcome, Prover};
 
@@ -24,19 +24,19 @@ fn outcomes(source: &str) -> Vec<Outcome> {
 }
 
 #[test]
-fn ordinary_theorem_expansion_preserves_heterogeneous_nested_binders() {
+fn ordinary_citations_preserve_heterogeneous_nested_binders() {
     let declarations = r#"
         type Item: axiom
         theorem reflexive(flag: Bool) { flag = flag }
         theorem wrapped(flag: Bool) { reflexive(flag) }
     "#;
-    let proof = "by { (forall(item: Item) { forall(flag: Bool) { wrapped(flag) } }) }";
+    let proof = "by { forall(item: Item) { forall(flag: Bool) { wrapped(flag) } } }";
     let source = format!("{declarations}\ntheorem goal {{ forall(item: Item) {{ forall(flag: Bool) {{ flag = flag }} }} }} {proof}");
-    assert_eq!(outcomes(&source), vec![Outcome::Success; 3]);
+    assert_eq!(outcomes(&source), vec![Outcome::Success; 2]);
     let false_source = format!("{declarations}\ntheorem goal {{ true = false }} {proof}");
     assert_eq!(
         outcomes(&false_source),
-        vec![Outcome::Success, Outcome::Success, Outcome::Exhausted]
+        vec![Outcome::Success, Outcome::Exhausted]
     );
 }
 #[test]

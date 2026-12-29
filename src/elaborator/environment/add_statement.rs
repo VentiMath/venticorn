@@ -679,6 +679,21 @@ impl Environment {
             return Err(statement.error("citations do not need proof blocks"));
         }
 
+        // Resolve a direct citation before wrapping declaration arguments in
+        // a forall. Check exported bounds on the instantiated statement.
+        let unbound_claim = if is_citation {
+            self.bindings
+                .expand_citation(
+                    &unbound_claim,
+                    project,
+                    AtomId::try_from(arg_types.len())
+                        .map_err(|_| ts.claim.error("too many inputs"))?,
+                )
+                .ok_or_else(|| ts.claim.error("could not instantiate the cited theorem"))?
+        } else {
+            unbound_claim
+        };
+
         let mut block_args = vec![];
         for (arg_name, arg_type) in arg_names.iter().zip(&arg_types) {
             block_args.push((arg_name.clone(), arg_type.clone()));
@@ -2354,6 +2369,20 @@ impl Environment {
                     .claim
                     .error("typeclass conditions must have values")
             })?;
+            // Earlier class laws are callable from this staged declaration.
+            let unbound_claim = if staged.bindings.is_citation(&unbound_claim, project) {
+                staged
+                    .bindings
+                    .expand_citation(
+                        &unbound_claim,
+                        project,
+                        AtomId::try_from(arg_types.len())
+                            .map_err(|_| condition.claim.error("too many inputs"))?,
+                    )
+                    .ok_or_else(|| condition.claim.error("could not instantiate the cited law"))?
+            } else {
+                unbound_claim
+            };
             let claim =
                 AcornValue::forall(arg_types.clone(), unbound_claim.clone()).genericize(&params);
             let definition = AcornValue::lambda(arg_types, unbound_claim).genericize(&params);
@@ -3164,7 +3193,11 @@ impl Environment {
         .map_err(|error| statement.error(&error))?;
         self.includes_explicit_false = proposition.value == AcornValue::Bool(false);
         if citation {
-            let proposition = self.bindings.expand_citation(proposition, project);
+            let value = self
+                .bindings
+                .expand_citation(&proposition.value, project, 0)
+                .ok_or_else(|| ps.claim.error("could not instantiate the cited theorem"))?;
+            let proposition = proposition.with_value(value);
             self.record_citation(statement);
             self.push_node(Node::structural(project, self, proposition));
             self.add_other_lines(statement);
