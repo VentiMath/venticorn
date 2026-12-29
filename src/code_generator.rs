@@ -796,8 +796,20 @@ impl<'a> CodeGenerator<'a> {
         let AcornValue::Lambda(params, body) = value else {
             return None;
         };
+        // A kernel round trip can split the two argument slots into
+        // nested lambdas. Only shorten references to these exact slots.
+        let pair;
+        let (params, body) = match (params.as_slice(), body.as_ref()) {
+            ([left], AcornValue::Lambda(rest, inner))
+                if self.explicit_members && rest.len() == 1 =>
+            {
+                pair = [left.clone(), rest[0].clone()];
+                (pair.as_slice(), inner.as_ref())
+            }
+            (args, body) => (args, body),
+        };
         let var = |expr: &AcornValue, offset: usize| matches!(expr,AcornValue::Variable(i,t) if usize::from(*i) == self.var_names.len()+offset && params.get(offset)==Some(t));
-        let token = match body.as_ref() {
+        let token = match body {
             AcornValue::Not(x) if params == &[AcornType::Bool] && var(x, 0) => TokenType::Not,
             AcornValue::Binary(op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Equals), x, y)
                 if params.len() == 2
