@@ -73,6 +73,7 @@ impl VerifierOutput {
 
 #[derive(Clone, Default)]
 struct RunOptions {
+    include_pending: bool,
     timing: bool,
     check_jobs: Option<std::num::NonZeroUsize>,
     strict: bool,
@@ -419,6 +420,16 @@ impl Verifier {
                 .map_err(|error| format!("error loading project: {}", error))?;
         }
 
+        if self.options.include_pending && self.options.line.is_none() {
+            if let Some(file) = self.target.as_ref().filter(|s| s.ends_with(".ac")) {
+                project
+                    .load_pending(Some(&start.join(file)))
+                    .map_err(|e| e.to_string())?;
+            } else if !targeted {
+                project.load_pending(None).map_err(|e| e.to_string())?;
+            }
+        }
+
         if targeted {
             if let Some((module, error)) = project.circular_import() {
                 return Err(format!(
@@ -599,6 +610,8 @@ impl PreparedVerification<'_> {
 
 #[derive(Default, clap::Args)]
 pub struct VerificationArgs {
+    #[clap(skip)]
+    include_pending: bool,
     /// Discover and check new proofs without using saved evidence.
     #[clap(long,conflicts_with_all=["cache","filtered","certs","verify","generate_training","no_cache","read_only","ignore_hash"])]
     force_search: bool,
@@ -810,6 +823,7 @@ impl VerificationArgs {
             target,
             generate_training: training_dir,
             verify: true,
+            include_pending: true,
             ..Self::default()
         }
     }
@@ -873,6 +887,7 @@ impl VerificationArgs {
         verifier.library = self.library;
         verifier.options.strict = self.strict;
         verifier.options.timing = self.timing;
+        verifier.options.include_pending = self.include_pending && self.generate_training.is_none();
         verifier.options.goal_index = self.goal;
         verifier.options.found_proof = self.print_proof;
         verifier.options.force_search = self.force_search;

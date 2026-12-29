@@ -950,6 +950,9 @@ impl std::ops::DerefMut for Builder<'_> {
 pub struct BuildMetrics {
     /// Loaded targets and complete modules that avoided search setup.
     pub modules_total: usize,
+    /// Pending workspace sources were elaborated without proof checking.
+    pub pending_modules: usize,
+    pub pending_goals: usize,
     pub modules_cached: usize,
     /// The total number of goals to be verified.
     /// Counted up during the loading phase.
@@ -1029,6 +1032,13 @@ impl BuildMetrics {
         writeln!(writer)?;
         if status.is_error() {
             return writeln!(writer, "Build failed.");
+        }
+        if self.pending_modules > 0 {
+            writeln!(
+                writer,
+                "{} pending goals elaborated in {} modules",
+                self.pending_goals, self.pending_modules
+            )?;
         }
         self.write_search_stats(writer)?;
         if status.is_good() {

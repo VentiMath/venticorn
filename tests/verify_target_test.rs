@@ -3234,3 +3234,34 @@ fn evaluation_skip_stops_at_a_declaration_and_rejects_bad_modes() {
         assert!(!f.cli(&["eval", "main", "--skip", bad]).status.success());
     }
 }
+
+#[test]
+fn check_elaborates_pending_files_outside_the_verified_total() {
+    let f = Fixture::new("check_pending");
+    let root = f.0.join("library");
+    fs::write(root.join("acorn.toml"), "").unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("src/ready.ac"), "theorem ready { true }").unwrap();
+    fs::create_dir_all(root.join("pending/more")).unwrap();
+    let path = root.join("pending/more/open.ac");
+    fs::write(&path, "theorem missing { false }").unwrap();
+    let seed = f.cli(&["verify", "--certs"]);
+    assert!(seed.status.success(), "{}", text(&seed));
+    let out = f.cli(&["check"]);
+    assert!(
+        out.status.success()
+            && text(&out).contains("1/1 OK")
+            && text(&out).contains("1 pending goals elaborated"),
+        "{}",
+        text(&out)
+    );
+    let explicit = f.cli(&["check", path.to_str().unwrap()]);
+    assert!(
+        explicit.status.success() && text(&explicit).contains("1 pending goals elaborated"),
+        "{}",
+        text(&explicit)
+    );
+    fs::write(&path, "theorem bad { unbound }").unwrap();
+    assert_eq!(f.cli(&["check"]).status.code(), Some(1));
+    assert!(f.cli(&["check", "ready"]).status.success());
+}
