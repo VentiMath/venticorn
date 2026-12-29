@@ -28,6 +28,16 @@ impl fmt::Display for Clause {
 }
 
 impl Clause {
+    /// Canonicalize a standalone copy without changing its source positions.
+    pub fn normalized(&self) -> Self {
+        Self::new(self.literals.clone())
+    }
+
+    /// Keep binder slots addressable by a separate substitution.
+    pub fn normalized_preserving_locals(&self) -> Self {
+        Self::new_without_normalizing_ids(self.literals.clone())
+    }
+
     /// Preserve the variable slots shared across a group of clauses.
     /// Only a stand-alone clause can safely renumber its own variables.
     pub fn new_without_normalizing_ids(literals: Vec<Literal>) -> Self {
@@ -1031,4 +1041,15 @@ fn eliminating_a_literal_keeps_the_types_of_reordered_binders() {
     assert!(ctx.types().contains(&BOOL));
     assert!(ctx.types().contains(&ClosedType::new(4)));
     trace.validate(&inputs, &clause);
+}
+
+#[test]
+fn cleaning_a_bound_row_keeps_sparse_slots() {
+    let row = Clause {
+        literals: vec![Literal::parse("c0(x7)"); 2],
+    };
+    let local = row.normalized_preserving_locals();
+    assert_eq!(local.literals, vec![Literal::parse("c0(x7)")]);
+    assert_eq!(local.normalized(), Clause::parse("c0(x0)"));
+    assert_eq!(row.len(), 2);
 }
