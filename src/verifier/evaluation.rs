@@ -63,6 +63,11 @@ struct Score {
 }
 impl Evaluation {
     pub fn run(&self, library: Option<&Path>) -> Result<(), String> {
+        let mut target = self.target.clone();
+        let (first, last) = parse_location(&mut target, None, None);
+        if first == Some(0) || last.is_some_and(|end| end < first.unwrap_or(1)) {
+            return Err("expected a positive line or ordered range".into());
+        }
         if !self.timeout.is_finite() || self.timeout <= 0.0 {
             return Err("expected a positive finite timeout".into());
         }
@@ -72,7 +77,7 @@ impl Evaluation {
             verify: false,
             check_hashes: false,
         };
-        let mut verifier = Verifier::with_config(config, self.target.clone(), false);
+        let mut verifier = Verifier::with_config(config, target, false);
         verifier.library = library.map(Path::to_owned);
         let start = std::env::current_dir().map_err(|e| e.to_string())?;
         let prepared = verifier.prepare(&start)?;
@@ -198,12 +203,22 @@ impl Evaluation {
             activation_limit: self.activations,
             shallow_only: self.shallow,
         };
+        let mut target_text = self.target.clone();
+        let (first, last) = parse_location(&mut target_text, None, None);
         for node in env.iter_goals() {
             let goal = node.goal()?;
             // Match repeated names by occurrence. Never feed a stored proof to search.
             let Some(cert) = saved.check_next(&goal.name, |_| Ok::<_, String>(()))? else {
                 continue;
             };
+            // Consume the occurrence even for a skipped line, so a later
+            // anonymous goal cannot accidentally inherit its predecessor's record.
+            if let Some(from) = first {
+                let line = goal.first_line + 1;
+                if line < from || line > last.unwrap_or(from) {
+                    continue;
+                }
+            }
             let Some(lines) = cert.proof else {
                 continue;
             };
@@ -266,4 +281,11 @@ fn evaluation_has_a_short_independent_deadline() {
             .timeout,
         2.5
     );
+}
+
+#[test]
+fn evaluation_target_splits_an_inclusive_range() {
+    let mut target = Some("group.laws:7-10".to_string());
+    assert_eq!(parse_location(&mut target, None, None), (Some(7), Some(10)));
+    assert_eq!(target.as_deref(), Some("group.laws"));
 }
