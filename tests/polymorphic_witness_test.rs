@@ -723,3 +723,38 @@ fn generic_witness_obligations_are_concrete_before_search() {
     assert!(goal.proposition.params.is_empty());
     assert_eq!(project.sync_build_report().status, BuildStatus::Good);
 }
+
+#[test]
+fn source_witnesses_in_a_universal_block_keep_their_parameter() {
+    assert_eq!(
+        check(
+            r#"
+        type Nat: axiom
+        let p: (Nat, Nat) -> Bool = axiom
+
+        theorem goal {
+            forall(big_n: Nat) {
+                exists(m: Nat) {
+                    p(big_n, m)
+                }
+            }
+            implies
+            forall(big_n: Nat) {
+                exists(m: Nat) {
+                    p(big_n, m)
+                }
+            }
+        } by {
+            forall(big_n: Nat) {
+                let m: Nat satisfy {
+                    p(big_n, m)
+                }
+
+                p(big_n, m)
+            }
+        }
+    "#
+        ),
+        BuildStatus::Good
+    );
+}
