@@ -3255,6 +3255,8 @@ fn check_elaborates_pending_files_outside_the_verified_total() {
         "{}",
         text(&out)
     );
+    let report = text(&out);
+    assert!(report.find("1/1 OK").unwrap() < report.find("pending goals elaborated").unwrap());
     let explicit = f.cli(&["check", path.to_str().unwrap()]);
     assert!(
         explicit.status.success() && text(&explicit).contains("1 pending goals elaborated"),
