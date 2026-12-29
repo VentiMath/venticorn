@@ -2917,6 +2917,106 @@ impl Environment {
         Ok(conditions)
     }
 
+    fn add_instance_scheme(
+        &mut self,
+        project: &mut Project,
+        instance: &crate::statement::InstanceStatement,
+        potential: PotentialType,
+    ) -> elaboration::Result<()> {
+        let site = &instance.type_name;
+        let PotentialType::Unresolved(family) = &potential else {
+            return Err(site.error("expected a parameterized datatype"));
+        };
+        let (params, indices) = self
+            .evaluator(project)
+            .family_signature(&instance.type_params)?;
+        if family.template.is_some()
+            || family.params.len() != params.len()
+            || family.indices != indices
+        {
+            return Err(site.error("instance parameters must match the datatype declaration"));
+        }
+        let class = self
+            .evaluator(project)
+            .evaluate_typeclass(&instance.typeclass)?;
+        let key = crate::proof_scope::MembershipKey {
+            data: family.datatype.clone(),
+            class: class.clone(),
+        };
+        if self.bindings.proof_scope().schemes.contains_key(&key) {
+            return Err(site.error("instance scheme already defined"));
+        }
+        let actuals = self.bindings.bind_family_formals(&params, &indices);
+        let target =
+            potential.resolve_in_scope(actuals.clone(), site, self.bindings.proof_scope())?;
+        let owner = self
+            .bindings
+            .bindings_for_module(class.module_id, project)
+            .ok_or_else(|| site.error("missing class bindings"))?;
+        let info = owner
+            .get_typeclass_info(&class)
+            .ok_or_else(|| site.error("missing class signature"))?;
+        if !info.conditions.is_empty()
+            || !info.direct_bases().is_empty()
+            || instance.proof.is_some()
+        {
+            return Err(site.error("a parameterized instance currently requires a class without inherited obligations or laws"));
+        }
+        let mut required = owner
+            .instance_member_types(&class, &target)
+            .ok_or_else(|| site.error("invalid typeclass member metadata"))?;
+        for member in instance.body.iter().flat_map(|b| &b.statements) {
+            let token = match &member.statement {
+                StatementInfo::DocComment(_) => continue,
+                StatementInfo::Let(ls) => &ls.name_token,
+                StatementInfo::Define(ds) if ds.type_params.is_empty() => &ds.name_token,
+                _ => {
+                    return Err(member
+                        .error("expected a let or define member without additional parameters"))
+                }
+            };
+            let expected = required
+                .remove(token.text())
+                .ok_or_else(|| token.error("unknown or duplicate instance member"))?;
+            let name = LocalName::attribute(&key.data.name, token.text());
+            self.bindings
+                .check_receiver_member(project, &key.data, &name, token)?;
+            let defined = DefinedName::Local(name.clone());
+            match &member.statement {
+                StatementInfo::Let(ls) => {
+                    self.add_let_statement(project, defined, &params, ls, member.range())?
+                }
+                StatementInfo::Define(ds) => self.add_define_statement(
+                    project,
+                    defined,
+                    Some(&target),
+                    &params,
+                    ds,
+                    member.range(),
+                )?,
+                _ => unreachable!(),
+            }
+            let value = self
+                .bindings
+                .get_constant_value_named(&name)
+                .ok_or_else(|| token.error("missing instance member"))?
+                .resolve_constant(token, actuals.clone(), self.bindings.proof_scope())?;
+            if value.get_type() != expected {
+                return Err(
+                    token.error(&format!("expected {expected}, found {}", value.get_type()))
+                );
+            }
+        }
+        if let Some(member) = required.keys().next() {
+            return Err(site.error(&format!("missing instance member {member}")));
+        }
+        for param in &params {
+            self.bindings.remove_data_type(&param.name);
+        }
+        self.bindings.publish_scheme(key, params);
+        Ok(())
+    }
+
     fn add_instance_statement(
         &mut self,
         project: &mut Project,
@@ -2939,6 +3039,9 @@ impl Environment {
                     .error(&format!("undefined type name '{}'", name))
             })?;
         self.check_can_add_attributes(&instance.type_name, &potential)?;
+        if !instance.type_params.is_empty() {
+            return self.add_instance_scheme(project, instance, potential);
+        }
         let target = match potential {
             PotentialType::Resolved(AcornType::Data(
                 Datatype {
