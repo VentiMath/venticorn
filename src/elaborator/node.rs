@@ -642,6 +642,28 @@ impl<'a> NodeCursor<'a> {
         facts
     }
 
+    // Omit only a prefix of the reversed run of ordinary sibling claims.
+    // An intervening declaration or a change of lexical frame is a barrier.
+    pub(crate) fn evaluation_facts(&self, skip: usize) -> Option<Vec<Fact>> {
+        let (env, index) = *self.annotated_path.last()?;
+        let siblings = if let Some(block) = self.node().get_block() {
+            block.proof_nodes()
+        } else {
+            &env.nodes[..index]
+        };
+        let omitted = siblings.get(siblings.len().checked_sub(skip)?..)?;
+        if !omitted.iter().all(|n|matches!(&n.kind,NodeKind::Claim(p) if matches!(p.source.source_type,crate::source::SourceType::Anonymous))){return None;}
+        let mut nodes = self.local_nodes(true);
+        nodes.truncate(nodes.len().checked_sub(skip)?);
+        Some(
+            nodes
+                .into_iter()
+                .filter_map(|(n, t)| n.get_fact_with_truthiness(t))
+                .filter(|fact| !self.is_goal_alias(fact))
+                .collect(),
+        )
+    }
+
     pub(crate) fn local_facts(&self, include_children: bool) -> impl Iterator<Item = Fact> + '_ {
         self.local_nodes(include_children)
             .into_iter()

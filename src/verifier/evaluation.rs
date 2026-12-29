@@ -8,6 +8,9 @@ use std::time::Instant;
 #[derive(clap::Args)]
 pub struct Evaluation {
     target: Option<String>,
+    /// Counts of consecutive anonymous propositions to omit, e.g. 0,1,2.
+    #[arg(long,default_value="0",value_parser=parse_modes)]
+    skip: Modes,
     /// Stop on the first unsuccessful search.
     #[arg(long)]
     fail_fast: bool,
@@ -23,8 +26,29 @@ pub struct Evaluation {
     timing: bool,
 }
 
+#[derive(Clone)]
+struct Modes(Vec<usize>);
+fn parse_modes(raw: &str) -> Result<Modes, String> {
+    let raw = raw.trim();
+    let split = if raw.len() > 1 && raw.starts_with('0') && !raw.contains(',') {
+        raw.chars().map(|c| c.to_string()).collect::<Vec<_>>()
+    } else {
+        raw.split(',').map(|s| s.trim().to_owned()).collect()
+    };
+    let mut modes = Vec::new();
+    for value in split {
+        let n = value
+            .parse::<usize>()
+            .map_err(|_| "expected nonnegative skip counts")?;
+        if !modes.contains(&n) {
+            modes.push(n);
+        }
+    }
+    Ok(Modes(modes))
+}
 #[derive(Default)]
 struct Score {
+    ineligible: usize,
     attempts: usize,
     successes: usize,
     failures: std::collections::BTreeMap<String, usize>,
@@ -54,25 +78,33 @@ impl Evaluation {
         }
         let mut targets: Vec<_> = project.lint_targets().collect();
         targets.sort();
-        let mut score = Score::default();
-        let started = Instant::now();
-        for target in targets {
-            self.module(project, target, &mut score)?;
+        for &skip in &self.skip.0 {
+            let mut score = Score::default();
+            let started = Instant::now();
+            for target in &targets {
+                self.module(project, target, skip, &mut score)?;
+                if self.fail_fast && !score.failures.is_empty() {
+                    break;
+                }
+            }
+            println!(
+                "Evaluation skip {skip}  {}/{} solved  failures {:?}",
+                score.successes, score.attempts, score.failures
+            );
+            if skip > 0 {
+                println!("{} ineligible", score.ineligible);
+            }
+            if self.timing {
+                println!(
+                    "Load {:.4}s  evaluation {:.4}s  search {:.4}s",
+                    prepared.timings.total().as_secs_f64(),
+                    started.elapsed().as_secs_f64(),
+                    score.seconds
+                );
+            }
             if self.fail_fast && !score.failures.is_empty() {
                 break;
             }
-        }
-        println!(
-            "Evaluation  {}/{} solved  failures {:?}",
-            score.successes, score.attempts, score.failures
-        );
-        if self.timing {
-            println!(
-                "Load {:.4}s  evaluation {:.4}s  search {:.4}s",
-                prepared.timings.total().as_secs_f64(),
-                started.elapsed().as_secs_f64(),
-                score.seconds
-            );
         }
         Ok(())
     }
@@ -80,6 +112,7 @@ impl Evaluation {
         &self,
         project: &Project,
         target: &ModuleRef,
+        skip: usize,
         score: &mut Score,
     ) -> Result<(), String> {
         let env = project
@@ -99,11 +132,18 @@ impl Evaluation {
             let Some(cert) = saved.check_next(&goal.name, |_| Ok::<_, String>(()))? else {
                 continue;
             };
-            if !cert.proof.is_some_and(|lines| !lines.is_empty()) {
+            let Some(lines) = cert.proof else {
+                continue;
+            };
+            if skip == 0 && lines.is_empty() {
                 continue;
             }
+            let Some(locals) = node.evaluation_facts(skip) else {
+                score.ineligible += 1;
+                continue;
+            };
             let mut processor = Processor::with_imports(project, &goal.proof_scope, None)?;
-            processor.ingest_locals(&node, true)?;
+            processor.ingest_prefix(locals.into_iter())?;
             let mut processor = processor.with_goal(&goal)?;
             let start = Instant::now();
             let outcome = processor.search(params);

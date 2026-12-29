@@ -3219,3 +3219,18 @@ fn evaluation_searches_only_nonempty_proofs_and_cannot_use_saved_steps() {
         .status
         .success());
 }
+
+#[test]
+fn evaluation_skip_stops_at_a_declaration_and_rejects_bad_modes() {
+    let f = Fixture::new("eval_skip");
+    assert!(f.run(&["--certs", "main"]).status.success());
+    let out = f.cli(&["eval", "main", "--skip", "01"]);
+    assert!(
+        out.status.success() && text(&out).contains("1 ineligible"),
+        "{}",
+        text(&out)
+    );
+    for bad in ["", "1,,2", "-1", "0,x"] {
+        assert!(!f.cli(&["eval", "main", "--skip", bad]).status.success());
+    }
+}
