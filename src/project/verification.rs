@@ -437,6 +437,9 @@ impl ProjectBuild<'_, '_, '_> {
         if let Some(seconds) = self.builder.timeout {
             params.seconds = seconds;
         }
+        if let Some(count) = self.builder.activations {
+            params.activation_limit = count;
+        }
         let outcome = prover.search(params);
         let elapsed = start.elapsed();
         if self.builder.trace_steps {

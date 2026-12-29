@@ -2332,3 +2332,22 @@ fn verbose_search_is_limited_to_a_single_line() {
         );
     }
 }
+
+#[test]
+fn activation_limits_are_positive_and_search_only() {
+    let f = Fixture::new("activation_limit");
+    for mode in ["verify", "reprove"] {
+        let ok = f.cli(&[mode, "main", "--activations", "2000"]);
+        assert!(ok.status.success(), "{}", text(&ok));
+        for count in ["0", "-1", "2147483648"] {
+            assert!(!f
+                .cli(&[mode, "main", "--activations", count])
+                .status
+                .success());
+        }
+    }
+    assert!(!f
+        .run(&["--reverify", "main", "--activations", "1"])
+        .status
+        .success());
+}

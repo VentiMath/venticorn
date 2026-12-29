@@ -75,6 +75,7 @@ pub struct Builder<'a> {
     pub(crate) fresh_certificates: bool,
     pub(crate) operation: &'static str,
     pub(crate) timeout: Option<f32>,
+    pub(crate) activations: Option<i32>,
     pub(crate) trace_steps: bool,
 
     /// Allow this run to reuse matching proof results when the project permits it.
@@ -253,6 +254,7 @@ impl<'a> Builder<'a> {
             fresh_certificates: false,
             operation: "verified",
             timeout: None,
+            activations: None,
             trace_steps: false,
             check_hashes: true,
             range_end: None,
