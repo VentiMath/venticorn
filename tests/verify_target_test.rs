@@ -3887,3 +3887,99 @@ theorem subspace_carrier[T](a: Set[T], x: Subspace[T, a]) {
 "#,
     );
 }
+
+#[test]
+fn replay_dependent_attribute_witnesses() {
+    check_fresh_replay(
+        "4347_0",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+attributes Subspace[T, a: Set[T]] {
+    let ambient_set: Set[T] satisfy {
+        ambient_set = a
+    }
+}
+
+theorem ambient_set_is_family_parameter[T](a: Set[T]) {
+    Subspace[T, a].ambient_set = a
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_nested_dependent_instance_receivers() {
+    check_fresh_replay(
+        "4347_1",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: HasFlag {
+    flag: Bool
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+structure Nested[T, a: Set[T], u: Set[Subspace[T, a]]] {
+    point: Subspace[T, a]
+} constraint {
+    u.contains(point)
+}
+
+instance Nested[T, a: Set[T], u: Set[Subspace[T, a]]]: HasFlag {
+    let flag: Bool = true
+}
+
+theorem nested_receiver_typeclass[T](a: Set[T], u: Set[Subspace[T, a]]) {
+    Nested[T, a, u].flag
+}
+"#,
+    );
+}
+
+#[test]
+fn replay_class_methods_with_dependent_receivers() {
+    check_fresh_replay(
+        "4347_2",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: IdLike {
+    id: T -> T
+}
+
+structure Subspace[T, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+instance Subspace[T, a: Set[T]]: IdLike {
+    let id: Subspace[T, a] -> Subspace[T, a] = function(x: Subspace[T, a]) {
+        x
+    }
+}
+
+theorem idlike_subspace_is_well_typed[T](a: Set[T], x: Subspace[T, a]) {
+    x.id = x.id
+}
+"#,
+    );
+}
