@@ -5030,3 +5030,52 @@ theorem bad {
     assert_eq!(output.status.code(), Some(1), "{report}");
     assert!(report.contains("bad could not be verified"), "{report}");
 }
+
+#[test]
+fn a_generic_self_inequality_cannot_supply_an_inhabitant() {
+    let f = Fixture::new("reject_4381_0");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+let foo[T]: Bool = axiom
+
+axiom ax[T](x: T) {
+    x != x or foo[T]
+}
+
+theorem bad[T] {
+    foo[T]
+}
+"#,
+    )
+    .unwrap();
+    let output = f.run(&["--no-cache", "main"]);
+    let report = text(&output);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(report.contains("bad could not be verified"), "{report}");
+}
+
+#[test]
+fn an_opaque_self_inequality_cannot_supply_an_inhabitant() {
+    let f = Fixture::new("reject_4381_1");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"
+type Empty: axiom
+let foo: Bool = axiom
+
+axiom ax(x: Empty) {
+    x != x or foo
+}
+
+theorem bad {
+    foo
+}
+"#,
+    )
+    .unwrap();
+    let output = f.run(&["--no-cache", "main"]);
+    let report = text(&output);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(report.contains("bad could not be verified"), "{report}");
+}
