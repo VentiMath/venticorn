@@ -919,6 +919,16 @@ impl PendingStep {
             assumption,
         } in pending.into_iter().rev()
         {
+            // Both the input and its simplified result become ground evidence.
+            // Validate them before allocating indices or exposing any steps.
+            if cfg!(any(test, feature = "validate"))
+                && (clause.has_any_variable()
+                    || assumption.as_ref().is_some_and(Clause::has_any_variable))
+            {
+                return Err(CodeGenError::internal(
+                    "unbound variable in a reconstructed proof",
+                ));
+            }
             let mut premises = Vec::with_capacity(inputs.len() + usize::from(assumption.is_some()));
             for (source, map) in inputs {
                 let input = (source, map);
@@ -1329,6 +1339,19 @@ mod tests {
         assert_eq!(uses.take(other), Some(vec![a]));
     }
 
+    #[test]
+    fn both_sides_of_a_simplification_must_be_ground() {
+        for (output, original) in [("g0(x0)", "g1"), ("g1", "g0(x0)")] {
+            let step = PendingStep {
+                output: ProofStepId::Active(0),
+                substitution: VariableMap::new(),
+                clause: Clause::parse(output),
+                inputs: vec![],
+                assumption: Some(Clause::parse(original)),
+            };
+            assert!(PendingStep::in_proof_order(vec![step]).is_err());
+        }
+    }
     #[test]
     fn proof_order_rejects_duplicate_and_missing_instance_keys() {
         let id = ProofStepId::Active(0);
