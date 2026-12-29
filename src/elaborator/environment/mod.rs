@@ -507,7 +507,15 @@ impl Environment {
         self.nodes.iter().filter_map(move |node| {
             if !node.importable()
                 || filter.is_some_and(|names| {
-                    !node.source_name().is_some_and(|name| names.contains(&name))
+                    // Selecting propositions should not change the class
+                    // hierarchy or membership of an imported type.
+                    use crate::source::SourceType;
+                    !node.source().is_some_and(|source| {
+                        matches!(
+                            source.source_type,
+                            SourceType::Extends(_) | SourceType::Instance(..)
+                        ) || source.name().is_some_and(|name| names.contains(&name))
+                    })
                 })
             {
                 return None;
