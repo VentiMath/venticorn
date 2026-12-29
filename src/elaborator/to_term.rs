@@ -450,7 +450,7 @@ fn nested_boolean_normalization_keeps_the_connective_and_its_scope() {
 
 /// Reduce a closed higher-order expression after checking the relative
 /// binder indices. No symbol table or existential definitions are needed.
-pub fn beta_reduce(term: &ValueTerm<'_>) -> Result<Value, String> {
+pub fn normalize_term(term: &ValueTerm<'_>) -> Result<Value, String> {
     let value = quote(term)?;
     let ty = value.get_type();
     let mut reduced = value.expand_lambdas(0);
@@ -605,4 +605,18 @@ fn a_lambda_argument_reduces_inside_a_quantified_claim() {
     let reduced = beta_reduce(&to_term(&claim).unwrap()).unwrap();
     assert_eq!(reduced, Value::forall(vec![Type::Bool], var(0)));
     assert_eq!(beta_reduce(&to_term(&reduced).unwrap()).unwrap(), reduced);
+}
+
+/// Retain the original spelling for callers that normalize lambda applications.
+pub fn beta_reduce(term: &ValueTerm<'_>) -> Result<Value, String> {
+    normalize_term(term)
+}
+
+#[test]
+fn canonical_terms_agree_with_the_beta_entry_point() {
+    let v = Value::equals(Value::Bool(true), Value::Bool(false));
+    let term = to_term(&v).unwrap();
+    let first = normalize_term(&term).unwrap();
+    assert_eq!(first, beta_reduce(&term).unwrap());
+    assert_eq!(first, normalize_term(&to_term(&first).unwrap()).unwrap());
 }

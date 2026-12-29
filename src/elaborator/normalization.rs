@@ -589,7 +589,7 @@ impl KernelContext {
         {
             let ground = if app.args.iter().any(AcornValue::is_lambda) {
                 let term = crate::elaborator::to_term::to_term(value)?;
-                crate::elaborator::to_term::beta_reduce(&term)?
+                crate::elaborator::to_term::normalize_term(&term)?
             } else {
                 value.clone().expand_lambdas(0)
             };
