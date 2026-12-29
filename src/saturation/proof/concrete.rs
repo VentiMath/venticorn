@@ -7,7 +7,10 @@ use crate::variable_map::VariableMap;
 
 /// Ground inference-local output slots without modifying the search
 /// normalizer. Strict reconstruction never invents additional symbols.
-struct ProofChoices<'a>(Option<std::borrow::Cow<'a, KernelContext>>);
+struct ProofChoices<'a>(
+    Option<std::borrow::Cow<'a, KernelContext>>,
+    Option<&'a BindingMap>,
+);
 
 impl ProofChoices<'_> {
     fn ground(&mut self, maps: &mut [VariableMap]) -> Result<(), CodeGenError> {
@@ -31,10 +34,20 @@ impl ProofChoices<'_> {
             let term = match by_type.entry(ty) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.get().clone(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    let term = normalizer
-                        .to_mut()
-                        .arbitrary_for_proof(ty)
+                    let signature = normalizer
+                        .denormalize_type(ty)
                         .map_err(CodeGenError::UnhandledValue)?;
+                    let term = match self
+                        .1
+                        .and_then(|bindings| bindings.find_inhabitant(signature))
+                    {
+                        Some(value) => normalizer.to_mut().term_from_value(&value, true),
+                        None if cfg!(feature = "naw") && self.1.is_some() => {
+                            Err(format!("missing concrete example of {signature}"))
+                        }
+                        None => normalizer.to_mut().arbitrary_for_proof(ty),
+                    }
+                    .map_err(CodeGenError::UnhandledValue)?;
                     entry.insert(term.clone());
                     term
                 }
@@ -114,7 +127,7 @@ impl Proof<'_> {
         step: &ProofStep,
         output: VariableMap,
     ) -> Result<Vec<(ProofStepId, VariableMap)>, CodeGenError> {
-        self.reconstruct_step_ref(step, &output, &mut ProofChoices(None))
+        self.reconstruct_step_ref(step, &output, &mut ProofChoices(None, None))
     }
 
     fn reconstruct_step_ref(
@@ -667,7 +680,7 @@ impl Proof<'_> {
     /// Follow only the substitutions required by the final contradiction.
     /// Keep this separate from the presentation graph, which can be condensed.
     pub fn reconstruct_instances(&self) -> Result<Vec<GroundStep>, CodeGenError> {
-        self.reconstruct_with(&mut ProofChoices(None))
+        self.reconstruct_with(&mut ProofChoices(None, None))
     }
 
     /// Work backwards from each requested conclusion substitution to
@@ -1008,7 +1021,10 @@ impl Proof<'_> {
     /// Render a single sequence under the negated goal, preserving inference order.
     /// The checker supplies the initial ground assumptions and detects the conflict.
     pub fn make_refutation(&self, bindings: &BindingMap) -> Result<Vec<String>, CodeGenError> {
-        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(self.normalizer)));
+        let mut choices = ProofChoices(
+            Some(std::borrow::Cow::Borrowed(self.normalizer)),
+            Some(bindings),
+        );
         let mut applications = HashMap::new();
         let steps = self.reconstruct_recording(&mut choices, |id, clause, map| {
             applications
@@ -1078,7 +1094,10 @@ impl Proof<'_> {
     /// Generate candidate lines from the instantiated clauses. The verifier
     /// remains responsible for checking the generated statements.
     pub fn make_concrete(&self, bindings: &BindingMap) -> Result<ConcreteProof, CodeGenError> {
-        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(self.normalizer)));
+        let mut choices = ProofChoices(
+            Some(std::borrow::Cow::Borrowed(self.normalizer)),
+            Some(bindings),
+        );
         let steps = self.reconstruct_with(&mut choices)?;
         let rendering = choices
             .0
@@ -1356,7 +1375,7 @@ mod tests {
             term::{Term, BOOL},
         };
         let n = KernelContext::new();
-        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
+        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
         let mut a = VariableMap::new();
         a.set(0, Term::atom(BOOL, Atom::Variable(0)));
         let mut b = a.clone();
@@ -1372,7 +1391,7 @@ mod tests {
             term::{Term, BOOL, EMPTY},
         };
         let n = KernelContext::new();
-        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
+        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
         let mut maps = [VariableMap::new(), VariableMap::new()];
         maps[0].set(0, Term::atom(BOOL, Atom::Variable(4)));
         maps[1].set(0, Term::atom(EMPTY, Atom::Variable(4)));
@@ -1388,7 +1407,7 @@ mod tests {
             term::{Term, BOOL},
         };
         let n = KernelContext::new();
-        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
+        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
         let mut maps = [VariableMap::new()];
         maps[0].set(0, Term::atom(BOOL, Atom::Variable(3)));
         maps[0].set(1, Term::atom(BOOL, Atom::Variable(4)));
@@ -1404,7 +1423,7 @@ mod tests {
             term::{Term, BOOL},
         };
         let n = KernelContext::new();
-        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
+        let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
         let mut a = VariableMap::new();
         a.set(1, Term::atom(BOOL, Atom::Variable(2)));
         let mut b = VariableMap::new();
@@ -1710,7 +1729,7 @@ mod tests {
             proof.add_step(ProofStepId::Active(2), &right);
             proof.add_step(ProofStepId::Final, &last);
             assert!(proof.reconstruct_instances().is_err());
-            let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)));
+            let mut choices = ProofChoices(Some(std::borrow::Cow::Borrowed(&n)), None);
             assert_eq!(proof.reconstruct_with(&mut choices).is_ok(), valid);
         }
     }

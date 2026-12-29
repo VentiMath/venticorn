@@ -5038,7 +5038,6 @@ mod typed_theorem_marking_tests {
 impl BindingMap {
     /// Construct a closed value from declarations visible at this goal.
     /// A known type by itself does not justify a choice of one of its values.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn find_inhabitant(&self, ty: &AcornType) -> Option<AcornValue> {
         if ty.has_generic() || matches!(ty, AcornType::Empty) {
             return None;
