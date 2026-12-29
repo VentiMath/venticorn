@@ -3122,3 +3122,25 @@ theorem goal { exists(y: Thing) { exists(x: Thing) { p(x,y) } } }
 "#,
     );
 }
+
+#[test]
+fn nested_structure_projections_keep_non_alphabetical_type_arguments() {
+    check_fresh_replay(
+        "order",
+        r#"
+structure Kernel[Z, A] {
+    forward: A -> Z
+    backward: Z -> A
+}
+structure Wrapper[Z, A] {
+    inner: Kernel[Z, A]
+}
+theorem preserve[Z, A](i: Kernel[Z,A]) {
+    Wrapper.new(i).inner = i
+}
+theorem argument_order[Z,A](f: A -> Z, g: Z -> A) {
+    Kernel.new(f,g).forward = f
+}
+"#,
+    );
+}
