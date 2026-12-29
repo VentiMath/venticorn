@@ -66,6 +66,27 @@ fn lower<'a>(value: &'a Value, depth: usize) -> Result<ValueTerm<'a>, &'static s
             .apply(sub(c)?)?
             .apply(sub(x)?)?
             .apply(sub(y)?)?,
+        // A single missing Boolean argument may be represented by a
+        // lambda around a partial operator. Remove exactly its own binder.
+        Lambda(types, body) if types.as_slice() == [Type::Bool] => {
+            let partial = match body.as_ref() {
+                Binary(kind @ (BinaryOp::And | BinaryOp::Or), left, right)
+                    if matches!(right.as_ref(),Variable(i, Type::Bool) if usize::from(*i)==depth)
+                        && !left.visit_until(
+                            &mut |v| matches!(v,Variable(i, _) if usize::from(*i)>=depth),
+                        )
+                        && !left.contains_lambda() =>
+                {
+                    Some((kind, left))
+                }
+                _ => None,
+            };
+            if let Some((kind, left)) = partial {
+                op(binary_head(*kind).0).apply(sub(left)?)?
+            } else {
+                atom(Head::Domain(&types[0])).lambda(nest(types, body)?)?
+            }
+        }
         Lambda(types, x) | ForAll(types, x) | Exists(types, x) => {
             let mut body = nest(types, x)?;
             for ty in types.iter().rev() {
@@ -669,4 +690,28 @@ fn nested_disequality_has_one_spelling_inside_a_claim_argument() {
     let term = canonical(&direct);
     assert_eq!(term, canonical(&negative));
     assert_eq!(term, canonical(&term));
+}
+
+#[test]
+fn a_partial_connective_uses_only_the_captured_outer_input() {
+    let var = |i| Value::Variable(i, Type::Bool);
+    let wrap = |arg| {
+        Value::lambda(
+            vec![Type::Bool],
+            Value::lambda(vec![Type::Bool], Value::and(arg, var(1))),
+        )
+    };
+    let captured = wrap(var(0));
+    let repeated = wrap(var(1));
+    let term = to_term(&captured).unwrap();
+    let expected = Expression::atom(Head::Domain(&Type::Bool))
+        .lambda(
+            Expression::atom(Head::Operator(Logic::And))
+                .apply(Expression::atom(Head::Bound(0, &Type::Bool)))
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(term, expected);
+    assert_eq!(quote(&term).unwrap(), captured);
+    assert_eq!(quote(&to_term(&repeated).unwrap()).unwrap(), repeated);
 }
