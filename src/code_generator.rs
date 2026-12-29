@@ -1446,3 +1446,26 @@ fn forwarding_an_existing_function_does_not_add_a_witness() {
     assert_eq!(kernel.get_synthetic_info(0).unwrap().ids(), &[0]);
     assert!(kernel.closed_lambda(1).is_none());
 }
+
+#[test]
+fn function_witness_declaration_is_checked_before_its_application() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("let p: (Bool -> Bool) -> Bool = axiom");
+    let (line, mut kernel) = rendered_choice(&env, "exists(f: Bool -> Bool) { p(f) }");
+    let project = crate::project::Project::new_mock();
+    let mut scope = std::borrow::Cow::Borrowed(&env.bindings);
+    let mut checker = crate::checker::Checker::new();
+    for c in kernel.get_synthetic_info(0).unwrap().clauses() {
+        checker.insert_clause(c);
+    }
+    let premises = kernel.clone();
+    let mut check = |code: &str| {
+        checker
+            .check_code(code, &project, &mut scope, &premises, &mut kernel)
+            .map(|_| ())
+    };
+    assert!(check("p(s0)").is_err());
+    check(&line).unwrap();
+    check("p(s0)").unwrap();
+    assert!(check("not p(s0)").is_err());
+}
