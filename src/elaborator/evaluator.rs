@@ -2,6 +2,7 @@
 //! Evaluate source expressions using one lexical environment and its project.
 use crate::acorn_type::{AcornType, Datatype, PotentialType, TypeParam, Typeclass};
 use crate::acorn_value::{AcornValue, BinaryOp};
+mod transport;
 use crate::binding_map::BindingMap;
 use crate::binding_map::MemberResolution;
 use crate::binding_map::{check_type, PotentialValue, Stack, UnresolvedConstant};
@@ -1221,6 +1222,9 @@ impl<'ctx> Evaluator<'ctx> {
                 ))),
             },
             Expression::Unary(token, expr) => match token.token_type {
+                TokenType::Transport => {
+                    Err(token.error("transport requires an explicitly typed let"))
+                }
                 TokenType::QuestionMark => {
                     let inner = self.evaluate_value_with_stack(stack, expr, None)?;
                     let ty = inner.get_type();
