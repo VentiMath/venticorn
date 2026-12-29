@@ -59,6 +59,20 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(version.update_version(self.root, "bump"), "12.34.100")
         self.assertEqual(version.read_release(self.root)[0], "12.34.100")
 
+    def test_lockfile_version_mismatches_stop_before_writing(self):
+        path = self.root / "vscode/extension/package-lock.json"
+        original = path.read_text()
+        for field in ("root", "package"):
+            with self.subTest(field=field):
+                lock = json.loads(original)
+                entry = lock if field == "root" else lock["packages"][""]
+                entry["version"] = "97.0.1"
+                path.write_text(json.dumps(lock))
+                before = self.contents()
+                with self.assertRaisesRegex(ValueError, "disagree"):
+                    version.update_version(self.root, "bump")
+                self.assertEqual(before, self.contents())
+
     def test_bump_refuses_inconsistent_input_before_writing(self):
         (self.root / "VERSION").write_text("98.76.54\n")
         before = self.contents()
