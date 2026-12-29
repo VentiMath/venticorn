@@ -134,7 +134,7 @@ pub enum StepReason {
     /// The source of the normalized assumption, including a demanded instance.
     Assumption(crate::source::Source),
     Witness,
-    Skolemization(crate::source::Source),
+    WitnessIntroduction(crate::source::Source),
 }
 
 impl StepReason {
@@ -684,7 +684,7 @@ impl Checker {
                 self.last_reason = Some(
                     ids.first()
                         .and_then(|id| self.witness_sources.get(id).cloned())
-                        .map(StepReason::Skolemization)
+                        .map(StepReason::WitnessIntroduction)
                         .unwrap_or(StepReason::Witness),
                 );
                 return Ok(());
@@ -2664,7 +2664,7 @@ fn a_witness_explanation_uses_its_existential_premise() {
     );
     let history = Checker::explain_certificate(&project, &node, &cert).unwrap();
     assert!(
-        matches!(&history[0].reason,StepReason::Skolemization(source) if source.range.start.line==2)
+        matches!(&history[0].reason,StepReason::WitnessIntroduction(source) if source.range.start.line==2)
     );
 }
 

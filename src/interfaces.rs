@@ -338,7 +338,7 @@ impl Step {
         project: &crate::project::Project,
     ) -> Self {
         use crate::checker::StepReason;
-        let witness = matches!(step.reason, StepReason::Skolemization(_));
+        let witness = matches!(step.reason, StepReason::WitnessIntroduction(_));
         let (reason, location) = match step.reason {
             StepReason::EqualityResolution(_) => ("equality resolution".into(), None),
             StepReason::Extensionality(_) => ("extensionality".into(), None),
@@ -348,7 +348,7 @@ impl Step {
             StepReason::PreviousClaim => ("previous claim".into(), None),
             StepReason::Simplification => ("simplification".into(), None),
             StepReason::Witness => ("witness introduction".into(), None),
-            StepReason::Assumption(source) | StepReason::Skolemization(source) => {
+            StepReason::Assumption(source) | StepReason::WitnessIntroduction(source) => {
                 let location = project
                     .path_from_module_id(source.module_id())
                     .and_then(|path| project.document_url(&path))
