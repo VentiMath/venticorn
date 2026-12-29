@@ -163,3 +163,10 @@ fn the_index_is_the_actual_constraint_operand() {
         "{CHECKED}theorem goal(n: Nat, y: Fin[n]) {{ lt(y.value,n) }}"
     ));
 }
+
+#[test]
+fn checked_reconstruction_identifies_objects_by_all_their_fields() {
+    proof::verify_succeeds(&format!(
+        "{CHECKED}theorem goal(n: Nat, x: Fin[n], y: Fin[n]) {{ x.value = y.value implies x = y }}"
+    ));
+}
