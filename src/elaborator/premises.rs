@@ -132,6 +132,8 @@ pub struct PremiseIndex {
     // Preserve dependent quantifiers until a closed index is available.
     indexed_laws: Vec<Arc<Proposition>>,
     indexed_definitions: HashMap<GlobalName, Arc<Proposition>>,
+    // Closed calls and the complete quantified statements produced by partial
+    // specialization. An open call alone is not a key across binder scopes.
     requested_calls: std::collections::HashSet<AcornValue>,
 }
 
@@ -728,6 +730,17 @@ impl PremiseIndex {
         if types.len() != args.len() {
             return None;
         }
+        // A call under a quantifier can still have a closed prefix.
+        // Instantiate only that prefix. Quantify every remaining input
+        // of the definition, without capturing any caller variables.
+        let count = args
+            .iter()
+            .take_while(|a| !a.is_generic() && a.validate().is_ok())
+            .count();
+        if count == 0 {
+            return None;
+        }
+        let args = &args[..count];
         for (i, (ty, arg)) in types.iter().zip(args).enumerate() {
             let expected = if ty.has_indices() {
                 ty.map_indices(&|v| v.bind_values(0, 0, &args[..i]))
@@ -738,17 +751,26 @@ impl PremiseIndex {
                 return None;
             }
         }
-        let value = (**body).clone().bind_values(0, 0, args);
+        let bind = |v: AcornValue| v.bind_values(0, 0, args);
+        let rest: Vec<_> = types[count..]
+            .iter()
+            .map(|t| t.map_indices(&bind))
+            .collect();
+        if rest.iter().any(AcornType::has_open_index) {
+            return None;
+        }
+        let value = AcornValue::forall(rest, bind((**body).clone()));
         value.validate().ok()?;
         let mut p = applied.with_value(value);
-        p.arg_count = 0;
+        p.arg_count = types.len() - count;
         p.into_monomorphic().ok()
     }
 
     // A universal law may quantify an index also present in the type of
     // a later constant. Specialize both together, before lowering to
-    // first-order terms. A closed, typed argument and exact equality of
-    // the substituted conclusion are required. No premise is discarded.
+    // first-order terms. Require a closed, typed index. When the law
+    // still quantifies over the indexed family, emit the whole universal
+    // statement with its hypotheses, never just the conclusion.
     fn demand_indexed_law(&mut self, term: &AcornValue) {
         let AcornValue::Constant(head) = term.unapply() else {
             return;
@@ -794,14 +816,35 @@ impl PremiseIndex {
             if value.get_type() != AcornType::Bool || value.validate().is_err() {
                 continue;
             }
-            if value != *term && value != flat {
+            let nested = if let AcornValue::ForAll(remaining, _) = &value {
+                if !matches!(body.as_ref(), AcornValue::ForAll(ts, _) if ts.iter().any(AcornType::has_open_index))
+                    || remaining.iter().any(AcornType::has_open_index)
+                    || !matches!(
+                        law.source.source_type,
+                        crate::source::SourceType::Axiom(_) | crate::source::SourceType::Theorem(_)
+                    )
+                {
+                    continue;
+                }
+                if self.requested_calls.contains(&value) {
+                    continue;
+                }
+                true
+            } else if value == *term || value == flat {
+                false
+            } else {
                 continue;
-            }
+            };
             let mut proof = applied.with_value(value);
-            proof.arg_count = 0;
+            proof.arg_count = proof.arg_count.saturating_sub(1);
             if let Ok(fact) = proof.into_monomorphic() {
+                if nested {
+                    self.requested_calls.insert(fact.value().clone());
+                }
                 self.output.push(fact);
-                return;
+                if !nested {
+                    return;
+                }
             }
         }
     }
@@ -866,12 +909,17 @@ impl PremiseIndex {
                     if let AcornValue::Constant(c) = call.function.as_ref() {
                         if let Some(p) = self.indexed_definitions.get(&c.name) {
                             if !c.is_generic()
-                                && term.validate().is_ok()
                                 && !self.requested_calls.contains(term)
                             {
                                 if let Some(fact) = self.specialize_call(p, c, &call.args) {
-                                    self.requested_calls.insert(term.clone());
-                                    self.output.push(fact);
+                                    let key = if matches!(fact.value(), AcornValue::ForAll(..)) {
+                                        fact.value()
+                                    } else {
+                                        term
+                                    };
+                                    if self.requested_calls.insert(key.clone()) {
+                                        self.output.push(fact);
+                                    }
                                 }
                             }
                         }

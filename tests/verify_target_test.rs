@@ -4707,3 +4707,212 @@ theorem expands[T](p: T -> Bool, q: T -> Bool) {
         text(&changed)
     );
 }
+
+#[test]
+fn a_nested_family_law_keeps_its_hypothesis() {
+    let source = r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+define big_union_contains[T](c: Set[T] -> Bool, x: T) -> Bool {
+    exists(s: Set[T]) {
+        c(s) and s.contains(x)
+    }
+}
+
+define big_union[T](c: Set[T] -> Bool) -> Set[T] {
+    Set[T].new(big_union_contains(c))
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+
+    open_big_union(c: Set[T] -> Bool) {
+        (forall(s: Set[T]) { c(s) implies T.is_open(s) })
+            implies T.is_open(big_union(c))
+    }
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+define subspace_open[T: TopologicalSpace](a: Set[T], u: Set[Subspace[T, a]]) -> Bool {
+    exists(v: Set[T]) {
+        T.is_open(v) and u = Set[Subspace[T, a]].new(function(x: Subspace[T, a]) {
+            v.contains(x.value)
+        })
+    }
+}
+
+axiom subspace_open_big_union[T: TopologicalSpace](a: Set[T]) {
+    forall(c: Set[Subspace[T, a]] -> Bool) {
+        (forall(s: Set[Subspace[T, a]]) {
+            c(s) implies subspace_open(a, s)
+        }) implies subspace_open(a, big_union(c))
+    }
+}
+
+instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
+    let is_open: Set[Subspace[T, a]] -> Bool = function(u: Set[Subspace[T, a]]) {
+        subspace_open(a, u)
+    }
+} by {
+    forall(c: Set[Subspace[T, a]] -> Bool) {
+        if forall(s: Set[Subspace[T, a]]) { c(s) implies subspace_open(a, s) } {
+            subspace_open(a, big_union(c))
+        }
+    }
+}
+"#;
+    let fixture = Fixture::new("4321_big");
+    let path = fixture.0.join("library/main.ac");
+    fs::write(&path, source).unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let result = fixture.run(&[mode, "main"]);
+        let report = text(&result);
+        assert!(
+            result.status.success() && report.contains("2/2 OK"),
+            "{report}"
+        );
+        if mode == "--reverify" {
+            assert!(report.contains("0 searches performed"), "{report}");
+        }
+    }
+    let changed = source.replacen(
+        "if forall(s: Set[Subspace[T, a]]) { c(s) implies subspace_open(a, s) }",
+        "if true",
+        1,
+    );
+    assert_ne!(source, changed);
+    fs::write(&path, changed).unwrap();
+    let replay = fixture.run(&["--reverify", "main"]);
+    assert_eq!(replay.status.code(), Some(1), "{}", text(&replay));
+    assert!(
+        text(&replay).contains("saved certificate failed to verify"),
+        "{}",
+        text(&replay)
+    );
+    let search = fixture.run(&["--no-cache", "main"]);
+    assert_eq!(search.status.code(), Some(1), "{}", text(&search));
+    assert!(
+        text(&search).contains("could not be verified"),
+        "{}",
+        text(&search)
+    );
+}
+
+#[test]
+fn closed_prefixes_do_not_capture_existential_witnesses() {
+    let source = r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+
+    open_self(s: Set[T]) {
+        T.is_open(s) implies T.is_open(s)
+    }
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+define has_subspace_witness[T: TopologicalSpace](a: Set[T],
+    u: Set[Subspace[T, a]], v: Set[T]) -> Bool {
+    true
+}
+
+define subspace_open[T: TopologicalSpace](a: Set[T],
+    u: Set[Subspace[T, a]]) -> Bool {
+    exists(v: Set[T]) {
+        has_subspace_witness(a, u, v)
+    }
+}
+
+theorem implicit_let_satisfy[T: TopologicalSpace](a: Set[T],
+    u: Set[Subspace[T, a]]) {
+    true
+} by {
+    let v: Set[T] satisfy {
+        has_subspace_witness(a, u, v)
+    }
+}
+
+theorem explicit_let_satisfy[T: TopologicalSpace](a: Set[T],
+    u: Set[Subspace[T, a]]) {
+    true
+} by {
+    let v: Set[T] satisfy {
+        has_subspace_witness[T](a, u, v)
+    }
+}
+
+theorem tuple_let_satisfy[T: TopologicalSpace](a: Set[T],
+    u: Set[Subspace[T, a]]) {
+    true
+} by {
+    let (v: Set[T], w: Set[T]) satisfy {
+        has_subspace_witness(a, u, v) and has_subspace_witness(a, u, w)
+    }
+}
+
+let choose_witness[T: TopologicalSpace](a: Set[T], u: Set[Subspace[T, a]]) -> v: Set[T] satisfy {
+    has_subspace_witness(a, u, v)
+}
+
+instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
+    let is_open: Set[Subspace[T, a]] -> Bool = function(u: Set[Subspace[T, a]]) {
+        subspace_open(a, u)
+    }
+} by {
+    forall(u: Set[Subspace[T, a]]) {
+        if subspace_open(a, u) {
+            let v: Set[T] satisfy {
+                has_subspace_witness(a, u, v)
+            }
+            subspace_open(a, u)
+        }
+    }
+}
+"#;
+    let fixture = Fixture::new("4330_related");
+    let path = fixture.0.join("library/main.ac");
+    fs::write(&path, source).unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let result = fixture.run(&[mode, "main"]);
+        let report = text(&result);
+        assert!(
+            result.status.success() && report.contains("10/10 OK"),
+            "{report}"
+        );
+        if mode == "--reverify" {
+            assert!(report.contains("0 searches performed"), "{report}");
+        }
+    }
+    let changed = source.replacen("    true\n}", "    false\n}", 1);
+    assert_ne!(source, changed);
+    fs::write(&path, changed).unwrap();
+    let replay = fixture.run(&["--reverify", "main"]);
+    assert_eq!(replay.status.code(), Some(1), "{}", text(&replay));
+    assert!(
+        text(&replay).contains("saved certificate failed to verify"),
+        "{}",
+        text(&replay)
+    );
+    let search = fixture.run(&["--no-cache", "main"]);
+    assert_eq!(search.status.code(), Some(1), "{}", text(&search));
+    assert!(
+        text(&search).contains("could not be verified"),
+        "{}",
+        text(&search)
+    );
+}
