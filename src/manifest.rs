@@ -9,7 +9,7 @@ use std::path::Path;
 // Explicit universal applications require a reader that can verify their premise.
 // Shared Boolean heads change the premises available to certificates.
 // Explicit examples change which witness declarations a reader accepts.
-const VERSION: u32 = if cfg!(feature = "naw") { 5 } else { 4 };
+const VERSION: u32 = 5;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

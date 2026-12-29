@@ -154,6 +154,20 @@ impl SymbolTable {
         }
     }
 
+    /// Imported examples need not have an unqualified binding here.
+    /// Only typed heads already present in this premise universe qualify.
+    pub(crate) fn registered_example(&self, ty: ClosedType) -> Option<Term> {
+        let symbol = if let Some(i) = self.local_types.iter().position(|t| *t == Some(ty)) {
+            Symbol::ScopedConstant(i.try_into().ok()?)
+        } else if let Some(i) = self.global_types.iter().position(|t| *t == Some(ty)) {
+            Symbol::GlobalConstant(i.try_into().ok()?)
+        } else {
+            let i = self.id_to_monomorph.iter().position(|(_, t)| *t == ty)?;
+            Symbol::TypeApplication(i.try_into().ok()?)
+        };
+        Some(Term::atom(ty, Atom::Symbol(symbol)))
+    }
+
     pub(crate) fn synthetic_types(&self) -> &[ClosedType] {
         &self.synthetic_types
     }
@@ -803,4 +817,24 @@ fn constructor_metadata_uses_the_current_symbol_table() {
         1
     );
     assert!(symbols.match_symbols(&[case.clone(), case]).is_err());
+}
+
+#[test]
+fn proof_examples_must_have_registered_signatures() {
+    let mut table = SymbolTable::new();
+    let b = crate::term::BOOL;
+    assert!(table.registered_example(b).is_none());
+    table.declare_synthetic(b).unwrap();
+    assert!(table.registered_example(b).is_none());
+    let example = AcornValue::constant(
+        crate::module::ModuleId(3),
+        "visible".into(),
+        vec![],
+        AcornType::Bool,
+    );
+    table.add_from(&example, NewConstantType::Global).unwrap();
+    assert_eq!(
+        table.registered_example(b).unwrap().head(),
+        Atom::Symbol(Symbol::GlobalConstant(0))
+    );
 }

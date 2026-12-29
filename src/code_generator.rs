@@ -401,8 +401,13 @@ impl<'a> CodeGenerator<'a> {
         output: &mut Vec<String>,
     ) -> Result<(), Error> {
         for group in self.witness_order(ids, normalizer)? {
-            let names = self.declare_group(group)?;
             let condition = Self::witness_condition(group, normalizer)?;
+            if condition == AcornValue::Bool(true) {
+                return Err(Error::UnhandledValue(
+                    "cannot print an unconstrained witness".into(),
+                ));
+            }
+            let names = self.declare_group(group)?;
             let code = self.render_value(&condition)?;
             output.push(format!("let {names} satisfy {{ {code} }}"));
         }
@@ -1111,9 +1116,10 @@ fn replay_a_choice_with_a_binary_predicate_argument() {
 #[test]
 fn generated_choices_preserve_distinct_rigid_names() {
     let mut env = crate::environment::Environment::new_test();
+    env.add("let p[T]: T -> Bool = axiom");
     env.bindings.add_arbitrary_type("From");
     env.bindings.add_arbitrary_type("Into");
-    let (code, _) = rendered_choice(&env, "exists(f: From -> Into, x: From) { f(x) = f(x) }");
+    let (code, _) = rendered_choice(&env, "exists(f: From -> Into, x: From) { p(f(x)) }");
     assert!(code.contains("s0: From -> Into"), "{code}");
     assert!(code.contains("s1: From"), "{code}");
 }
