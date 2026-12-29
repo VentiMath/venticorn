@@ -1718,3 +1718,25 @@ fn only_facts_may_define_a_closed_universal_in_a_branch() {
     let mut proof = Clausifier::proof(&kernel);
     assert!(proof.branch_cnf(&value, false).unwrap().into_clauses()[0].has_any_variable());
 }
+
+#[test]
+fn universal_branches_retain_the_bound_argument_in_both_policies() {
+    let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
+    let pred = AcornValue::constant(ModuleId(2), "p".into(), vec![], ty);
+    let body = AcornValue::apply(pred, vec![AcornValue::Variable(0, AcornType::Bool)]);
+    let all = AcornValue::forall(vec![AcornType::Bool], body);
+    let gate = AcornValue::constant(ModuleId(2), "gate".into(), vec![], AcornType::Bool);
+    let conditional = AcornValue::implies(gate, all);
+    let mut kernel = KernelContext::new();
+    kernel
+        .register_value(&conditional, crate::symbol_table::NewConstantType::Local)
+        .unwrap();
+    let rows = Clausifier::new(&mut kernel)
+        .fact_clauses(&conditional)
+        .unwrap();
+    let main = rows.last().unwrap();
+    assert_eq!(main.literals.len(), 2);
+    assert_eq!(main.has_synthetic(), cfg!(feature = "kfc"));
+    assert_eq!(main.has_any_variable(), !cfg!(feature = "kfc"));
+    assert!(rows.iter().any(Clause::has_any_variable));
+}
