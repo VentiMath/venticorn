@@ -241,3 +241,28 @@ fn a_type_only_claim_uses_its_concrete_instance() {
     assert_eq!(actual, expected);
     assert!(parse("function[T0] { flag[T0] }").is_err());
 }
+
+#[test]
+fn a_negated_existential_preserves_both_slots_without_a_witness() {
+    let mut project = Project::new_mock();
+    project.mock("/mock/main.ac", "theorem goal { true }");
+    let id = project.expect_ok("main");
+    let mut scope = Cow::Borrowed(&project.get_env_by_id(id).unwrap().bindings);
+    let mut symbols = crate::kernel::kernel_context::KernelContext::new();
+    let step = Certificate::parse_statement(
+        "not exists(k0: Bool, k1: Bool) { k0 = k1 }",
+        &project,
+        &mut scope,
+        None,
+        &mut symbols,
+    )
+    .unwrap();
+    let ParsedStep::Claim(clause) = step else {
+        panic!("expected a single claim")
+    };
+    assert_eq!(clause.literals.len(), 1);
+    let lit = &clause.literals[0];
+    assert!(!lit.positive);
+    assert!(lit.left.is_variable() && lit.right.is_variable());
+    assert_ne!(lit.left, lit.right);
+}

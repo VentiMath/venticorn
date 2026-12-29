@@ -634,7 +634,12 @@ impl KernelContext {
     /// The read-only clausifier handles lifted closures and Boolean constants.
     /// Ordinary source claims must already have clause shape.
     pub(crate) fn checker_clauses(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
-        if value.contains_lambda() || matches!(value, AcornValue::Bool(_)) {
+        // A negated existential is a universal obligation. Open the
+        // binders together so all uses share their original slots.
+        if matches!(value, AcornValue::Not(inner) if matches!(inner.as_ref(),AcornValue::Exists(..)))
+            || value.contains_lambda()
+            || matches!(value, AcornValue::Bool(_))
+        {
             self.proof_clauses(value)
         } else {
             self.value_to_exact_clauses(value)
