@@ -2450,3 +2450,20 @@ fn a_false_existential_body_survives_an_unused_binder() {
     assert!(k.normalize_value(&law, true).unwrap().is_empty());
     assert_eq!(k.proof_clauses(&law).unwrap()[0].len(), 1);
 }
+
+#[test]
+fn a_closed_function_example_reuses_only_its_own_definition() {
+    let mut k = KernelContext::new();
+    let ty = AcornType::Bool;
+    let f = AcornValue::lambda(vec![ty.clone()], AcornValue::Variable(0, ty.clone()));
+    let provisional = k.declare_synthetic_atom(f.get_type()).unwrap();
+    assert!(k.closed_lambda(provisional).is_none());
+    let known = k.proof_example(f.clone()).unwrap();
+    assert_eq!(k.proof_example(f.clone()).unwrap(), known);
+    assert_ne!(
+        known,
+        k.proof_example(AcornValue::lambda(vec![ty], AcornValue::Bool(true)))
+            .unwrap()
+    );
+    assert!(k.closed_lambda(provisional).is_none());
+}
