@@ -1163,16 +1163,15 @@ fn strict_verifier_replays_after_generation_and_a_warm_read() {
             false,
         )
         .verify_with_events(&start)
-        .unwrap()
     };
-    let cold = run(false);
+    let cold = run(false).unwrap();
     assert_eq!(
         (cold.metrics.searches_total, cold.metrics.cached_certs),
         (1, 0)
     );
     let file = start.join(".venticorn-cache/certificates/main.jsonl");
     let before = fs::read(&file).unwrap();
-    for output in [run(false), run(true)] {
+    for output in [run(false).unwrap(), run(true).unwrap()] {
         assert!(output.status.is_good());
         assert_eq!(
             (output.metrics.goals_total, output.metrics.goals_done),
@@ -1183,7 +1182,17 @@ fn strict_verifier_replays_after_generation_and_a_warm_read() {
             (0, 1)
         );
     }
-    assert_eq!(fs::read(file).unwrap(), before);
+    assert_eq!(fs::read(&file).unwrap(), before);
+    let mut store = venticorn::certificate::CertificateStore::load(&file).unwrap();
+    store.certs[0]
+        .proof
+        .as_mut()
+        .unwrap()
+        .push("unknown_suffix".to_owned());
+    store.save(&file).unwrap();
+    let submitted = fs::read(&file).unwrap();
+    assert!(matches!(run(true), Err(error) if error=="verification failed"));
+    assert_eq!(fs::read(&file).unwrap(), submitted);
 }
 
 #[test]
