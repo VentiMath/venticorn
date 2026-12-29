@@ -29,12 +29,34 @@ impl VerifierMode {
     }
 }
 
+/// Elapsed wall time for disjoint phases of a verification run.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct VerifierTimings {
+    /// Discovery and project setup, including cache initialization.
+    pub setup: std::time::Duration,
+    /// Parsing and elaborating targets and their imports.
+    pub load: std::time::Duration,
+    /// Traversing obligations, checking certificates and any new searches.
+    pub verification: std::time::Duration,
+}
+impl VerifierTimings {
+    pub fn total(&self) -> std::time::Duration {
+        self.setup + self.load + self.verification
+    }
+
+    pub fn certificates_per_second(&self, checked: usize) -> Option<f64> {
+        (!self.verification.is_zero() && checked != 0)
+            .then(|| checked as f64 / self.verification.as_secs_f64())
+    }
+}
+
 /// A successful verification with source ranges in delivery order.
 #[derive(Debug)]
 pub struct VerifierOutput {
     pub status: BuildStatus,
     pub metrics: BuildMetrics,
     pub events: Vec<BuildEvent>,
+    pub timings: VerifierTimings,
 }
 
 impl VerifierOutput {
@@ -88,6 +110,7 @@ struct PreparedVerification<'p> {
     targeted: bool,
     filtered: bool,
     load_failure: Option<String>,
+    timings: VerifierTimings,
 }
 
 impl Verifier {
@@ -242,14 +265,16 @@ impl Verifier {
 
     /// Run a verification from an explicit directory without terminating the process.
     pub fn verify_from(&self, start: &Path) -> Result<(BuildStatus, BuildMetrics), String> {
-        self.prepare(start)?.execute(
-            |project, event| {
-                if let Some(message) = event.formatted_log(project) {
-                    println!("{message}");
-                }
-            },
-            true,
-        )
+        self.prepare(start)?
+            .execute(
+                |project, event| {
+                    if let Some(message) = event.formatted_log(project) {
+                        println!("{message}");
+                    }
+                },
+                true,
+            )
+            .map(|(status, metrics, _)| (status, metrics))
     }
 
     /// Capture events instead of printing progress or aggregate statistics.
@@ -266,6 +291,7 @@ impl Verifier {
             targeted: false,
             filtered: project.uses_hints_only(),
             load_failure: None,
+            timings: Default::default(),
         }
         .capture()
     }
@@ -347,12 +373,15 @@ impl Verifier {
             self.config
         };
         let filtered = config.uses_hints_only();
+        let setup_start = std::time::Instant::now();
         let mut project = Project::with_library(start, self.library.as_deref(), config)
             .map_err(|error| format!("error loading library: {}", error))?;
         project.reject_axioms = self.options.strict;
         if self.options.strict {
             project.check_hashes = false;
         }
+        let setup = setup_start.elapsed();
+        let load_start = std::time::Instant::now();
         let targeted = self.target.is_some();
         let mut load_failure = None;
         let infer_line = self.options.found_proof && self.options.line.is_none();
@@ -413,6 +442,11 @@ impl Verifier {
             targeted,
             filtered,
             load_failure,
+            timings: VerifierTimings {
+                setup,
+                load: load_start.elapsed(),
+                ..Default::default()
+            },
         })
     }
 
@@ -444,11 +478,12 @@ impl Verifier {
 impl PreparedVerification<'_> {
     fn capture(self) -> Result<VerifierOutput, String> {
         let mut events = Vec::new();
-        let (status, metrics) = self.execute(|_, event| events.push(event), false)?;
+        let (status, metrics, timings) = self.execute(|_, event| events.push(event), false)?;
         Ok(VerifierOutput {
             status,
             metrics,
             events,
+            timings,
         })
     }
 
@@ -456,7 +491,7 @@ impl PreparedVerification<'_> {
         mut self,
         mut handler: impl FnMut(&Project, BuildEvent),
         print_stats: bool,
-    ) -> Result<(BuildStatus, BuildMetrics), String> {
+    ) -> Result<(BuildStatus, BuildMetrics, VerifierTimings), String> {
         let project = self.project.as_ref();
         let mut builder =
             crate::builder::Builder::for_project(project, |event| handler(project, event));
@@ -502,7 +537,9 @@ impl PreparedVerification<'_> {
             builder.create_dataset();
         }
 
+        let start = std::time::Instant::now();
         project.build(&mut builder);
+        self.timings.verification = start.elapsed();
         if print_stats {
             builder.metrics.print_stats(builder.status);
         }
@@ -522,7 +559,7 @@ impl PreparedVerification<'_> {
                 builder.metrics.hint_fallbacks
             );
         }
-        Ok((builder.status, builder.metrics))
+        Ok((builder.status, builder.metrics, self.timings))
     }
 }
 
@@ -798,4 +835,17 @@ pub fn init_tracing() {
             .with_ansi(false)
             .try_init();
     }
+}
+
+#[test]
+fn throughput_uses_only_verification_time_and_omits_empty_samples() {
+    use std::time::Duration;
+    let mut times = VerifierTimings::default();
+    assert_eq!(times.certificates_per_second(1), None);
+    times.setup = Duration::from_secs(1);
+    times.load = Duration::from_secs(2);
+    times.verification = Duration::from_secs(3);
+    assert_eq!(times.certificates_per_second(0), None);
+    assert_eq!(times.certificates_per_second(12), Some(4.0));
+    assert_eq!(times.total(), Duration::from_secs(6));
 }
