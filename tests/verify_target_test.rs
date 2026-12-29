@@ -3066,3 +3066,59 @@ fn proof_text_cannot_add_dependencies_to_a_selected_module() {
     );
     assert_eq!(fs::read_to_string(file).unwrap(), forged);
 }
+
+fn check_fresh_replay(name: &str, source: &str) {
+    let fixture = Fixture::new(name);
+    fs::write(fixture.0.join("library/main.ac"), source).unwrap();
+    let seed = fixture.run(&["main", "--certs"]);
+    assert!(seed.status.success(), "{}", text(&seed));
+    let checked = fixture.run(&["main", "--reverify"]);
+    let report = text(&checked);
+    assert!(
+        checked.status.success()
+            && report.contains("0 searches performed")
+            && report.contains("cached certificates"),
+        "{report}"
+    );
+}
+
+#[test]
+fn identity_lambda_replays_with_equal_typeclass_parameters() {
+    check_fresh_replay(
+        "4281_0",
+        r#"
+typeclass T: TcB {
+    op: T -> T -> T
+}
+
+define preserves_op[Y: TcB, Z: TcB](f: Y -> Z) -> Bool {
+    forall(y1: Y, y2: Y) {
+        f(Y.op(y1, y2)) = Z.op(f(y1), f(y2))
+    }
+}
+
+theorem identity_lambda_preserves_op[Y: TcB] {
+    preserves_op[Y, Y](function(y: Y) { y })
+} by {
+    forall(y1: Y, y2: Y) {
+        function(y: Y) { y }(Y.op(y1, y2)) = Y.op(y1, y2)
+        function(y: Y) { y }(y1) = y1
+        function(y: Y) { y }(y2) = y2
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn nested_existentials_replay_with_witnesses_in_scope() {
+    check_fresh_replay(
+        "nest",
+        r#"
+type Thing: axiom
+let p: (Thing,Thing) -> Bool = axiom
+axiom pair { exists(x: Thing) { exists(y: Thing) { p(x,y) } } }
+theorem goal { exists(y: Thing) { exists(x: Thing) { p(x,y) } } }
+"#,
+    );
+}
