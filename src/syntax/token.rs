@@ -185,7 +185,7 @@ impl TokenType {
 
     pub fn is_unary(&self) -> bool {
         match self {
-            TokenType::Not | TokenType::Minus => true,
+            TokenType::Not | TokenType::Minus | TokenType::Transport => true,
             _ => false,
         }
     }
@@ -265,7 +265,7 @@ impl TokenType {
     // Prefix minus binds more tightly than arithmetic, but below member access.
     pub fn unary_precedence(&self) -> i8 {
         match self {
-            TokenType::Not => 6,
+            TokenType::Not | TokenType::Transport => 6,
             TokenType::Minus => 12,
             TokenType::QuestionMark => TokenType::Dot.binary_precedence(),
             _ => 0,

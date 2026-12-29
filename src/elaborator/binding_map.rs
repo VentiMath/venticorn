@@ -39,6 +39,9 @@ pub(crate) enum MemberResolution<'a> {
 /// Expression checking borrows this state through the evaluator.
 #[derive(Clone)]
 pub struct BindingMap {
+    // Only declarations with a total, unconstrained structure constructor
+    // admit reconstruction. Imported fields are read from the defining module.
+    pub(crate) structure_fields: Arc<HashMap<Datatype, Vec<String>>>,
     /// Lexical family parameters, never exported as module-level declarations.
     pub(crate) index_binders: HashMap<String, (AcornType, AcornType)>,
     /// The module all these names are in.
@@ -300,6 +303,7 @@ impl BindingMap {
     pub fn new(module: ModuleId) -> Self {
         assert_ne!(module, ModuleId::UNUSED);
         let mut answer = BindingMap {
+            structure_fields: Arc::default(),
             index_binders: HashMap::new(),
             module_id: module,
             position: 0,

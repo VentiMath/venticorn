@@ -257,14 +257,20 @@ impl Environment {
             StatementInfo::Type(ts) => self.add_type_statement(project, statement, ts),
 
             StatementInfo::Let(ls) => {
-                self.add_other_lines(statement);
+                let start = self.nodes.len();
                 self.add_let_statement(
                     project,
                     GlobalName::unqualified(self.module_id, ls.name_token.text().to_owned()).into(),
                     &[],
                     ls,
                     statement.range(),
-                )
+                )?;
+                if let Some(offset) = self.nodes[start..].iter().position(Node::has_goal) {
+                    self.add_node_lines(start + offset, &statement.range());
+                } else {
+                    self.add_other_lines(statement);
+                }
+                Ok(())
             }
 
             StatementInfo::Define(ds) => {
@@ -451,6 +457,13 @@ impl Environment {
         if ls.type_expr.is_none() && ls.value.is_axiom() {
             return Err(ls.value.error("axiom constants require an explicit type"));
         }
+        if matches!(&ls.value,crate::expression::Expression::Unary(op,_) if op.token_type==TokenType::Transport)
+            && (ls.type_expr.is_none() || !ls.type_params.is_empty())
+        {
+            return Err(ls
+                .value
+                .error("transport requires an explicit type annotation on a monomorphic let"));
+        }
         if !ls.type_params.is_empty() {
             if self.depth > 0 || constant_name.is_qualified() {
                 return Err(ls
@@ -498,7 +511,32 @@ impl Environment {
         }
         let (acorn_type, value) = if let Some(annotation) = &ls.type_expr {
             let ty = self.evaluator(project).evaluate_type(annotation)?;
-            let value = if ls.value.is_axiom() {
+            let value = if let crate::expression::Expression::Unary(op, operand) = &ls.value {
+                if op.token_type == TokenType::Transport {
+                    if constant_name.is_qualified() {
+                        return Err(op.error("transport requires an ordinary let binding"));
+                    }
+                    let evaluator = self.evaluator(project);
+                    let input = evaluator.evaluate_value(operand, None)?;
+                    let mut requirements = Vec::new();
+                    let value = evaluator.transport(input, &ty, op, 0, &mut requirements, 0)?;
+                    value.validate().map_err(|e| op.error(&e))?;
+                    if let Some(check) = requirements.into_iter().reduce(AcornValue::and) {
+                        let claim = Proposition::monomorphic(
+                            check,
+                            Source::anonymous(self.module_id, range, self.depth),
+                        )
+                        .map_err(|e| op.error(&e))?;
+                        self.push_node(Node::claim(project, self, claim));
+                    }
+                    Some(value)
+                } else {
+                    Some(
+                        self.evaluator(project)
+                            .evaluate_value(&ls.value, Some(&ty))?,
+                    )
+                }
+            } else if ls.value.is_axiom() {
                 None
             } else {
                 Some(
@@ -1145,6 +1183,15 @@ impl Environment {
             // A constrained structure has a preceding nonemptiness goal.
             // Its own proof scope was captured before introducing this type.
             self.bindings.record_constructible(owner);
+        }
+        if unbound_constraint.is_none() && !checked_constructor {
+            std::sync::Arc::make_mut(&mut self.bindings.structure_fields).insert(
+                owner.clone(),
+                ss.fields
+                    .iter()
+                    .map(|(field, _)| field.text().to_owned())
+                    .collect(),
+            );
         }
         let mut member_fns = Vec::with_capacity(field_types.len());
         for ((field, _), field_type) in ss.fields.iter().zip(&field_types) {

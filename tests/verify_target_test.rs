@@ -5313,3 +5313,54 @@ theorem nested_subset_receiver[K](c1: Set[Set[K]], c2: Set[Set[K]]) {
 "#,
     );
 }
+
+#[test]
+fn transport_a_function_over_equal_structure_indices() {
+    check_fresh_replay(
+        "t6",
+        r#"
+type Nat: axiom
+type Item: axiom
+
+structure Fin[n: Nat] {
+    value: Nat
+}
+
+theorem goal(n: Nat, k: Nat, v: Fin[n] -> Item) {
+    n = k implies true
+} by {
+    if n = k {
+        let w: Fin[k] -> Item = transport v
+        forall(i: Fin[n], j: Fin[k]) {
+            i.value = j.value implies w(j) = v(i)
+        }
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn function_transport_requires_index_evidence() {
+    let f = Fixture::new("transport_requires_index");
+    fs::write(
+        f.0.join("library/main.ac"),
+        r#"type Nat: axiom
+type Item: axiom
+
+structure Fin[n: Nat] {
+    value: Nat
+}
+
+theorem bad(n: Nat, k: Nat, v: Fin[n] -> Item) {
+    true
+} by {
+    let w: Fin[k] -> Item = transport v
+}"#,
+    )
+    .unwrap();
+    let out = f.run(&["--no-cache", "main"]);
+    let report = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert!(report.contains("could not be verified"), "{report}");
+}
