@@ -522,7 +522,7 @@ impl ProjectBuild<'_, '_, '_> {
         goal: &Goal,
         proofs: &mut ModuleCertificates,
     ) -> Result<(), BuildError> {
-        if !self.replay_certificate(node, goal, proofs)? {
+        if !self.replay_certificate(node, goal, proofs, None)? {
             return Err(BuildError::goal(goal, "no valid saved certificate"));
         }
         Ok(())
@@ -535,6 +535,7 @@ impl ProjectBuild<'_, '_, '_> {
         node: &NodeCursor,
         goal: &Goal,
         proofs: &mut ModuleCertificates,
+        obligation: Option<&crate::checker::ReplayObligation<'_, '_, '_>>,
     ) -> Result<bool, BuildError> {
         let project = self.project;
         if self.builder.stop_if_requested(&project.build_stopped) {
@@ -546,27 +547,28 @@ impl ProjectBuild<'_, '_, '_> {
         let checked = if self.reverify {
             let module = self.builder.module();
             candidates.check_next(&goal.name, |cert| {
-                replay
-                    .check_cached(cert, &mut self.replay)
-                    .map_err(|error| {
-                        if tracing::enabled!(tracing::Level::DEBUG) {
-                            let json =
-                                serde_json::to_string(cert).expect("strings serialize to JSON");
-                            tracing::debug!(
-                                "Reproduce with venticorn reverify {} --line {} --cert {}",
-                                replay_argument(&module.to_string()),
-                                goal.first_line + 1,
-                                replay_argument(&json)
-                            );
-                        }
-                        BuildError::goal(
-                            goal,
-                            format!(
-                                "saved certificate failed to verify: {}",
-                                replay_diagnostic(&error.to_string())
-                            ),
-                        )
-                    })
+                let result = match obligation {
+                    Some(item) => item.check_cached(cert, &mut self.replay),
+                    None => replay.check_cached(cert, &mut self.replay),
+                };
+                result.map_err(|error| {
+                    if tracing::enabled!(tracing::Level::DEBUG) {
+                        let json = serde_json::to_string(cert).expect("strings serialize to JSON");
+                        tracing::debug!(
+                            "Reproduce with venticorn reverify {} --line {} --cert {}",
+                            replay_argument(&module.to_string()),
+                            goal.first_line + 1,
+                            replay_argument(&json)
+                        );
+                    }
+                    BuildError::goal(
+                        goal,
+                        format!(
+                            "saved certificate failed to verify: {}",
+                            replay_diagnostic(&error.to_string())
+                        ),
+                    )
+                })
             })?
         } else {
             candidates.take_matching(&goal.name, |cert| {
@@ -610,7 +612,7 @@ impl ProjectBuild<'_, '_, '_> {
         tracing::debug!(goal=%goal_context.name, line=goal_context.first_line+1, "processing goal");
         let target = context.target;
         if let Some(proofs) = context.certificates.as_deref_mut() {
-            if self.replay_certificate(node, &goal_context, proofs)? {
+            if self.replay_certificate(node, &goal_context, proofs, None)? {
                 return Ok(!self.builder.failed_or_stopped_on_warning());
             }
         }
@@ -1181,8 +1183,11 @@ impl ProjectBuild<'_, '_, '_> {
                 if self.builder.stop_if_requested(&project.build_stopped) {
                     break;
                 }
-                let goal = project.cache_goal_context(&node);
-                self.require_certificate(&node, &goal, proofs)?;
+                let replay = crate::processor::CertificateReplay::new(project, &node);
+                let item = replay.for_obligation().expect("parsed goal");
+                if !self.replay_certificate(&node, item.goal(), proofs, Some(&item))? {
+                    return Err(BuildError::goal(item.goal(), "no valid saved certificate"));
+                }
                 if self.builder.failed_or_stopped_on_warning() {
                     break;
                 }

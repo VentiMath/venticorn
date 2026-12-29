@@ -85,6 +85,15 @@ impl<'a, 'env> CertificateReplay<'a, 'env> {
         Self { project, node }
     }
 
+    // Return the cursor's own obligation to the dispatcher for reporting.
+    // It cannot substitute a different proposition during certificate replay.
+    pub(crate) fn for_obligation(&self) -> Result<ReplayObligation<'_, 'a, 'env>, CheckError> {
+        Ok(ReplayObligation {
+            replay: self,
+            goal: self.node.goal().map_err(CheckError::Unsupported)?,
+        })
+    }
+
     pub(crate) fn check(&mut self, certificate: &Certificate) -> Result<(), CheckError> {
         self.run(certificate, None, None)
     }
@@ -112,10 +121,39 @@ impl<'a, 'env> CertificateReplay<'a, 'env> {
         trace: Option<&mut Vec<CertificateStep>>,
         cache: Option<&mut ReplayCache<'_>>,
     ) -> Result<(), CheckError> {
-        let goal = self.node.goal().map_err(CheckError::Unsupported)?;
-        let lines = certificate.lines_for(&goal.name)?;
-        Checker::prepare_replay(self.project, self.node, goal, trace.is_some(), cache)?
-            .check(self.project, Replay::submitted(lines), trace)
+        let obligation = self.for_obligation()?;
+        let lines = certificate.lines_for(&obligation.goal.name)?;
+        Checker::prepare_replay(
+            self.project,
+            self.node,
+            &obligation.goal,
+            trace.is_some(),
+            cache,
+        )?
+        .check(self.project, Replay::submitted(lines), trace)
+        .map(|_| ())
+    }
+}
+
+pub(crate) struct ReplayObligation<'r, 'a, 'env> {
+    replay: &'r CertificateReplay<'a, 'env>,
+    goal: crate::goal::Goal,
+}
+
+impl ReplayObligation<'_, '_, '_> {
+    pub(crate) fn goal(&self) -> &crate::goal::Goal {
+        &self.goal
+    }
+
+    pub(crate) fn check_cached(
+        &self,
+        certificate: &Certificate,
+        cache: &mut ReplayCache<'_>,
+    ) -> Result<(), CheckError> {
+        let lines = certificate.lines_for(&self.goal.name)?;
+        let project = self.replay.project;
+        Checker::prepare_replay(project, self.replay.node, &self.goal, false, Some(cache))?
+            .check(project, Replay::submitted(lines), None)
             .map(|_| ())
     }
 }
@@ -451,7 +489,7 @@ impl Checker {
         cache: Option<&mut ReplayCache<'_>>,
     ) -> Result<crate::certificate::Certificate, CheckError> {
         let name = goal.name.clone();
-        let used = Self::prepare_replay(project, node, goal, false, cache)?.check(
+        let used = Self::prepare_replay(project, node, &goal, false, cache)?.check(
             project,
             Replay {
                 direct: None,
@@ -470,7 +508,7 @@ impl Checker {
         proof: Replay<'_>,
     ) -> Result<usize, CheckError> {
         let context = node.goal().map_err(CheckError::Unsupported)?;
-        Self::prepare_replay(project, node, context, false, None)?.check(project, proof, None)
+        Self::prepare_replay(project, node, &context, false, None)?.check(project, proof, None)
     }
 
     fn usable_premise(fact: &crate::fact::Fact, goal: &crate::source::Source) -> bool {
@@ -496,7 +534,7 @@ impl Checker {
     fn prepare_replay<'a, 'env>(
         project: &Project,
         node: &'a NodeCursor<'env>,
-        context: crate::goal::Goal,
+        context: &crate::goal::Goal,
         explain: bool,
         cache: Option<&mut ReplayCache<'_>>,
     ) -> Result<ReplayContext<'a, 'env>, CheckError> {
@@ -504,7 +542,7 @@ impl Checker {
         if context.has_generic() {
             return Err(CheckError::Unsupported("unresolved generic goal".into()));
         }
-        let prop = context.proposition;
+        let prop = &context.proposition;
         let env = node.goal_env().map_err(CheckError::Unsupported)?;
         if env.bindings.module_id() != node.env().bindings.module_id()
             || node.goal_scope() != &context.proof_scope
@@ -520,7 +558,7 @@ impl Checker {
         let (mut symbols, mut checker, facts) = match prepared {
             Some(ready) => ready,
             None => (
-                KernelContext::with_scope(context.proof_scope),
+                KernelContext::with_scope(context.proof_scope.clone()),
                 Self::seed(&[], explain),
                 node.usable_facts(project),
             ),
