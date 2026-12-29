@@ -287,6 +287,16 @@ pub(crate) enum ModuleSpelling<'a> {
 }
 
 impl BindingMap {
+    /// Logical entries in the live scope, including imported names.
+    /// Shared definitions are counted as references, not owned bytes.
+    pub fn profile_counts(&self) -> (usize, usize, usize) {
+        (
+            self.constant_definitions.len(),
+            self.name_to_typeclass.len(),
+            self.instance_attribute_definitions.len(),
+        )
+    }
+
     pub fn new(module: ModuleId) -> Self {
         assert_ne!(module, ModuleId::UNUSED);
         let mut answer = BindingMap {

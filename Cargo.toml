@@ -69,6 +69,10 @@ name = "profile_prover"
 test = false
 
 [[bin]]
+name = "profile_memory"
+test = false
+
+[[bin]]
 name = "profile_load"
 test = false
 
