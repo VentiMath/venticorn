@@ -6906,3 +6906,42 @@ theorem public { true } by {
     let r = f.check_strict("pkg");
     assert_eq!(r.status.code(), Some(1), "{}", text(&r));
 }
+
+#[test]
+fn package_members_follow_the_public_attribute_names() {
+    let f = Fixture::new("package_members_follow_the_public_attribute_names");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(
+        pkg.join("interface.ac"),
+        r#"
+structure Box {
+ value: Bool
+}
+attributes Box {
+ let flag: Bool = true
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg.join("internal.ac"),
+        r#"
+structure Box {
+ value: Bool
+}
+attributes Box {
+ let other: Bool = false
+ let flag: Bool = true
+}
+"#,
+    )
+    .unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let r = f.run(&[mode, "pkg"]);
+        assert!(r.status.success(), "{}", text(&r));
+        if mode == "--reverify" {
+            assert!(text(&r).contains("0 searches performed"));
+        }
+    }
+}

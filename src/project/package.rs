@@ -14,13 +14,42 @@ fn signature(s: &Statement) -> Option<(String, String)> {
         Inductive(d) => &d.name_token,
         Type(d) => &d.name_token,
         Attributes(d) => &d.name_token,
-        Instance(d) => &d.type_name,
+        Instance(d) => {
+            return Some((
+                format!("{}: {}", d.type_name.text(), d.typeclass),
+                s.declaration_text(),
+            ))
+        }
         Typeclass(d) => &d.typeclass_name,
         VariableSatisfy(d) if d.declarations.len() == 1 => d.declarations[0].token(),
         FunctionSatisfy(d) => &d.name_token,
         _ => return None,
     };
     Some((name.to_string(), s.declaration_text()))
+}
+
+fn signatures(s: &Statement) -> Vec<(String, String)> {
+    if let StatementInfo::Attributes(a) = &s.statement {
+        let mut result = vec![];
+        let header = s.declaration_text();
+        let head = header
+            .split_once('{')
+            .map_or(header.as_str(), |(prefix, _)| prefix)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        for member in &a.body.statements {
+            if let Some((name, text)) = signature(member) {
+                result.push((
+                    format!("{}.{name}", a.name_token.text()),
+                    format!("{head} {{ {text} }}"),
+                ));
+            }
+        }
+        result
+    } else {
+        signature(s).into_iter().collect()
+    }
 }
 
 impl Project {
@@ -79,10 +108,14 @@ impl Project {
             if matches!(&s.statement, StatementInfo::Theorem(t) if t.lemma) {
                 return Err(s.error("interface.ac cannot contain lemmas"));
             }
-            let (name, _) =
-                signature(s).ok_or_else(|| s.error("expected a named package declaration"))?;
-            if !names.insert(name) {
-                return Err(s.error("duplicate package declaration"));
+            let items = signatures(s);
+            if items.is_empty() && !matches!(s.statement, StatementInfo::Attributes(_)) {
+                return Err(s.error("expected a named package declaration"));
+            }
+            for (name, _) in items {
+                if !names.insert(name) {
+                    return Err(s.error("duplicate package declaration"));
+                }
             }
             if matches!(&s.statement, StatementInfo::Theorem(t) if t.body.is_some()) {
                 return Err(s.error("interface theorems cannot have proof bodies"));
@@ -125,12 +158,12 @@ impl Project {
         let Some(path) = self.path_from_module_ref(module) else {
             return Ok(());
         };
-        if !path.ends_with("interface.ac") || path.parent() == Some(self.src_dir.as_path()) {
-            return Ok(());
-        }
-        let Some(root) = path.parent() else {
+        let Some(root) = self.package_root(&path) else {
             return Ok(());
         };
+        let path = root.join("interface.ac");
+        // When a member is selected, validate the public contract too.
+        let root = path.parent().unwrap();
         let mut declarations = BTreeMap::new();
         let mut exports = BTreeMap::new();
         let mut members = self.package_members(root)?;
@@ -151,7 +184,7 @@ impl Project {
                 .ok_or_else(|| LoadError(format!("cannot read {}", p.display())))?;
             let parsed = ParsedSource::parse(Token::scan(text));
             for s in &parsed.statements {
-                if let Some((name, sig)) = signature(s) {
+                for (name, sig) in signatures(s) {
                     if implementation {
                         let axiom =
                             matches!(&s.statement, StatementInfo::Theorem(t) if t.axiomatic);
