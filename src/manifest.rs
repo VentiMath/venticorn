@@ -21,7 +21,8 @@ use std::path::Path;
 // Checked constructions no longer supply unconditional witnesses.
 // Optional construction permits empty constrained structures.
 // Checked constructor names are now canonical.
-const VERSION: u32 = 32;
+// Ordered dependent annotations and proof import scope must be rechecked.
+const VERSION: u32 = 33;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -251,4 +252,15 @@ fn upgrade_only_known_inventory_formats() {
     );
     let explicit = Manifest::from_bytes(br#"{"version":3,"modules":{}}"#);
     assert!(explicit.is_ok());
+}
+
+#[test]
+fn a_prior_source_digest_cannot_skip_current_scope_checks() {
+    let hash = blake3::hash(b"stable source");
+    let mut m = Manifest::new();
+    m.insert("stable", hash).unwrap();
+    m.version = VERSION - 1;
+    let upgraded = Manifest::from_bytes(&m.to_bytes().unwrap()).unwrap();
+    assert!(!upgraded.matches_entry("stable", hash));
+    assert_eq!(upgraded, Manifest::new());
 }
