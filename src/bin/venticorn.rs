@@ -56,6 +56,8 @@ enum Command {
         #[command(flatten)]
         options: venticorn::exporter::ExportOptions,
     },
+    /// Report unused named imports in a module, file or the current library.
+    Lint { target: Option<String> },
     /// List library modules in import order without verifying them.
     List,
     /// List citation statements in source order without running proof search.
@@ -173,6 +175,23 @@ fn main() -> ExitCode {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("Could not export library. {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        Some(Command::Lint { target }) => {
+            let result = load_for_inspection(args.verification.library(), target.as_deref())
+                .and_then(|project| venticorn::lint::lint_project_targets(&project));
+            return match result {
+                Ok(warnings) if warnings.is_empty() => ExitCode::SUCCESS,
+                Ok(warnings) => {
+                    for warning in warnings {
+                        println!("{warning}");
+                    }
+                    ExitCode::FAILURE
+                }
+                Err(error) => {
+                    eprintln!("{error}");
                     ExitCode::FAILURE
                 }
             };
@@ -410,8 +429,10 @@ fn main() -> ExitCode {
     verifier.run()
 }
 
-fn list_citations(library: Option<&std::path::Path>) -> Result<(), String> {
-    use std::io::{self, Write};
+fn load_for_inspection(
+    library: Option<&std::path::Path>,
+    target: Option<&str>,
+) -> Result<Project, String> {
     let start = std::env::current_dir().map_err(|e| e.to_string())?;
     let mut project = match library {
         Some(path) => Project::from_library_root(start.join(path)),
@@ -419,7 +440,16 @@ fn list_citations(library: Option<&std::path::Path>) -> Result<(), String> {
     }
     .map_err(|e| e.to_string())?;
     project.set_cache_policy(venticorn::persistent_cache::CachePolicy::Disabled);
-    project.add_src_targets().map_err(|e| e.to_string())?;
+    match target {
+        Some("-") => return Err("lint requires a file or a module".into()),
+        Some(path) if path.ends_with(".ac") => project
+            .add_target_by_path(&start.join(path))
+            .map_err(|e| e.to_string())?,
+        Some(name) => project
+            .try_add_target_by_name(name)
+            .map_err(|e| e.to_string())?,
+        None => project.add_src_targets().map_err(|e| e.to_string())?,
+    }
     let errors = project.errors();
     if !errors.is_empty() {
         return Err(errors
@@ -431,6 +461,11 @@ fn list_citations(library: Option<&std::path::Path>) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join("\n"));
     }
+    Ok(project)
+}
+fn list_citations(library: Option<&std::path::Path>) -> Result<(), String> {
+    use std::io::{self, Write};
+    let project = load_for_inspection(library, None)?;
     let mut out = io::stdout().lock();
     for c in project.citation_statements() {
         if let Err(e) = writeln!(out, "{}:{}: {}", c.path, c.line, c.text) {

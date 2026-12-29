@@ -72,7 +72,10 @@ pub struct Environment {
     module_docs: String,
     in_preamble: bool,
     pending_docs: PendingDocs,
-    token_map: TokenMap<TokenInfo>,
+    pub(crate) token_map: TokenMap<TokenInfo>,
+    // Only explicit named imports can be removed individually.
+    pub(crate) imports: Vec<(Position, String)>,
+    pub(crate) imports_only: bool,
 
     /// Whether a plain "false" is anywhere in this environment.
     /// This indicates that the environment is supposed to have contradictory facts.
@@ -103,6 +106,8 @@ impl Environment {
             nodes: Vec::new(),
             citations: Vec::new(),
             token_map: TokenMap::default(),
+            imports: Vec::new(),
+            imports_only: true,
             module_docs: String::new(),
             in_preamble: true,
             pending_docs: PendingDocs::default(),
@@ -123,6 +128,8 @@ impl Environment {
             nodes: Vec::new(),
             citations: Vec::new(),
             token_map: TokenMap::default(),
+            imports: Vec::new(),
+            imports_only: true,
             module_docs: String::new(),
             in_preamble: false,
             pending_docs: PendingDocs::default(),

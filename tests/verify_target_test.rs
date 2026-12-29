@@ -2896,3 +2896,26 @@ fn shallow_mode_stops_before_a_deep_chain_even_with_a_large_budget() {
     let rejected = f.run(&["--reverify", "main", "--shallow"]);
     assert!(!rejected.status.success() && text(&rejected).contains("--shallow"));
 }
+
+#[test]
+fn lint_checks_the_selected_file_without_requiring_proofs() {
+    let f = Fixture::new("lint_selection");
+    let path = f.0.join("library/main.ac");
+    fs::write(&path, "from base import Item, item\nlet t: Item = axiom\n").unwrap();
+    for target in ["main", path.to_str().unwrap()] {
+        let unused = f.cli(&["lint", target]);
+        assert!(
+            !unused.status.success() && text(&unused).contains("unused import 'item'"),
+            "{}",
+            text(&unused)
+        );
+    }
+    fs::write(
+        &path,
+        "from base import Item, item\nlet t: Item = item\ntheorem unproved { false }\n",
+    )
+    .unwrap();
+    let clean = f.cli(&["lint", "main"]);
+    assert!(clean.status.success(), "{}", text(&clean));
+    assert!(!f.cli(&["lint", "-"]).status.success());
+}
