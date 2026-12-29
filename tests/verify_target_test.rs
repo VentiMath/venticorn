@@ -7001,3 +7001,35 @@ theorem public { true } by {
         text(&r)
     );
 }
+
+#[test]
+fn joint_witness_contracts_bind_every_name() {
+    let f = Fixture::new("joint_witness_contracts_bind_every_name");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(
+        pkg.join("interface.ac"),
+        r#"
+let (left: Bool, right: Bool) satisfy {
+ true
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg.join("internal.ac"),
+        r#"
+let (left: Bool, right: Bool) satisfy {
+ true
+}
+"#,
+    )
+    .unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let r = f.run(&[mode, "pkg"]);
+        assert!(r.status.success(), "{}", text(&r));
+        if mode == "--reverify" {
+            assert!(text(&r).contains("0 searches performed"));
+        }
+    }
+}

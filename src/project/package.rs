@@ -21,7 +21,6 @@ fn signature(s: &Statement) -> Option<(String, String)> {
             ))
         }
         Typeclass(d) => &d.typeclass_name,
-        VariableSatisfy(d) if d.declarations.len() == 1 => d.declarations[0].token(),
         FunctionSatisfy(d) => &d.name_token,
         _ => return None,
     };
@@ -29,6 +28,14 @@ fn signature(s: &Statement) -> Option<(String, String)> {
 }
 
 fn signatures(s: &Statement) -> Vec<(String, String)> {
+    if let StatementInfo::VariableSatisfy(d) = &s.statement {
+        let text = s.declaration_text();
+        return d
+            .declarations
+            .iter()
+            .map(|decl| (decl.token().text().to_owned(), text.clone()))
+            .collect();
+    }
     if let StatementInfo::Attributes(a) = &s.statement {
         let mut result = vec![];
         let header = s.declaration_text();
@@ -39,7 +46,7 @@ fn signatures(s: &Statement) -> Vec<(String, String)> {
             .collect::<Vec<_>>()
             .join(" ");
         for member in &a.body.statements {
-            if let Some((name, text)) = signature(member) {
+            for (name, text) in signatures(member) {
                 result.push((
                     format!("{}.{name}", a.name_token.text()),
                     format!("{head} {{ {text} }}"),
@@ -111,6 +118,9 @@ impl Project {
                     | StatementInfo::Numerals(_)
             ) {
                 continue;
+            }
+            if matches!(&s.statement,StatementInfo::Theorem(t) if t.axiomatic) {
+                return Err(s.error("interface axioms are not allowed"));
             }
             if matches!(&s.statement, StatementInfo::Theorem(t) if t.lemma) {
                 return Err(s.error("interface.ac cannot contain lemmas"));
