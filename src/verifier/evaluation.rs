@@ -8,6 +8,9 @@ use std::time::Instant;
 #[derive(clap::Args)]
 pub struct Evaluation {
     target: Option<String>,
+    /// Maximum number of module searches in flight.
+    #[arg(short = 'j', long)]
+    jobs: Option<std::num::NonZeroUsize>,
     /// Counts of consecutive anonymous propositions to omit, e.g. 0,1,2.
     #[arg(long,default_value="0,1",value_parser=parse_modes)]
     skip: Modes,
@@ -81,12 +84,7 @@ impl Evaluation {
         for &skip in &self.skip.0 {
             let mut score = Score::default();
             let started = Instant::now();
-            for target in &targets {
-                self.module(project, target, skip, &mut score)?;
-                if self.fail_fast && !score.failures.is_empty() {
-                    break;
-                }
-            }
+            self.evaluate(project, &targets, skip, &mut score)?;
             println!(
                 "Evaluation skip {skip}  {}/{} solved  failures {:?}",
                 score.successes, score.attempts, score.failures
@@ -104,6 +102,59 @@ impl Evaluation {
             }
             if self.fail_fast && !score.failures.is_empty() {
                 break;
+            }
+        }
+        Ok(())
+    }
+    fn evaluate(
+        &self,
+        project: &Project,
+        targets: &[&ModuleRef],
+        skip: usize,
+        total: &mut Score,
+    ) -> Result<(), String> {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            OnceLock,
+        };
+        let count = self
+            .jobs
+            .or_else(|| std::thread::available_parallelism().ok())
+            .map_or(1, |n| n.get())
+            .min(targets.len());
+        if count <= 1 || self.fail_fast {
+            for target in targets {
+                self.module(project, target, skip, total)?;
+                if self.fail_fast && !total.failures.is_empty() {
+                    break;
+                }
+            }
+            return Ok(());
+        }
+        let order: Vec<_> = (0..targets.len()).collect();
+        let next = AtomicUsize::new(0);
+        let results: Vec<_> = targets.iter().map(|_| OnceLock::new()).collect();
+        std::thread::scope(|scope| {
+            for _ in 0..count {
+                scope.spawn(|| {
+                    while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let mut score = Score::default();
+                        let result = self
+                            .module(project, targets[i], skip, &mut score)
+                            .map(|_| score);
+                        assert!(results[i].set(result).is_ok());
+                    }
+                });
+            }
+        });
+        for result in results {
+            let score = result.into_inner().expect("module evaluated")?;
+            total.seconds += score.seconds;
+            total.attempts += score.attempts;
+            total.successes += score.successes;
+            total.ineligible += score.ineligible;
+            for (key, n) in score.failures {
+                *total.failures.entry(key).or_default() += n;
             }
         }
         Ok(())
