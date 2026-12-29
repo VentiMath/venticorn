@@ -22,6 +22,10 @@ pub struct Proposition {
     /// Complete ordered formals, including parameters absent from the value.
     pub params: Vec<TypeParam>,
 
+    /// Leading value binders written in the declaration, excluding type
+    /// parameters and quantifiers in the body.
+    pub arg_count: usize,
+
     /// Where this proposition came from.
     pub source: Source,
 
@@ -92,6 +96,7 @@ impl Proposition {
             value,
             params,
             source,
+            arg_count: 0,
             contextual_truthiness: None,
         }
     }
@@ -277,6 +282,7 @@ impl Proposition {
 
     fn rebuild(&self, value: AcornValue, params: Vec<TypeParam>, source: Source) -> Self {
         let mut result = Self::generic(value, params, source);
+        result.arg_count = self.arg_count;
         result.contextual_truthiness = self.contextual_truthiness;
         result
     }

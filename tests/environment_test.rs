@@ -286,6 +286,18 @@ fn test_environment_with_function_satisfy() {
             }
         "#,
     );
+    assert_eq!(
+        env.nodes.last().unwrap().proposition().unwrap().arg_count,
+        1
+    );
+}
+#[test]
+fn statement_arity_excludes_type_parameters_and_inner_forall() {
+    let mut env = Environment::new_test();
+    env.add("axiom same[T](x: T, y: T) { forall(z: T) { x = y or x != y } }");
+    let prop = env.nodes.last().unwrap().proposition().unwrap();
+    assert_eq!(prop.arg_count, 2);
+    assert_eq!(prop.with_value(prop.value.clone()).arg_count, 2);
 }
 
 #[test]

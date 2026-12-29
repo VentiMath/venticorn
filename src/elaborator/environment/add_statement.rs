@@ -685,6 +685,7 @@ impl Environment {
         }
 
         // Externally we use the theorem in unnamed, "forall" form
+        let arg_count = arg_types.len();
         let external_claim = AcornValue::forall(arg_types.clone(), unbound_claim.clone());
 
         self.bindings
@@ -767,7 +768,7 @@ impl Environment {
         };
 
         let node = {
-            let proposition = Proposition::generic(
+            let mut proposition = Proposition::generic(
                 external_claim,
                 type_params,
                 Source::theorem(
@@ -778,6 +779,7 @@ impl Environment {
                     ts.name().map(str::to_owned),
                 ),
             );
+            proposition.arg_count = arg_count;
             match block {
                 Some(block) => Node::new_block(project, &staged, block, Some(proposition)),
                 None => Node::structural(project, &staged, proposition),
@@ -903,7 +905,7 @@ impl Environment {
         let return_bound = unbound_condition.bind_values(num_args, num_args, &[function_term]);
         let external_condition = AcornValue::ForAll(arg_types, Box::new(return_bound));
 
-        let prop = Proposition::generic(
+        let mut prop = Proposition::generic(
             external_condition,
             type_params,
             Source::constant_definition(
@@ -914,6 +916,7 @@ impl Environment {
                 fss.name_token.text().to_owned(),
             ),
         );
+        prop.arg_count = usize::from(num_args);
         prop.validate_params()
             .map_err(|error| statement.error(&error))?;
 
