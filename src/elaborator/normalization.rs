@@ -234,6 +234,33 @@ impl KernelContext {
         Ok(self.find_exact_synthetic_info(value)?.is_some())
     }
 
+    /// Direct replay can cite a ground disjunction with shared heads only
+    /// when the entire two-way definition and the conclusion match one
+    /// existing group. The caller must also check every premise in scope.
+    pub(crate) fn direct_group(
+        &self,
+        value: &AcornValue,
+    ) -> Result<Option<&SyntheticDefinition>, String> {
+        #[cfg(feature = "ndc")]
+        if let AcornValue::Binary(crate::acorn_value::BinaryOp::Or, left, right) = value {
+            use crate::acorn_value::BinaryOp;
+            let mut arity = 0;
+            for side in [left, right] {
+                match side.as_ref() {
+                    AcornValue::Binary(BinaryOp::And, a, b) if a.is_term() && b.is_term() => {
+                        arity += 1
+                    }
+                    x if x.is_term() => (),
+                    _ => return Ok(None),
+                }
+            }
+            if arity > 0 {
+                return self.lookup_definition(value, &vec![AcornType::Bool; arity]);
+            }
+        }
+        self.find_exact_synthetic_info(value)
+    }
+
     /// Match an existential declaration against a previously recorded group.
     /// Freshen the query on a scratch copy so lookup cannot add its own
     /// evidence or alter the identities of existing constants.
@@ -247,6 +274,14 @@ impl KernelContext {
         if types.is_empty() || types.iter().any(|t| matches!(t, AcornType::Empty)) {
             return Ok(None);
         }
+        self.lookup_definition(value, types)
+    }
+
+    fn lookup_definition(
+        &self,
+        value: &AcornValue,
+        types: &[AcornType],
+    ) -> Result<Option<&SyntheticDefinition>, String> {
         // The query is already monomorphic. Only the symbol tables are
         // needed to interpret it. Keep the fact queue and witness indexes
         // out of the scratch context so a lookup cannot supply evidence.
@@ -258,7 +293,7 @@ impl KernelContext {
             lifted_lambdas: self.lifted_lambdas.clone(),
             ..Self::with_scope(self.proof_scope().clone())
         };
-        // This existential is Boolean by construction. Lower it once without
+        // The caller selected a Boolean expression. Lower it once without
         // indexing the query as another premise in the temporary context.
         value
             .validate()

@@ -788,7 +788,7 @@ impl Checker {
         let original = if direct {
             let goal = negated.clone().pretty_negate();
             normalizer
-                .find_exact_synthetic_info(&goal)
+                .direct_group(&goal)
                 .map_err(CheckError::Normalization)?
                 .is_some_and(|group| {
                     group.clauses().iter().all(|clause| {
