@@ -1585,16 +1585,23 @@ impl<'ctx> Evaluator<'ctx> {
                     self.evaluate_value_with_stack(stack, cond_exp, Some(&AcornType::Bool))?;
                 let Some(else_exp) = else_exp else {
                     AcornType::Bool.check_eq(expected_type, expression)?;
-                    let consequence =
-                        self.evaluate_value_with_stack(stack, if_exp, Some(&AcornType::Bool))?;
+                    let consequence = stack.under_guard(
+                        || cond.clone(),
+                        |s| self.evaluate_value_with_stack(s, if_exp, Some(&AcornType::Bool)),
+                    )?;
                     return Ok(PotentialValue::Resolved(AcornValue::implies(
                         cond,
                         consequence,
                     )));
                 };
-                let if_value = self.evaluate_value_with_stack(stack, if_exp, expected_type)?;
-                let else_value =
-                    self.evaluate_value_with_stack(stack, else_exp, Some(&if_value.get_type()))?;
+                let if_value = stack.under_guard(
+                    || cond.clone(),
+                    |s| self.evaluate_value_with_stack(s, if_exp, expected_type),
+                )?;
+                let else_value = stack.under_guard(
+                    || cond.clone().negate(),
+                    |s| self.evaluate_value_with_stack(s, else_exp, Some(&if_value.get_type())),
+                )?;
                 Ok(AcornValue::IfThenElse(
                     Box::new(cond),
                     Box::new(if_value),
@@ -1641,8 +1648,18 @@ impl<'ctx> Evaluator<'ctx> {
                         variables.push(AcornValue::Variable(index, arg_type.clone()));
                     }
                     let pattern = AcornValue::apply(constructor, variables);
-                    let result =
-                        self.evaluate_value_with_stack(stack, result_exp, result_type.as_ref());
+                    let stack_len = stack.len();
+                    let result = stack.under_guard(
+                        || {
+                            AcornValue::equals(
+                                scrutinee
+                                    .clone()
+                                    .insert_stack((stack_len - args.len()) as _, args.len() as _),
+                                pattern.clone(),
+                            )
+                        },
+                        |s| self.evaluate_value_with_stack(s, result_exp, result_type.as_ref()),
+                    );
                     let mut arg_types = Vec::with_capacity(args.len());
                     for (name, arg_type) in args {
                         stack.remove(&name);

@@ -3,11 +3,23 @@ use crate::acorn_value::AcornValue;
 use crate::atom::AtomId;
 use std::collections::HashMap;
 
+/// Owned by the admitting declaration. A nested expression can append goals
+/// but cannot introduce them into its own proof environment.
+pub(crate) type LocalGoals =
+    std::rc::Rc<std::cell::RefCell<Vec<(tower_lsp::lsp_types::Range, AcornValue)>>>;
+
+#[derive(Clone, Default)]
+struct ProofScope {
+    goals: LocalGoals,
+    guards: Vec<(AtomId, AcornValue)>,
+}
+
 /// A representation of the variables on the stack.
 #[derive(Clone)]
 pub struct Stack {
     /// Maps the name of the variable to their depth and their type.
     vars: HashMap<String, (AtomId, AcornType)>,
+    proof: Option<Box<ProofScope>>,
     // Definitions are substitutions. They never allocate de Bruijn slots.
     locals: HashMap<String, (AtomId, AcornValue)>,
 }
@@ -16,6 +28,7 @@ impl Stack {
     pub fn new() -> Self {
         Stack {
             vars: HashMap::new(),
+            proof: None,
             locals: HashMap::new(),
         }
     }
@@ -44,6 +57,75 @@ impl Stack {
         } else {
             value.clone().insert_stack(*base, count)
         })
+    }
+
+    pub(crate) fn collect_goals(&mut self, goals: LocalGoals) {
+        self.proof = Some(Box::new(ProofScope {
+            goals,
+            ..Default::default()
+        }));
+    }
+
+    pub(crate) fn under_guard<T>(
+        &mut self,
+        condition: impl FnOnce() -> AcornValue,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if let Some(p) = &mut self.proof {
+            p.guards.push((self.vars.len() as AtomId, condition()));
+        }
+        let result = f(self);
+        if let Some(p) = &mut self.proof {
+            p.guards.pop();
+        }
+        result
+    }
+
+    pub(crate) fn require(
+        &self,
+        statement: &crate::statement::Statement,
+        mut value: AcornValue,
+    ) -> crate::elaboration::Result<()> {
+        use crate::elaboration::ErrorSource;
+        let Some(proof) = &self.proof else {
+            return Err(statement.error("local proof needs an enclosing definition"));
+        };
+        let level = self
+            .depth()
+            .ok_or_else(|| statement.error("too many bound variables"))?;
+        for (depth, guard) in proof.guards.iter().rev() {
+            let premise = guard.clone().insert_stack(*depth, level - depth);
+            if premise == value {
+                return Ok(());
+            }
+            value = AcornValue::implies(premise, value);
+        }
+        let mut args: Vec<_> = self
+            .names()
+            .into_iter()
+            .map(|name| self.vars[name].1.clone())
+            .collect();
+        // Unused dependent domains would require synthesizing a value
+        // just to state the proof. Omit a binder only if weakening the
+        // shortened expression reconstructs the original exactly.
+        for i in (0..args.len()).rev() {
+            if !args[i].has_indices() {
+                continue;
+            }
+            let rest = AcornValue::forall(args[i + 1..].to_vec(), value.clone());
+            let shorter = rest
+                .clone()
+                .bind_values(i as _, i as _, &[AcornValue::Bool(false)]);
+            if shorter.clone().insert_stack(i as _, 1) != rest {
+                continue;
+            }
+            value = shorter;
+            args.truncate(i);
+        }
+        let closed = AcornValue::forall(args, value);
+        closed.validate().map_err(|e| statement.error(&e))?;
+        proof.goals.borrow_mut().push((statement.range(), closed));
+        Ok(())
     }
 
     pub fn names(&self) -> Vec<&str> {
