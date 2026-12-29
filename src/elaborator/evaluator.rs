@@ -1446,9 +1446,6 @@ impl<'ctx> Evaluator<'ctx> {
                 if args.len() < 1 {
                     return Err(token.error("binders must have at least one argument"));
                 }
-                if token.token_type == TokenType::Choose {
-                    return Err(token.error("use an explicit witness declaration"));
-                }
                 let (arg_names, arg_types) = self.bind_args(stack, args, None)?;
                 let body_type = match token.token_type {
                     TokenType::ForAll => Some(&AcornType::Bool),
