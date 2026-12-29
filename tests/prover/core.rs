@@ -3273,8 +3273,11 @@ fn a_constant_function_with_an_explicit_example_replays() {
 }
 
 #[test]
-fn pointwise_equality_of_binary_functions_is_provable() {
-    let p_text = r#"
+fn pointwise_equality_of_binary_functions_replays() {
+    let mut p = Project::new_mock();
+    p.mock(
+        "/mock/main.ac",
+        r#"
         type Nat: axiom
         let f: (Nat, Nat) -> Nat = axiom
         let g: (Nat, Nat) -> Nat = axiom
@@ -3286,7 +3289,8 @@ fn pointwise_equality_of_binary_functions_is_provable() {
         theorem goal {
             f = g
         }
-        "#;
+        "#,
+    );
 
-    verify_succeeds(p_text);
+    check_proof_and_certificate(&mut p, "main", "goal");
 }

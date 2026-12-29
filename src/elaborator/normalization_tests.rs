@@ -434,15 +434,7 @@ fn test_normalizing_function_inequality() {
         "#,
     );
     let mut norm = KernelContext::new();
-    norm.check(
-        &env,
-        "goal",
-        &[if cfg!(feature = "direct_fn_neq") {
-            "g(a) != f"
-        } else {
-            "g(a, s0) != f(s0)"
-        }],
-    );
+    norm.check(&env, "goal", &["g(a) != f"]);
 }
 #[test]
 fn test_normalizing_func_eq_inside_lambda() {
@@ -625,15 +617,7 @@ fn test_normalizing_boolean_function_inequality() {
         "#,
     );
     let mut norm = KernelContext::new();
-    norm.check(
-        &env,
-        "goal",
-        &[if cfg!(feature = "direct_fn_neq") {
-            "g != f"
-        } else {
-            "g(s0) != f(s0)"
-        }],
-    );
+    norm.check(&env, "goal", &["g != f"]);
 }
 #[test]
 fn test_normalizing_boolean_function_equality() {
