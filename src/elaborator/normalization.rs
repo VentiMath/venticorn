@@ -107,9 +107,6 @@ pub(crate) struct NormalizedGoal<'a> {
     pub(crate) steps: Vec<ProofStep>,
 }
 
-/// Compatibility name for callers that build and inspect clauses.
-pub type Normalizer = KernelContext;
-
 impl KernelContext {
     pub fn kernel_context(&self) -> &KernelContext {
         self
@@ -1180,7 +1177,7 @@ mod ownership_tests {
         scope.record_instance(crate::module::ModuleId(3), "Item", &class);
         let mut denied = scope.clone();
         denied.deny_instance(crate::module::ModuleId(3), "Item", &class);
-        let mut allowed = Normalizer::with_scope(scope);
+        let mut allowed = KernelContext::with_scope(scope);
         assert!(allowed.monomorphize_fact(fact.clone()).is_empty());
         let mut copied = allowed.clone();
         for normalizer in [&mut allowed, &mut copied] {
@@ -1189,7 +1186,7 @@ mod ownership_tests {
             assert!(!facts[0].as_proposition().unwrap().value.is_generic());
             assert!(normalizer.monomorphize_for_value(&demand).is_empty());
         }
-        for mut normalizer in [Normalizer::with_scope(denied), Normalizer::new()] {
+        for mut normalizer in [KernelContext::with_scope(denied), KernelContext::new()] {
             assert!(normalizer.monomorphize_fact(fact.clone()).is_empty());
             assert!(normalizer.monomorphize_for_value(&demand).is_empty());
         }
@@ -1221,7 +1218,7 @@ mod fact_step_tests {
             source.range.end.line = 9;
             source.source_type =
                 SourceType::ConstantDefinition(value.clone().into(), "flag".into());
-            let mut normalizer = Normalizer::new();
+            let mut normalizer = KernelContext::new();
             let steps = normalizer
                 .normalize_monomorphic_fact(Fact::new(
                     crate::proposition::Proposition::new(value.clone(), source.clone()),
@@ -1260,7 +1257,7 @@ mod fact_step_tests {
             Truthiness::Hypothetical,
             Truthiness::Counterfactual,
         ] {
-            let steps = Normalizer::new()
+            let steps = KernelContext::new()
                 .normalize_monomorphic_fact(Fact::new(
                     crate::proposition::Proposition::new(AcornValue::Bool(false), source.clone()),
                     truthiness,
@@ -1286,7 +1283,7 @@ mod empty_clause_tests {
 
     #[test]
     fn true_and_false_have_distinct_clause_representations() {
-        let mut normalizer = Normalizer::new();
+        let mut normalizer = KernelContext::new();
         assert!(normalizer
             .normalize(&AcornValue::Bool(true), false)
             .expect_clauses()
@@ -1336,7 +1333,7 @@ mod empty_clause_tests {
             .into(),
             "flag".into(),
         );
-        let steps = Normalizer::new()
+        let steps = KernelContext::new()
             .normalize_monomorphic_fact(Fact::new(
                 crate::proposition::Proposition::new(AcornValue::Bool(false), source.clone()),
                 Truthiness::Factual,
@@ -1360,7 +1357,7 @@ mod append_fact_tests {
 
     #[test]
     fn appended_facts_preserve_prefix_order_and_leave_it_intact_on_error() {
-        let mut normalizer = Normalizer::new();
+        let mut normalizer = KernelContext::new();
         let mut steps = vec![];
         for line in [3, 8] {
             let mut source = Source::mock();
@@ -1446,7 +1443,7 @@ mod checked_instance_alias_tests {
 
     fn explicit(fact: Fact, scope: ProofScope, definition: &DefinitionFact, role: Truthiness) {
         let source = fact.source().clone();
-        let mut normalizer = Normalizer::with_scope(scope);
+        let mut normalizer = KernelContext::with_scope(scope);
         let mut steps = vec![];
         normalizer.append_fact(fact, &mut steps).unwrap();
         assert!(!steps.is_empty());
@@ -1478,7 +1475,7 @@ mod checked_instance_alias_tests {
             (denied, false),
             (ProofScope::default(), false),
         ] {
-            let mut normalizer = Normalizer::with_scope(proof_scope);
+            let mut normalizer = KernelContext::with_scope(proof_scope);
             let mut steps = vec![];
             normalizer
                 .append_search_fact(Fact::Definition(definition.clone()), &mut steps)
@@ -1508,7 +1505,7 @@ mod checked_instance_alias_tests {
     #[test]
     fn unchecked_membership_cannot_identify_atoms() {
         let (definition, scope, data, class) = fixture();
-        let mut normalizer = Normalizer::with_scope(scope.clone());
+        let mut normalizer = KernelContext::with_scope(scope.clone());
         assert!(!normalizer
             .normalize_monomorphic_fact(Fact::Definition(definition.clone()))
             .unwrap()
@@ -1602,7 +1599,7 @@ mod checked_instance_alias_tests {
     fn emitted_atom_conflict_preserves_the_existing_atom_and_explicit_equality() {
         let (definition, scope, _, _) = fixture();
         let (generic, implementation) = definition.instance_alias_in_scope(&scope).unwrap();
-        let mut normalizer = Normalizer::with_scope(scope);
+        let mut normalizer = KernelContext::with_scope(scope);
         let value = definition.potential().clone().to_generic_value();
         let before = normalizer.term_from_value(&value, false).unwrap();
         assert!(!normalizer.map.has_constant_named(&implementation.name));
@@ -1669,7 +1666,7 @@ mod prepared_instance_normalization_tests {
         let module = project.expect_ok("main");
         let env = project.get_env_by_id(module).unwrap();
         let node = env.get_node_by_name("goal");
-        let mut normalizer = Normalizer::with_scope(node.goal_scope().clone());
+        let mut normalizer = KernelContext::with_scope(node.goal_scope().clone());
         let mut steps = vec![];
         for fact in node.usable_facts(&project) {
             normalizer.append_fact(fact, &mut steps).unwrap();
@@ -1718,7 +1715,7 @@ mod skolemization_error_tests {
 
     #[test]
     fn only_allocated_canonical_witnesses_of_the_right_type_round_trip() {
-        let mut n = Normalizer::new();
+        let mut n = KernelContext::new();
         let valid = n.new_synthetic_value(AcornType::Bool).unwrap();
         let token = crate::token_map::TokenInfo {
             text: "s0".into(),
@@ -1744,7 +1741,7 @@ mod skolemization_error_tests {
             );
             assert!(n.term_from_value(&value, false).is_err(), "{raw}");
         }
-        let wrong = Normalizer::synthetic_value(
+        let wrong = KernelContext::synthetic_value(
             0,
             AcornType::functional(vec![AcornType::Bool], AcornType::Bool),
         );
@@ -1765,7 +1762,7 @@ mod skolemization_error_tests {
 
     #[test]
     fn witness_ranges_only_include_new_allocations() {
-        let mut normalizer = Normalizer::new();
+        let mut normalizer = KernelContext::new();
         normalizer.new_synthetic_value(AcornType::Bool).unwrap();
         let pair = AcornValue::Exists(
             vec![AcornType::Bool, AcornType::Bool],
@@ -1782,7 +1779,7 @@ mod skolemization_error_tests {
 
     #[test]
     fn running_out_of_witness_ids_rolls_back_the_whole_quantifier() {
-        let mut n = Normalizer::new();
+        let mut n = KernelContext::new();
         for _ in 0..AtomId::MAX {
             n.map.declare_synthetic(crate::term::BOOL).unwrap();
         }
@@ -1802,7 +1799,7 @@ mod skolemization_error_tests {
     #[test]
     fn failed_skolemization_rolls_back_allocations_after_a_valid_left_branch() {
         for operator in [BinaryOp::And, BinaryOp::Or] {
-            let mut normalizer = Normalizer::new();
+            let mut normalizer = KernelContext::new();
             let prior = normalizer.new_synthetic_value(AcornType::Bool).unwrap();
             let before = normalizer.map.synthetic_types().to_vec();
             let witness = AcornValue::Exists(
@@ -1825,7 +1822,7 @@ mod skolemization_error_tests {
             assert_eq!(normalizer.skolemize(&vec![], value), Err(expected_error));
             assert_eq!(normalizer.map.synthetic_types(), before);
 
-            let mut control = Normalizer::new();
+            let mut control = KernelContext::new();
             assert_eq!(control.new_synthetic_value(AcornType::Bool).unwrap(), prior);
             let expected = control.skolemize(&vec![], witness.clone()).unwrap();
             assert_eq!(control.map.synthetic_types().len(), before.len() + 1);
@@ -1846,7 +1843,7 @@ mod skolemization_error_tests {
             vec![AcornType::Bool],
             AcornType::Bool,
         );
-        let mut normalizer = Normalizer::new();
+        let mut normalizer = KernelContext::new();
         assert_eq!(
             normalizer.skolemize(&vec![], concrete.clone()).unwrap(),
             concrete
@@ -1893,7 +1890,7 @@ fn project_search_defers_global_demand_until_a_local_use() {
         Fact::new(Proposition::new(value, Source::mock()), role)
     };
     for generic_first in [true, false] {
-        let mut n = Normalizer::new();
+        let mut n = KernelContext::new();
         let mut facts = [
             claim(
                 AcornType::Variable(TypeParam::unconstrained("T")),
@@ -1934,7 +1931,7 @@ fn display_sparse_binders_without_mutating_trace_positions() {
             Literal::negative(x(8)),
         ],
     };
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let mut expected = clause.clone();
     expected.normalize_var_ids_no_flip();
     let value = n.denormalize(&clause);
@@ -1993,9 +1990,9 @@ fn the_kernel_sees_only_memberships_in_the_captured_scope() {
     let mut scope = ProofScope::default();
     scope.record_bases(&b, &[a.clone()].into_iter().collect());
     scope.record_instance(m, "Item", &b);
-    let mut yes = Normalizer::with_scope(scope.clone());
+    let mut yes = KernelContext::with_scope(scope.clone());
     scope.deny_instance(m, "Item", &b);
-    let mut no = Normalizer::with_scope(scope);
+    let mut no = KernelContext::with_scope(scope);
     for (n, expected) in [(&mut yes, true), (&mut no, false)] {
         let ty = n
             .map
@@ -2032,7 +2029,7 @@ fn explicit_certificate_uses_only_occurring_variable_slots() {
     map.set(2, Term::new_true());
     map.set(7, Term::new_true());
     let ground = map.specialize_for_replay(&premise).unwrap();
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let value = n.explicit_instance(&premise, &ground, &map).unwrap();
     let AcornValue::Application(ref applied) = value else {
         panic!("expected a premise application")
@@ -2048,7 +2045,7 @@ fn explicit_certificate_uses_only_occurring_variable_slots() {
 
 #[test]
 fn exact_parsing_preserves_function_literals_and_source_multiplicity() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
     let f = AcornValue::constant(ModuleId(2), "f".into(), vec![], ty.clone());
     let g = AcornValue::constant(ModuleId(2), "g".into(), vec![], ty);
@@ -2090,7 +2087,7 @@ fn exact_conjunctions_round_trip_through_source_with_separate_binders() {
             )
             .unwrap()
     };
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     for name in ["zero", "add", "p", "q"] {
         let value = evaluator
             .evaluate_value(&Expression::parse_value_string(name).unwrap(), None)
@@ -2140,7 +2137,7 @@ fn explicit_application_preserves_boolean_signs_and_parameter_order() {
         lambda,
         vec![AcornValue::Bool(true), AcornValue::Bool(false)],
     );
-    let (premise, result) = Normalizer::new()
+    let (premise, result) = KernelContext::new()
         .applied_premise(&applied)
         .unwrap()
         .unwrap();
@@ -2173,7 +2170,7 @@ fn a_wrongly_typed_certificate_argument_fails_before_denormalization() {
             Atom::Symbol(crate::atom::Symbol::GlobalConstant(7)),
         ),
     );
-    assert!(Normalizer::new()
+    assert!(KernelContext::new()
         .explicit_instance(&premise, &ground, &map)
         .is_none());
     let application = crate::kernel::certificate_step::Application {

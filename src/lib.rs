@@ -45,7 +45,12 @@ pub mod monomorphizer;
 pub(crate) use elaborator::named_entity;
 pub use elaborator::names;
 pub use elaborator::node;
-pub use elaborator::normalization as normalizer;
+/// Source compatibility for older clients. All state and operations
+/// belong to the kernel context and elaborator modules.
+pub mod normalizer {
+    pub use crate::elaborator::normalization::*;
+    pub use crate::kernel::kernel_context::KernelContext as Normalizer;
+}
 pub use kernel::symbol_table;
 #[cfg(feature = "onnx")]
 pub use saturation::ort_model;

@@ -18,7 +18,7 @@ fn test_normalizing_exists_inside_neq_lambda() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -45,7 +45,7 @@ fn test_normalizing_forall_inside_neq_lambda() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -72,7 +72,7 @@ fn test_normalizing_forall_inside_lambda() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -99,7 +99,7 @@ fn test_normalizing_not_or_exists() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["not f(x0)", "not g(x0)"]);
     assert!(norm.map.synthetic_types().is_empty());
     let value = env
@@ -130,7 +130,7 @@ fn test_normalizing_equals_exists() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["not b or f(s0)", "not f(x0) or b"]);
 }
 #[test]
@@ -150,7 +150,7 @@ fn test_normalizing_functional_or() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -176,7 +176,7 @@ fn nested_signs_survive_a_predicate_result_but_not_an_argument() {
     let scope = |v| AcornValue::forall(vec![b.clone()], v);
     let good = scope(not(not(AcornValue::apply(f.clone(), vec![x.clone()]))));
     let bad = scope(AcornValue::apply(f, vec![not(x)]));
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     n.register_value(&good, NewConstantType::Local).unwrap();
     assert!(n.clause_from_value(&good).unwrap().literals[0].positive);
     assert!(n.clause_from_value(&bad).is_err());
@@ -193,7 +193,7 @@ fn a_partial_lambda_keeps_its_remaining_parameter_in_scope() {
     );
     let full = AcornValue::apply(partial, vec![AcornValue::Bool(false)]);
     let claim = AcornValue::forall(vec![b.clone()], full);
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let expected = AcornValue::forall(vec![b.clone()], AcornValue::Not(Box::new(v(0))));
     assert_eq!(
         n.clauses_from_value(&claim).unwrap(),
@@ -219,7 +219,7 @@ fn test_lambda_normalization() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["f2(x0, x1) = f1(x0, x1)"]);
 }
 #[test]
@@ -240,7 +240,7 @@ fn test_if_then_else_with_true_branch_under_equality() {
             }
             "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -266,7 +266,7 @@ fn test_if_then_else_under_equality() {
             }
             "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -301,7 +301,7 @@ fn conditional_equality_with_a_bound_predicate() {
         .iter()
         .find_map(|node| node.as_theorem().map(|(_, v)| v))
         .unwrap();
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let clauses = n.normalize(value, true).expect_clauses();
     assert_eq!(
         clauses.iter().map(Clause::len).collect::<Vec<_>>(),
@@ -348,12 +348,12 @@ fn test_normalizing_exists_inside_if() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["not b or f(s0)", "g(s1) or b"]);
 }
 #[test]
 fn literal_probe_distinguishes_structure_from_invalid_bindings() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let a = AcornValue::Variable(0, AcornType::Bool);
     let formula = AcornValue::and(a.clone(), a.clone());
     assert_eq!(n.try_bound_literal(&formula, Some(&[])).unwrap(), None);
@@ -386,7 +386,7 @@ fn test_normalizing_lambda_inside_equality() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -412,7 +412,7 @@ fn test_normalizing_function_equality() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     // We need to add the expanded version here because we don't have the types
     // in the prover.
     norm.check(&env, "goal", &["g(a, x0) = f(x0)", "g(a) = f"]);
@@ -433,7 +433,7 @@ fn test_normalizing_function_inequality() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["g(a, s0) != f(s0)"]);
 }
 #[test]
@@ -454,7 +454,7 @@ fn test_normalizing_func_eq_inside_lambda() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -483,7 +483,7 @@ fn test_normalizing_exists_inside_lambda() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -514,7 +514,7 @@ theorem goal {
                 .and_then(|(name, v)| (name == "goal").then_some(v))
         })
         .unwrap();
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let clauses = n.normalize_value(goal, true).unwrap();
     assert_eq!(clauses.len(), 4);
     assert_eq!(n.witness_counts(), (1, 1));
@@ -537,7 +537,7 @@ theorem goal {
 }
 #[test]
 fn definitions_can_follow_an_unrecorded_witness() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     n.new_synthetic_value(AcornType::Bool).unwrap();
     let v = AcornValue::exists(
         vec![AcornType::Bool],
@@ -571,7 +571,7 @@ fn test_normalizing_pre_expanded_exists_inside_lambda() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -595,7 +595,7 @@ fn test_more_normalizing_function_equality() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -616,7 +616,7 @@ fn test_normalizing_boolean_function_inequality() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["g(s0) != f(s0)"]);
 }
 #[test]
@@ -633,7 +633,7 @@ fn test_normalizing_boolean_function_equality() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["g(x0) = f(x0)", "g = f"]);
 }
 #[test]
@@ -666,7 +666,7 @@ fn test_normalizing_lambda_inside_lambda() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -697,7 +697,7 @@ fn test_normalizing_lambda_applied_to_lambda() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["g(a)"]);
 }
 #[test]
@@ -721,12 +721,12 @@ fn test_normalizing_lambda_applied_to_lambda_with_capture() {
             }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["g(a, b)"]);
 }
 #[test]
 fn redefining_a_witness_group_does_not_replace_its_evidence() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let v = AcornValue::exists(
         vec![AcornType::Bool],
         AcornValue::Variable(0, AcornType::Bool),
@@ -748,7 +748,7 @@ fn quantified_guard_uses_opposite_scopes_for_the_two_implications() {
     );
     let flag = |s: &str| AcornValue::constant(ModuleId(2), s.into(), vec![], AcornType::Bool);
     let value = AcornValue::IfThenElse(Box::new(test), Box::new(flag("yes")), Box::new(flag("no")));
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let clauses = n.normalize(&value, true).expect_clauses();
     assert_eq!(clauses.len(), 2);
     assert_eq!(n.map.synthetic_types().len(), 1);
@@ -759,7 +759,7 @@ fn quantified_guard_uses_opposite_scopes_for_the_two_implications() {
 }
 #[test]
 fn proof_conditions_propagate_negation_only_to_the_arms() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let v = |i| AcornValue::Variable(i, AcornType::Bool);
     let branch = AcornValue::IfThenElse(
         Box::new(v(0)),
@@ -783,7 +783,7 @@ fn proof_conditions_propagate_negation_only_to_the_arms() {
 }
 #[test]
 fn compound_guard_in_a_predicate_argument() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let b = AcornType::Bool;
     let flag = |s: &str| AcornValue::constant(ModuleId(2), s.into(), vec![], b.clone());
     let f = AcornValue::constant(
@@ -812,7 +812,7 @@ fn compound_guard_in_a_predicate_argument() {
 }
 #[test]
 fn conditional_head_and_argument_are_independent() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let boolean = AcornType::Bool;
     let ftype = AcornType::functional(vec![boolean.clone()], boolean.clone());
     let name = |s: &str, ty| AcornValue::constant(ModuleId(2), s.into(), vec![], ty);
@@ -854,7 +854,7 @@ fn conditional_head_and_argument_are_independent() {
 }
 #[test]
 fn nested_term_branches_keep_their_own_guards() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let x = AcornValue::Bool(true);
     let choose = |b| AcornValue::IfThenElse(Box::new(x.clone()), Box::new(b), Box::new(x.clone()));
     let nested = choose(choose(x.clone()));
@@ -869,7 +869,7 @@ fn nested_term_branches_keep_their_own_guards() {
 }
 #[test]
 fn conditional_terms_preserve_the_binding_environment() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let v = AcornValue::Variable(0, AcornType::Bool);
     let branch = AcornValue::IfThenElse(
         Box::new(v.clone()),
@@ -887,7 +887,7 @@ fn conditional_terms_preserve_the_binding_environment() {
 }
 #[test]
 fn negation_preserves_the_compound_comparison_fallback() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let pair = AcornValue::and(AcornValue::Bool(true), AcornValue::Bool(false));
     let not_pair = AcornValue::Not(Box::new(pair));
     assert_eq!(n.try_comparison_term(&not_pair, None).unwrap(), None);
@@ -896,7 +896,7 @@ fn negation_preserves_the_compound_comparison_fallback() {
 }
 #[test]
 fn compound_boolean_comparisons_cover_both_directions() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     for a in [true, false] {
         for b in [true, false] {
             for c in [true, false] {
@@ -919,7 +919,7 @@ fn compound_boolean_comparisons_cover_both_directions() {
 }
 #[test]
 fn compound_comparisons_are_distinct_from_failed_lookups() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let flag = AcornValue::constant(ModuleId(2), "unknown".into(), vec![], AcornType::Bool);
     let pair = AcornValue::and(AcornValue::Bool(true), flag.clone());
     assert!(n.try_comparison_term(&flag, None).is_err());
@@ -927,7 +927,7 @@ fn compound_comparisons_are_distinct_from_failed_lookups() {
 }
 #[test]
 fn negating_an_implication_requires_a_true_antecedent_and_a_false_consequent() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     for a in [true, false] {
         for b in [true, false] {
             let v = AcornValue::implies(AcornValue::Bool(a), AcornValue::Bool(b));
@@ -940,7 +940,7 @@ fn negating_an_implication_requires_a_true_antecedent_and_a_false_consequent() {
 }
 #[test]
 fn negated_quantifiers_exchange_roles_without_leaking_binders() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let v = AcornValue::Variable(0, AcornType::Bool);
     let neg = |v| AcornValue::Not(Box::new(v));
     let exists = neg(AcornValue::exists(vec![AcornType::Bool], v.clone()));
@@ -960,7 +960,7 @@ fn negated_quantifiers_exchange_roles_without_leaking_binders() {
 }
 #[test]
 fn explicit_boolean_constants_use_the_empty_clause_conventions() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let v = AcornValue::not_equals(AcornValue::Bool(true), AcornValue::Bool(true));
     assert_eq!(n.proof_clauses(&v).unwrap(), [Clause::impossible()]);
     assert!(n
@@ -973,7 +973,7 @@ fn explicit_boolean_constants_use_the_empty_clause_conventions() {
 }
 #[test]
 fn proof_conditions_preserve_true_false_and_universal_bindings() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     assert!(n
         .proof_condition(&AcornValue::Bool(true))
         .unwrap()
@@ -1000,7 +1000,7 @@ fn nested_literals_cannot_register_their_own_constants() {
         AcornValue::Bool(true),
         AcornValue::forall(vec![AcornType::Bool], c),
     );
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     assert!(n.proof_condition(&value).is_err());
     assert!(n
         .register_value(&value, NewConstantType::Disallowed)
@@ -1011,7 +1011,7 @@ fn nested_literals_cannot_register_their_own_constants() {
 }
 #[test]
 fn sorted_proof_clauses_keep_redundancy_for_evidence_matching() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let a = AcornValue::constant(ModuleId(2), "p".into(), vec![], AcornType::Bool);
     n.register_value(&a, NewConstantType::Local).unwrap();
     let eq = AcornValue::equals(a.clone(), a.clone());
@@ -1023,7 +1023,7 @@ fn sorted_proof_clauses_keep_redundancy_for_evidence_matching() {
 }
 #[test]
 fn a_proof_condition_cannot_allocate_an_existential() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let value = AcornValue::exists(
         vec![AcornType::Bool],
         AcornValue::Variable(0, AcornType::Bool),
@@ -1039,7 +1039,7 @@ fn sibling_binders_keep_distinct_variables_when_distributed() {
             AcornValue::Variable(0, AcornType::Bool),
         )
     };
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let clauses = n
         .normalize_value(&AcornValue::or(each(), each()), false)
         .unwrap();
@@ -1052,7 +1052,7 @@ fn sibling_binders_keep_distinct_variables_when_distributed() {
 fn monomorphs_are_reserved_before_term_decoding() {
     let v = |t| AcornValue::constant(ModuleId(2), "flag".into(), vec![t], AcornType::Bool);
     let (a, b) = (v(AcornType::Bool), v(AcornType::Empty));
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     assert!(n.bound_term(&b, None).is_err());
     n.register_value(
         &AcornValue::and(a.clone(), b.clone()),
@@ -1079,11 +1079,11 @@ fn registered_signatures_include_nested_argument_and_result_types() {
         vec![elem.clone()],
     );
     let ty = AcornType::functional(vec![list.clone()], elem.clone());
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let id = n.declare_synthetic_atom(ty.clone()).unwrap();
     let tid = n.map.get_closed_type(&ty).unwrap();
     assert_eq!(
-        n.bound_term(&Normalizer::synthetic_value(id, ty), None)
+        n.bound_term(&KernelContext::synthetic_value(id, ty), None)
             .unwrap()
             .get_term_type(),
         tid
@@ -1096,7 +1096,7 @@ fn registered_signatures_include_nested_argument_and_result_types() {
 fn unregistered_variable_type_is_rejected_during_decoding() {
     let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
     let var = AcornValue::Variable(0, ty.clone());
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     assert!(n.bound_term(&var, None).is_err());
     assert!(n.map.get_closed_type(&ty).is_err());
     n.register_value(&var, NewConstantType::Local).unwrap();
@@ -1107,7 +1107,7 @@ fn unregistered_variable_type_is_rejected_during_decoding() {
 }
 #[test]
 fn type_lookup_never_reserves_an_identity() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let ty = AcornType::functional(vec![AcornType::Bool], AcornType::Bool);
     assert!(n.map.get_closed_type(&ty).is_err());
     assert!(n.map.get_closed_type(&ty).is_err());
@@ -1127,10 +1127,10 @@ fn type_visit_includes_partial_results_and_phantom_arguments() {
 }
 #[test]
 fn input_cannot_borrow_the_next_witness_identity() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let value = AcornValue::exists(
         vec![AcornType::Bool],
-        Normalizer::synthetic_value(0, AcornType::Bool),
+        KernelContext::synthetic_value(0, AcornType::Bool),
     );
     assert!(n.normalize_value(&value, true).is_err());
     assert!(n.get_synthetic_type(0).is_none());
@@ -1138,7 +1138,7 @@ fn input_cannot_borrow_the_next_witness_identity() {
 }
 #[test]
 fn lookup_failure_does_not_commit_pending_witnesses() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let value = AcornValue::exists(
         vec![AcornType::Bool],
         AcornValue::and(
@@ -1159,9 +1159,12 @@ fn registration_stops_at_the_first_unknown_witness() {
     let flag = |s: &str| AcornValue::constant(ModuleId(2), s.into(), vec![], AcornType::Bool);
     let value = AcornValue::and(
         flag("a"),
-        AcornValue::or(Normalizer::synthetic_value(5, AcornType::Bool), flag("b")),
+        AcornValue::or(
+            KernelContext::synthetic_value(5, AcornType::Bool),
+            flag("b"),
+        ),
     );
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     assert!(n.register_value(&value, NewConstantType::Local).is_err());
     let known = n
         .term_from_value(&flag("a"), NewConstantType::Disallowed)
@@ -1193,7 +1196,7 @@ fn overflowing_binder_range_fails_before_substitution() {
         vec![AcornType::Bool],
         AcornValue::Variable(0, AcornType::Bool),
     );
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let stack = vec![AcornType::Bool; usize::from(AtomId::MAX)];
     assert_eq!(
         n.skolemize(&stack, value).unwrap_err(),
@@ -1216,7 +1219,7 @@ fn functional_witness_keeps_outer_and_inner_arguments_distinct() {
             AcornValue::forall(vec![ty.clone()], application),
         ),
     );
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let clauses = n.normalize_value(&value, false).unwrap();
     let head = &clauses[0].literals[0].left;
     assert_eq!(
@@ -1257,7 +1260,7 @@ fn test_functional_skolemization() {
             }
             "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "test_finite",
@@ -1266,7 +1269,7 @@ fn test_functional_skolemization() {
 }
 #[test]
 fn invalid_declaration_groups_cannot_partially_publish() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     for _ in 0..2 {
         n.declare_synthetic_atom(AcornType::Bool).unwrap();
     }
@@ -1292,12 +1295,12 @@ fn two_partial_applications_retain_their_typed_equality() {
     };
     let partial = |f, x| AcornValue::apply(term(f, &binary), vec![term(x, &ty)]);
     let same = AcornValue::equals(partial("f", "a"), partial("f", "a"));
-    assert!(Normalizer::new()
+    assert!(KernelContext::new()
         .normalize_value(&same, false)
         .unwrap()
         .is_empty());
     let value = AcornValue::equals(partial("f", "a"), partial("g", "b"));
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let result = n.normalize_value(&value, false).unwrap();
     assert_eq!(result.len(), 2);
     assert!(result[0].has_any_variable());
@@ -1319,7 +1322,7 @@ fn pointwise_expansion_and_function_equality_have_distinct_uses() {
     let term =
         |name: &str| AcornValue::constant(ModuleId(2), name.into(), vec![], signature.clone());
     let value = AcornValue::equals(term("f"), term("g"));
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     assert!(Clausifier::proof(&n).clauses(&value).is_err());
     n.register_value(&value, NewConstantType::Global).unwrap();
     let direct = Clausifier::proof(&n).clauses(&value).unwrap();
@@ -1332,7 +1335,7 @@ fn pointwise_expansion_and_function_equality_have_distinct_uses() {
 }
 #[test]
 fn reordered_conjuncts_match_only_with_the_same_witness_slots() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let var = |i| AcornValue::Variable(i, AcornType::Bool);
     let query = |a, b| AcornValue::exists(vec![AcornType::Bool; 2], AcornValue::and(a, b));
     n.normalize_value(&query(var(0), var(1).negate()), true)
@@ -1351,7 +1354,7 @@ fn reordered_conjuncts_match_only_with_the_same_witness_slots() {
 }
 #[test]
 fn high_witness_ids_stay_distinct_from_universal_variables() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     for _ in 0..AtomId::MAX {
         n.map.declare_synthetic(crate::term::BOOL).unwrap();
     }
@@ -1364,14 +1367,14 @@ fn high_witness_ids_stay_distinct_from_universal_variables() {
         n.get_synthetic_info(AtomId::MAX).unwrap().ids(),
         &[AtomId::MAX]
     );
-    let generalized = Normalizer::generalize_witnesses(&clauses, &[AtomId::MAX]).unwrap();
+    let generalized = KernelContext::generalize_witnesses(&clauses, &[AtomId::MAX]).unwrap();
     assert!(generalized[0].has_any_variable());
     assert!(n.normalize_value(&value, true).is_err());
     assert_eq!(n.witness_counts(), (1, 1));
 }
 #[test]
 fn source_clauses_split_only_at_conjunctions() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let flag = AcornValue::constant(
         ModuleId::FIRST_NORMAL,
         "flag".into(),
@@ -1393,7 +1396,7 @@ fn source_clauses_split_only_at_conjunctions() {
 }
 #[test]
 fn round_trip_the_empty_clause_as_false() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let value = n.denormalize(&Clause::impossible());
     assert_eq!(value, AcornValue::Bool(false));
     assert_eq!(
@@ -1404,7 +1407,7 @@ fn round_trip_the_empty_clause_as_false() {
 }
 #[test]
 fn raw_disjunctions_preserve_repeated_literals_in_source_order() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let a = AcornValue::Variable(0, AcornType::Bool);
     let b = AcornValue::Variable(1, AcornType::Bool);
     let clause = n
@@ -1421,7 +1424,7 @@ fn raw_disjunctions_preserve_repeated_literals_in_source_order() {
 }
 #[test]
 fn lookup_only_names_require_the_original_type() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let flag = |ty| AcornValue::constant(ModuleId::FIRST_NORMAL, "flag".into(), vec![], ty);
     let original = n.term_from_value(&flag(AcornType::Bool), true).unwrap();
     assert!(n
@@ -1435,7 +1438,7 @@ fn lookup_only_names_require_the_original_type() {
 }
 #[test]
 fn witness_queries_leave_the_next_allocation_unchanged() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let query = AcornValue::exists(
         vec![AcornType::Bool],
         AcornValue::Variable(0, AcornType::Bool),
@@ -1450,7 +1453,7 @@ fn witness_queries_leave_the_next_allocation_unchanged() {
 }
 #[test]
 fn clause_conversion_keeps_binder_numbers_and_refuses_new_symbols() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let value = AcornValue::forall(
         vec![AcornType::Bool; 2],
         AcornValue::Variable(1, AcornType::Bool),
@@ -1472,7 +1475,7 @@ fn clause_conversion_keeps_binder_numbers_and_refuses_new_symbols() {
 }
 #[test]
 fn lookup_only_normalization_reuses_known_constants_and_instances() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     for params in [vec![], vec![AcornType::Bool]] {
         let value = AcornValue::constant(
             ModuleId::FIRST_NORMAL,
@@ -1493,7 +1496,7 @@ fn lookup_only_normalization_reuses_known_constants_and_instances() {
 }
 #[test]
 fn boolean_comparisons_preserve_negation_parity() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let v = AcornValue::Variable(0, AcornType::Bool);
     let t = AcornValue::Bool(true);
     for op in [BinaryOp::Equals, BinaryOp::NotEquals] {
@@ -1517,7 +1520,7 @@ fn boolean_comparisons_preserve_negation_parity() {
 }
 #[test]
 fn witness_keys_preserve_slots_across_conjuncts() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let query = |second| {
         AcornValue::exists(
             vec![AcornType::Bool, AcornType::Bool],
@@ -1545,7 +1548,7 @@ fn witness_conditions_reuse_known_functions_without_creating_evidence() {
             .evaluate_value(&Expression::expect_value(s), None, &project)
             .unwrap()
     };
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let known = eval("p(function(i: Item) { i })");
     let witness = eval("exists(x: Item) { q(x, function(i: Item) { i }) }");
     let different = eval("exists(x: Item) { q(x, function(i: Item) { x }) }");
@@ -1570,7 +1573,7 @@ fn witness_conditions_preserve_the_captured_variable() {
             .evaluate_value(&Expression::expect_value(s), None, &project)
             .unwrap()
     };
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let known = eval("forall(a: Item) { p(function(i: Item) { a }) }");
     let witness = eval("exists(x: Item) { q(x, function(i: Item) { x }) }");
     let different = eval("exists(x: Item) { q(x, function(i: Item) { i }) }");
@@ -1584,7 +1587,7 @@ fn witness_conditions_preserve_the_captured_variable() {
 
 #[test]
 fn exact_witness_lookup_cannot_register_its_own_query() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let ty = AcornType::Bool;
     let value = AcornValue::exists(vec![ty.clone()], AcornValue::Variable(0, ty.clone()));
     assert!(n.find_exact_synthetic_info(&value).unwrap().is_none());
@@ -1625,7 +1628,7 @@ fn evaluate_boolean(value: &AcornValue, variable: bool) -> bool {
 }
 
 fn assert_boolean_normalization(value: &AcornValue) {
-    let mut normalizer = Normalizer::new();
+    let mut normalizer = KernelContext::new();
     let normalized = normalizer.normalize(value, true);
     for assignment in [false, true] {
         let actual = match &normalized {
@@ -1679,7 +1682,7 @@ fn boolean_literal_comparisons_preserve_truth() {
 #[test]
 fn test_nat_normalization() {
     let mut env = Environment::new_test();
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     env.add("type Nat: axiom");
     env.add("let zero: Nat = axiom");
     env.expect_type("zero", "Nat");
@@ -1734,7 +1737,7 @@ fn test_nat_normalization() {
 #[test]
 fn test_bool_formulas() {
     let mut env = Environment::new_test();
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     env.add("theorem one(a: Bool) { a implies a or (a or a) }");
     norm.check(&env, "one", &["not x0 or x0"]);
 
@@ -1749,7 +1752,7 @@ fn test_bool_formulas() {
 #[test]
 fn test_tautology_elimination() {
     let mut env = Environment::new_test();
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     env.add("type Nat: axiom");
     env.add("theorem one(n: Nat) { n = n }");
     norm.check(&env, "one", &[]);
@@ -1761,7 +1764,7 @@ fn test_tautology_elimination() {
 #[test]
 fn test_nested_skolemization() {
     let mut env = Environment::new_test();
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     env.add("type Nat: axiom");
     env.add("theorem exists_eq(x: Nat) { exists(y: Nat) { x = y } }");
     norm.check(&env, "exists_eq", &["s0(x0) = x0"]);
@@ -1782,7 +1785,7 @@ fn test_second_order_binding() {
             theorem goal { not always_true(specific_borf) }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["not always_true(specific_borf)"]);
 }
 
@@ -1799,7 +1802,7 @@ fn test_boolean_equality() {
             theorem goal { (n0 = n1) = (n2 = n3) }
             "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -1820,7 +1823,7 @@ fn test_boolean_inequality() {
             theorem goal { (n0 = n1) != (n2 = n3) }
             "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "goal",
@@ -1839,7 +1842,7 @@ fn test_functions_returning_lambdas() {
             theorem goal(a: Nat, b: Nat) { adder(a)(b) = adder(b)(a) }
             "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["adder(x0, x1) = adder(x1, x0)"]);
 }
 
@@ -1854,7 +1857,7 @@ fn test_functional_equality() {
             theorem goal(a: Nat, b: Nat) { zerof(a) = zerof(b) }
             "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["zerof(x0, x1) = zerof(x2, x1)"]);
 }
 
@@ -1871,17 +1874,17 @@ fn shared_witness_order_survives_absent_and_repeated_occurrences() {
         )],
     };
     let clauses = vec![make(7), make(2), make(7), make(3)];
-    let generic = Normalizer::generalize_witnesses(&clauses, &[2, 7]).unwrap();
+    let generic = KernelContext::generalize_witnesses(&clauses, &[2, 7]).unwrap();
     assert!(generic[0].has_head(&Atom::Variable(1)));
     assert!(generic[1].has_head(&Atom::Variable(0)));
     assert_eq!(generic[2], generic[0]);
     assert_eq!(generic[3], clauses[3]);
-    assert!(Normalizer::generalize_witnesses(&clauses, &[2, 2]).is_err());
+    assert!(KernelContext::generalize_witnesses(&clauses, &[2, 2]).is_err());
 }
 
 #[test]
 fn witness_cover_expands_each_group_once() {
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let value = AcornValue::exists(
         vec![AcornType::Bool, AcornType::Bool],
         AcornValue::Variable(0, AcornType::Bool),
@@ -1907,7 +1910,7 @@ fn witness_cover_expands_each_group_once() {
 
 #[test]
 fn arbitrary_values_only_exist_on_a_rendering_copy() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     let mut rendering = n.clone();
     assert!(rendering.arbitrary_for_proof(crate::term::EMPTY).is_err());
     assert!(rendering.arbitrary_for_proof(ClosedType::MAX).is_err());
@@ -1930,7 +1933,7 @@ fn arbitrary_values_only_exist_on_a_rendering_copy() {
 #[test]
 fn proof_choices_do_not_capture_free_variables_of_the_same_type() {
     use crate::term::BOOL;
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let chosen = n.arbitrary_for_proof(BOOL).unwrap();
     let free = Term::atom(BOOL, Atom::Variable(0));
     let clause = Clause::new(vec![Literal::equals(chosen, free)]);
@@ -1941,7 +1944,7 @@ fn proof_choices_do_not_capture_free_variables_of_the_same_type() {
 
 #[test]
 fn denormalize_type_checks_the_table_boundary() {
-    let n = Normalizer::new();
+    let n = KernelContext::new();
     assert_eq!(
         n.denormalize_type(crate::term::BOOL).unwrap(),
         &AcornType::Bool
@@ -1976,7 +1979,7 @@ fn test_normalizing_exists() {
             theorem goal { exists(x: Nat) { addx(x, zero) = one } }
             "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(&env, "goal", &["addx(s0, zero) = one"]);
     assert_eq!(norm.witness_counts(), (1, 1));
     norm.check(&env, "goal", &["addx(s1, zero) = one"]);
@@ -2005,7 +2008,7 @@ fn test_denormalizing_disjunction() {
             theorem foo(x0: Nat, x1: Nat) { addx(addx(x0, zero), x1) != zero or ltx(x1, zero) }
             "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     norm.check(
         &env,
         "foo",
@@ -2054,7 +2057,7 @@ fn witness_replay_distinguishes_closed_lifted_functions_from_captured_variables(
     );
     let project = crate::project::Project::new_mock();
     let eval = |s| crate::checker::Checker::evaluate_source(s, &project, &env.bindings).unwrap();
-    let mut n = Normalizer::new();
+    let mut n = KernelContext::new();
     let lifted = eval("forall(z: Elem) { r(function(i: Elem) { f(z, i) }, z) }");
     n.normalize_value(&lifted, true).unwrap();
     let premise = eval("exists(x: Elem) { r(function(i: Elem) { f(a, i) }, x) }");
@@ -2089,7 +2092,7 @@ fn universal_condition_preserves_the_quantified_variable_type() {
         }
         "#,
     );
-    let mut norm = Normalizer::new();
+    let mut norm = KernelContext::new();
     // Distribution gives (one = zero) or (p and q) directly.
     norm.check(
         &env,

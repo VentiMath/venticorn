@@ -529,7 +529,7 @@ impl Certificate {
                             ty.clone(),
                         );
                         symbols
-                            .term_from_value(&witness, crate::normalizer::NewConstantType::Local)
+                            .term_from_value(&witness, crate::symbol_table::NewConstantType::Local)
                             .map_err(CheckError::Normalization)?;
                         bindings.to_mut().add_unqualified_constant(
                             &name,
