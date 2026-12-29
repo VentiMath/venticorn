@@ -185,6 +185,26 @@ impl KernelContext {
         (self.witnesses.by_shape.len(), self.witnesses.by_id.len())
     }
 
+    /// A closed function used only for proof rendering has no defining
+    /// facts. Its handle must always expand to the original lambda in text.
+    pub(crate) fn proof_example(&mut self, value: AcornValue) -> Result<Term, String> {
+        if !value.is_lambda() {
+            return self.term_from_value(&value, true);
+        }
+        value.validate()?;
+        if let Some((_, term)) = self.closed_lambdas.iter().find(|(v, _)| *v == value) {
+            return Ok(term.clone());
+        }
+        let ty = value.get_type();
+        let id = self.declare_synthetic_atom(ty.clone())?;
+        let term = Term::atom(
+            self.map.get_closed_type(&ty)?,
+            Atom::Symbol(crate::atom::Symbol::Synthetic(id)),
+        );
+        self.closed_lambdas.push((value, term.clone()));
+        Ok(term)
+    }
+
     /// Only use on a private rendering copy. A fresh local choice has a
     /// vacuous defining conjunction and must never enter the search state.
     pub(crate) fn arbitrary_for_proof(&mut self, ty: ClosedType) -> Result<Term, String> {
