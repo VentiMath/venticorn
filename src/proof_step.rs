@@ -328,6 +328,16 @@ impl ProofStep {
         self.shallow != Shallow::Deep || self.finishes_proof()
     }
 
+    pub(crate) fn restrict_variable_pivot(
+        &mut self,
+        parent: &Clause,
+        pivot: &crate::literal::Literal,
+    ) {
+        if parent.len() > 2 && pivot.left.is_variable() && pivot.right.is_variable() {
+            self.shallow = Shallow::Deep;
+        }
+    }
+
     fn opening_root(&self, id: usize) -> usize {
         match self.rule {
             Rule::Resolution(_) | Rule::Rewrite(_) => id,
@@ -1125,4 +1135,17 @@ fn direct_definition_expansion_keeps_the_goal_opening() {
         ProofStep::rewrite_status(1, &pattern, 2, &target, true),
         Shallow::Rewrite(1, 2)
     );
+}
+
+#[test]
+fn only_a_variable_pair_in_a_long_disjunction_requires_deep_resolution() {
+    let mut result = ProofStep::mock("c0");
+    let pivot = crate::literal::Literal::parse("x0 != x1");
+    result.restrict_variable_pivot(&Clause::parse("x0 != x1 or c1"), &pivot);
+    assert!(result.is_shallow());
+    let long = Clause::parse("x0 != x1 or c1 or c2");
+    result.restrict_variable_pivot(&long, &crate::literal::Literal::parse("c1"));
+    assert!(result.is_shallow());
+    result.restrict_variable_pivot(&long, &pivot);
+    assert!(!result.is_shallow());
 }
