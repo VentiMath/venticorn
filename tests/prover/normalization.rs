@@ -634,3 +634,32 @@ fn combine_forall_citations_inside_a_conditional() {
         "#,
     );
 }
+
+#[test]
+fn combine_forall_citations_in_the_theorem_scope() {
+    verify_succeeds(
+        r#"
+        type Foo: axiom
+
+        axiom fwd(f: Foo -> Foo, g: Foo -> Foo, p: Foo -> Bool) {
+            forall(t: Foo) { p(f(t)) } and forall(t: Foo) { p(g(t)) }
+            implies
+            forall(t: Foo) { p(f(g(t))) }
+        }
+
+        theorem combined(f: Foo -> Foo, g: Foo -> Foo, p: Foo -> Bool) {
+            forall(t: Foo) { p(f(t)) }
+            and forall(t: Foo) { p(g(t)) }
+            implies
+            (
+                forall(t: Foo) { p(f(g(t))) }
+                and
+                forall(t: Foo) { p(g(f(t))) }
+            )
+        } by {
+            fwd(f, g, p)
+            fwd(g, f, p)
+        }
+        "#,
+    );
+}
