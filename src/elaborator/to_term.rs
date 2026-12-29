@@ -591,3 +591,18 @@ fn boolean_operators_bind_only_the_missing_arguments() {
         )
     );
 }
+
+#[test]
+fn a_lambda_argument_reduces_inside_a_quantified_claim() {
+    let var = |i| Value::Variable(i, Type::Bool);
+    let id = Value::lambda(vec![Type::Bool], var(1));
+    let f = Type::functional(vec![Type::Bool], Type::Bool);
+    let body = Value::apply(Value::Variable(1, f.clone()), vec![var(0)]);
+    let claim = Value::forall(
+        vec![Type::Bool],
+        Value::apply(Value::lambda(vec![f], body), vec![id]),
+    );
+    let reduced = beta_reduce(&to_term(&claim).unwrap()).unwrap();
+    assert_eq!(reduced, Value::forall(vec![Type::Bool], var(0)));
+    assert_eq!(beta_reduce(&to_term(&reduced).unwrap()).unwrap(), reduced);
+}

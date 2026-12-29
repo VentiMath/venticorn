@@ -3123,7 +3123,7 @@ impl BindingMap {
         let Some(value) = expand(self, project, &proposition.value) else {
             return proposition;
         };
-        proposition.with_value(value)
+        proposition.with_value(value.expand_lambdas(0))
     }
 
     ////////////////////////////////////////////////////////////////////////////////
