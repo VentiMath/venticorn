@@ -66,15 +66,15 @@ impl<'a> ProofRenderer<'a> {
         // Witness declarations and applications must share a single namespace.
         // A lifted lambda still needs the ordinary inlining path below.
         if step.clause.has_synthetic() {
-            if step
-                .clause
-                .find_synthetics()
-                .into_iter()
-                .any(|id| self.normalizer.closed_lambda(id).is_some())
+            let ids = step.clause.find_synthetics();
+            if ids
+                .iter()
+                .any(|id| self.normalizer.closed_lambda(*id).is_some())
             {
                 return Ok(false);
             }
-            self.witnesses(step, lines)?;
+            self.generator
+                .define_witnesses(&ids, self.normalizer, lines)?;
         }
         let value = self
             .normalizer
