@@ -65,6 +65,9 @@ enum Command {
     },
     /// Inspect a saved proof at a one-based line without running search.
     Select {
+        /// Select one obligation at this line, counting from one.
+        #[arg(long)]
+        goal: Option<std::num::NonZeroUsize>,
         /// Module name or source file.
         target: String,
         /// Source line counting from one.
@@ -185,6 +188,7 @@ fn main() -> ExitCode {
             args.line = line;
         }
         Some(Command::Select {
+            goal,
             target,
             position,
             line,
@@ -201,7 +205,20 @@ fn main() -> ExitCode {
             return match selected {
                 Ok(goals) => {
                     let multiple = goals.len() > 1;
+                    if let Some(number) = goal {
+                        if number.get() > goals.len() {
+                            eprintln!(
+                                "goal {number} is out of range for this location (found {})",
+                                goals.len()
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                    let selected = goal;
                     for (index, goal) in goals.into_iter().enumerate() {
+                        if selected.is_some_and(|n| n.get() != index + 1) {
+                            continue;
+                        }
                         if multiple {
                             print!("Goal {}: ", index + 1);
                         }

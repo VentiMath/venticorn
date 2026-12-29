@@ -1863,6 +1863,17 @@ fn select_and_replay_all_laws_at_the_same_declaration() {
     assert_eq!(text(&select()).matches("No checked proof").count(), 2);
     let saved = fx.run(&["--certs", "main"]);
     assert!(saved.status.success(), "{}", text(&saved));
+    let second = run(&["select", "main:9", "--goal", "2"]);
+    assert!(
+        second.status.success()
+            && text(&second).contains("Goal 2:")
+            && !text(&second).contains("Goal 1:"),
+        "{}",
+        text(&second)
+    );
+    for bad in ["0", "3"] {
+        assert!(!run(&["select", "main:9", "--goal", bad]).status.success());
+    }
     let report = text(&select());
     assert!(
         report.contains("Goal 1:")
