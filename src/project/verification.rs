@@ -265,6 +265,63 @@ impl ProjectBuild<'_, '_, '_> {
 
     /// Resolve the selected source line on this build. Earlier and later goals
     /// are not visited, so the result cannot stand in for a completed module.
+    // Validate prerequisites separately so a line query still reports
+    // only its own goals. An override belongs solely to the selected goal.
+    fn verify_prefix(
+        &self,
+        target: &ModuleRef,
+        stop: Option<(Vec<usize>, usize)>,
+    ) -> Result<(), String> {
+        let project = self.project;
+        let env = project
+            .get_env_by_ref(target)
+            .ok_or_else(|| format!("cannot load {target}"))?;
+        let mut check = Builder::new(|_| {});
+        check.reverify = self.reverify;
+        check.fresh_certificates = self.builder.fresh_certificates;
+        check.timeout = self.builder.timeout;
+        check.activations = self.builder.activations;
+        check.shallow_search = self.builder.shallow_search;
+        check.check_hashes = self.builder.check_hashes;
+        let mut run = check.bind(project);
+        let mut previous = None;
+        let mut index = 0;
+        for cursor in env.iter_goals() {
+            let path = cursor.path();
+            if previous.as_ref() == Some(&path) {
+                index += 1;
+            } else {
+                index = 0;
+            }
+            if stop
+                .as_ref()
+                .is_some_and(|(end, n)| *end == path && *n == index)
+            {
+                return Ok(());
+            }
+            previous = Some(path);
+            if run.builder.stop_if_requested(&project.build_stopped) {
+                return Err("prerequisite verification cancelled".into());
+            }
+            let mut goal = cursor.goal()?;
+            let line = goal.first_line;
+            if !project.use_certs {
+                goal.cache_modules = Some(project.cache_modules.clone());
+            }
+            run.build_line_obligation(target, line, cursor, goal, index)?;
+            if !run.builder.status.is_good() {
+                return Err(format!(
+                    "unverified prerequisite in {target} at line {}",
+                    line + 1
+                ));
+            }
+        }
+        if stop.is_some() {
+            return Err("selected goal missing from verification order".into());
+        }
+        Ok(())
+    }
+
     fn build_selected_goal(&mut self, target: &ModuleRef, line: u32) -> Result<(), String> {
         let project = self.project;
         let env = project
@@ -318,6 +375,8 @@ impl ProjectBuild<'_, '_, '_> {
         if self.builder.cert_override.is_some() && count != 1 {
             return Err("--cert requires exactly one obligation on the selected line".into());
         }
+        let (index, _, first) = &selected[0];
+        self.verify_prefix(target, Some((first.path(), *index)))?;
         self.builder.goals_total =
             i32::try_from(count).map_err(|_| "too many obligations on one line")?;
         self.builder.loading_phase_complete();

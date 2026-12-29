@@ -5921,3 +5921,16 @@ theorem local_satisfy_if_with_proof_then(p: Bool, n: Nat, fallback: Nat) {
 "#,
     );
 }
+
+#[test]
+fn line_selection_cannot_skip_false_local_conditions() {
+    let f = Fixture::new("local_requirement_selection");
+    fs::write(f.0.join("library/main.ac"),"define choose(p: Bool) -> Bool {\n let y: Bool satisfy { false and y = p }\n y\n}\ntheorem later { true }").unwrap();
+    let out = f.run(&["--no-cache", "main", "--line", "5"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(
+        text(&out).contains("unverified prerequisite"),
+        "{}",
+        text(&out)
+    );
+}
