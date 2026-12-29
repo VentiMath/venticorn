@@ -2357,7 +2357,9 @@ fn verbose_search_is_limited_to_a_single_line() {
         }
         let out = f.cli(&[mode, "main:4", "--verbose"]);
         assert!(
-            out.status.success() && text(&out).contains("Clause 0,"),
+            out.status.success()
+                && text(&out).contains("Clause 0,")
+                && text(&out).contains("final contradiction,"),
             "{}",
             text(&out)
         );
