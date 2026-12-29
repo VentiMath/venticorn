@@ -897,6 +897,7 @@ impl KernelContext {
                 .alias_monomorph_to_constant(generic.clone(), implementation)
                 .is_ok()
             {
+                self.premises.record_alias(generic, implementation);
                 return Ok(());
             }
         }
