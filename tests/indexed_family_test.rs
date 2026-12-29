@@ -60,11 +60,11 @@ fn indexed_attributes_require_typed_binders_and_share_one_receiver() {
 fn value_parameters_precede_ordinary_arguments_and_specialize_the_result() {
     let mut env = Environment::new_test();
     env.add("type Nat: axiom\ntype Indexed[n: Nat]: axiom");
-    env.add("theorem all_true[n: Nat] { true }");
-    env.add("theorem goal[T, n: Nat](x: T, y: Indexed[n]) { x = x and y = y }");
-    env.add("define pick[T, n: Nat](x: T, y: Indexed[n]) -> Indexed[n] { y }");
-    env.add("let default[n: Nat]: Indexed[n] = axiom");
-    env.add("let select[T, n: Nat](value: T, x: Indexed[n]) -> y: Indexed[n] satisfy { y = x }");
+    env.add("theorem all_true(n: Nat) { true }");
+    env.add("theorem goal[T](n: Nat, x: T, y: Indexed[n]) { x = x and y = y }");
+    env.add("define pick[T](n: Nat, x: T, y: Indexed[n]) -> Indexed[n] { y }");
+    env.add("define default(n: Nat) -> Indexed[n] { axiom }");
+    env.add("let select[T](n: Nat, value: T, x: Indexed[n]) -> y: Indexed[n] satisfy { y = x }");
     env.add("theorem use_all_true(n: Nat) { all_true(n) }");
     env.add("theorem use_goal(n: Nat, x: Indexed[n]) { goal[Bool](n, true, x) }");
     env.add("theorem use_pick(n: Nat, x: Indexed[n]) { pick[Bool](n, true, x) = x }");
@@ -81,7 +81,7 @@ fn value_parameters_precede_ordinary_arguments_and_specialize_the_result() {
 fn attributes_use_the_receiver_index_as_a_value() {
     let mut env = Environment::new_test();
     env.add("type Nat: axiom\nstructure Fin[n: Nat] {\n value: Nat\n}");
-    env.add("let choose_self[n: Nat](x: Fin[n]) -> result: Fin[n] satisfy { result = x }");
+    env.add("let choose_self(n: Nat, x: Fin[n]) -> result: Fin[n] satisfy { result = x }");
     env.add("attributes Fin[n: Nat] {\n define bound(self) -> Nat { n }\n define again(self) -> Fin[n] { choose_self(n, self) }\n}");
     env.add("theorem goal(n: Nat, x: Fin[n]) { x.bound = n and x.again = x }");
     env.bad("let bad: Nat = n");
@@ -105,7 +105,7 @@ let lt: (Nat,Nat) -> Bool = axiom
 structure Fin[n: Nat] {
     value: Nat
 } constraint { lt(value,n) }
-let choose_self[n: Nat](x: Fin[n]) -> result: Fin[n] satisfy { result = x }
+let choose_self(n: Nat, x: Fin[n]) -> result: Fin[n] satisfy { result = x }
 theorem goal(n: Nat, x: Fin[n]) { choose_self(n,x) = x }
 "#,
     );
@@ -123,7 +123,7 @@ mod proof;
 
 #[test]
 fn dependent_witness_proves_identity_in_the_declared_fiber() {
-    proof::verify_succeeds("type Nat: axiom\nstructure Fin[n: Nat] {\n value: Nat\n}\nlet choose_self[n: Nat](x: Fin[n]) -> result: Fin[n] satisfy { result = x }\ntheorem goal(n: Nat, x: Fin[n]) { choose_self(n,x) = x }");
+    proof::verify_succeeds("type Nat: axiom\nstructure Fin[n: Nat] {\n value: Nat\n}\nlet choose_self(n: Nat, x: Fin[n]) -> result: Fin[n] satisfy { result = x }\ntheorem goal(n: Nat, x: Fin[n]) { choose_self(n,x) = x }");
 }
 #[test]
 fn independent_indices_do_not_create_equal_values() {
@@ -136,13 +136,13 @@ fn projection_and_bound_are_specialized_to_the_same_index() {
 
 #[test]
 fn constrained_witness_proves_identity_with_no_total_constructor() {
-    proof::verify_succeeds("type Nat: axiom\nlet lt: (Nat,Nat) -> Bool = axiom\nstructure Fin[n: Nat] {\n value: Nat\n} constraint { lt(value,n) }\nlet choose_self[n: Nat](x: Fin[n]) -> result: Fin[n] satisfy { result = x }\ntheorem goal(n: Nat, x: Fin[n]) { choose_self(n,x) = x }");
+    proof::verify_succeeds("type Nat: axiom\nlet lt: (Nat,Nat) -> Bool = axiom\nstructure Fin[n: Nat] {\n value: Nat\n} constraint { lt(value,n) }\nlet choose_self(n: Nat, x: Fin[n]) -> result: Fin[n] satisfy { result = x }\ntheorem goal(n: Nat, x: Fin[n]) { choose_self(n,x) = x }");
 }
 #[test]
 fn partial_applications_rebase_only_the_remaining_formals() {
     let mut env = Environment::new_test();
     env.add("type Nat: axiom\ntype Fin[n: Nat]: axiom\nlet k: Nat = axiom\nlet j: Nat = axiom");
-    env.add("define right[n: Nat,m: Nat](x: Fin[n],y: Fin[m]) -> Fin[m] { y }");
+    env.add("define right(n: Nat,m: Nat, x: Fin[n],y: Fin[m]) -> Fin[m] { y }");
     env.add("let a: Fin[k] = axiom\nlet b: Fin[j] = axiom");
     env.add("let chosen: Fin[j] = right(k)(j)(a,b)");
     env.bad("let wrong: Fin[k] = right(k)(j)(a,b)");
@@ -207,10 +207,10 @@ fn index_type_is_instantiated_with_the_preceding_type_argument() {
 fn inference_rejects_mismatched_family_indices_and_unrelated_values() {
     let mut e = Environment::new_test();
     e.add("type Set[T]: axiom\ntype Sub[T,a: Set[T]]: axiom\nlet u: Set[Bool] = axiom\nlet v: Set[Bool] = axiom\nlet x: Sub[Bool,u] = axiom\nlet y: Sub[Bool,v] = axiom");
-    e.add("define same[T,a: Set[T]](left: Sub[T,a],right: Sub[T,a]) -> Bool { left = right }");
-    e.add("let ok: Bool = same(x,x)");
-    e.bad("let bad: Bool = same(x,y)");
-    e.bad("let wrong: Bool = same[Bool,v](x,x)");
+    e.add("define same[T](a: Set[T], left: Sub[T,a],right: Sub[T,a]) -> Bool { left = right }");
+    e.add("let ok: Bool = same(u,x,x)");
+    e.bad("let bad: Bool = same(u,x,y)");
+    e.bad("let wrong: Bool = same[Bool](v,x,x)");
 }
 
 #[test]
