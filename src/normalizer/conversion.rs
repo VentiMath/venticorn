@@ -227,36 +227,7 @@ impl<'a> Conversion<'a> {
             }
 
             AcornValue::Application(_) if value.contains_match() => self.match_cases(value, negate),
-            // Compare each arm under its own guard. An exhaustive match
-            // selects one result, even when that result is Boolean.
-            AcornValue::Binary(BinaryOp::Equals | BinaryOp::NotEquals, left, right)
-                if AcornValue::compare_match_arms(left, right)
-                    || !left.is_bool_type() && value.contains_match() =>
-            {
-                self.match_cases(value, negate)
-            }
-            AcornValue::Binary(op @ (BinaryOp::Equals | BinaryOp::NotEquals), left, right) => {
-                self.comparison(left, right, negate ^ matches!(op, BinaryOp::NotEquals))
-            }
-            AcornValue::Binary(op, left, right) => {
-                let a = self.term_cnf(left, negate ^ matches!(op, BinaryOp::Implies))?;
-                let b = self.term_cnf(right, negate)?;
-                Ok(if matches!(op, BinaryOp::And) ^ negate {
-                    a.and(b)
-                } else {
-                    a.or(b)
-                })
-            }
-            AcornValue::IfThenElse(test, yes, no) => {
-                let guard = self.guard(test)?;
-                let a = self.term_cnf(yes, negate)?;
-                let b = self.term_cnf(no, negate)?;
-                Ok(guard.select(a, b))
-            }
             AcornValue::Try(..) => Err("postfix ? is unsupported in proofs".into()),
-            AcornValue::Not(body) => self.term_cnf(body, !negate),
-            AcornValue::ForAll(types, body) => self.quantified(types, body, !negate, negate),
-            AcornValue::Exists(types, body) => self.quantified(types, body, negate, negate),
             _ => self.predicate(value, negate),
         }
     }
@@ -1286,4 +1257,15 @@ fn visit_variables(value: &mut AcornValue, f: &mut impl FnMut(&mut AtomId)) {
             }
         }
     }
+}
+
+#[test]
+fn fact_and_claim_terms_agree_on_negative_implication() {
+    let x = AcornValue::Bool(true);
+    let y = AcornValue::Bool(false);
+    let formula = AcornValue::Not(Box::new(AcornValue::implies(x, y)));
+    let mut kernel = Normalizer::new();
+    let fact = kernel.normalize_value(&formula, false).unwrap();
+    assert_eq!(fact, kernel.proof_condition(&formula).unwrap());
+    assert!(fact.is_empty());
 }
