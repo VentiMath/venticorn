@@ -530,6 +530,23 @@ mod trace_tests {
     }
 
     #[test]
+    fn boolean_reduction_cannot_erase_the_last_use_of_a_raw_binder() {
+        use crate::term::{Term, BOOL};
+        let var = |i| Term::atom(BOOL, Atom::Variable(i));
+        for (id, expected) in [(0, true), (2, false)] {
+            let clause = Clause {
+                literals: vec![
+                    Literal::equals(var(0), var(1)),
+                    Literal::not_equals(var(id), var(id)),
+                ],
+            };
+            for polarity in [true, false] {
+                assert_eq!(clause.boolean_reduction(0, polarity).is_some(), expected);
+            }
+        }
+    }
+
+    #[test]
     fn boolean_reduction_preserves_truth_and_bystanders() {
         use crate::term::{Term, BOOL};
         let var = |i| Term::atom(BOOL, Atom::Variable(i));
