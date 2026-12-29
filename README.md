@@ -249,9 +249,9 @@ Use `venticorn reprove [TARGET]` to search and check fresh certificates without 
 Run these commands in a library with a known source revision. Replace `main` with a module in that library.
 
 ```sh
-cargo build --locked --release --bin venticorn --bin profile_reverify
+cargo build --locked --release --bin venticorn --bin profile_check
 target/release/venticorn reprove main --save-results
-target/release/profile_reverify main
+target/release/profile_check main
 ```
 
 The second command replaces the module’s saved proofs after successful search.
