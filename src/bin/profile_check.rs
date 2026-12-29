@@ -19,5 +19,9 @@ fn main() -> std::process::ExitCode {
         use_certs: true,
         check_hashes: false,
     };
-    Verifier::with_config(config, args.target, false).run()
+    Verifier::with_config(config, args.target, false)
+        .with_check_jobs(
+            std::thread::available_parallelism().unwrap_or(std::num::NonZeroUsize::MIN),
+        )
+        .run()
 }

@@ -71,6 +71,7 @@ impl VerifierOutput {
 
 #[derive(Clone, Default)]
 struct RunOptions {
+    check_jobs: Option<std::num::NonZeroUsize>,
     strict: bool,
     training_dir: Option<std::path::PathBuf>,
     line: Option<u32>,
@@ -133,6 +134,11 @@ impl Verifier {
         }
     }
 
+    /// Bound parallel read-only module checks. Single-goal checks stay serial.
+    pub fn with_check_jobs(mut self, jobs: std::num::NonZeroUsize) -> Self {
+        self.options.check_jobs = Some(jobs);
+        self
+    }
     /// Stop verification at the first unsuccessful goal, including a search warning.
     pub fn with_fail_fast(mut self, enabled: bool) -> Self {
         self.options.fail_fast = enabled;
@@ -496,6 +502,7 @@ impl PreparedVerification<'_> {
         let mut builder =
             crate::builder::Builder::for_project(project, |event| handler(project, event));
         builder.include_declarations = !print_stats;
+        builder.check_jobs = self.options.check_jobs.map_or(1, |n| n.get());
         builder.log_when_slow = self.filtered;
         builder.verbose = self.options.print_proof;
         builder.exit_on_warning = self.options.fail_fast;
@@ -565,6 +572,8 @@ impl PreparedVerification<'_> {
 
 #[derive(Default, clap::Args)]
 pub struct VerificationArgs {
+    #[clap(skip)]
+    jobs: Option<std::num::NonZeroUsize>,
     /// Check unchanged modules even when their source hashes match.
     #[clap(long = "ignore-hash")]
     ignore_hash: bool,
@@ -777,6 +786,11 @@ impl VerificationArgs {
         self
     }
 
+    pub fn replay_jobs(mut self, jobs: Option<std::num::NonZeroUsize>) -> Self {
+        self.jobs = jobs;
+        self
+    }
+
     pub fn verifier(self) -> Verifier {
         self.verifier_for_run(false)
     }
@@ -815,6 +829,11 @@ impl VerificationArgs {
         verifier.named_module = named_module;
         verifier.library = self.library;
         verifier.options.strict = self.strict;
+        if replay {
+            verifier.options.check_jobs = self
+                .jobs
+                .or_else(|| std::thread::available_parallelism().ok());
+        }
         verifier.options.fail_fast = self.fail_fast;
         verifier.options.timeout = self.timeout;
         verifier.options.activations = self.activations;

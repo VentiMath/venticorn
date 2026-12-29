@@ -128,6 +128,9 @@ enum Command {
     /// Check saved proofs without running search.
     #[command(visible_alias = "check")]
     Reverify {
+        /// Maximum workers for independent module checks.
+        #[arg(short = 'j', long)]
+        jobs: Option<std::num::NonZeroUsize>,
         /// Reject the axiom keyword throughout the selected dependency graph.
         #[arg(long)]
         strict: bool,
@@ -370,6 +373,7 @@ fn main() -> ExitCode {
             };
         }
         Some(Command::Reverify {
+            jobs,
             strict,
             target,
             position,
@@ -389,6 +393,7 @@ fn main() -> ExitCode {
                 .verification
                 .replay(target, None)
                 .strict_replay(strict)
+                .replay_jobs(jobs)
                 .with_position(position);
             args.line = line;
         }
