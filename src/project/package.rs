@@ -78,7 +78,9 @@ impl Project {
             if !s.exported()
                 && matches!(
                     s.statement,
-                    StatementInfo::Import(_) | StatementInfo::DocComment(_)
+                    StatementInfo::Import(_)
+                        | StatementInfo::DocComment(_)
+                        | StatementInfo::Numerals(_)
                 )
             {
                 continue;

@@ -6757,3 +6757,37 @@ fn project_format_precedes_legacy_inventory_and_upgrades_explicitly() {
     fs::write(&file, "project_format_version = 999").unwrap();
     assert!(!f.run(&["--no-cache", "main"]).status.success());
 }
+
+#[test]
+fn a_package_can_declare_numerals() {
+    let f = Fixture::new("a_package_can_declare_numerals");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(
+        pkg.join("interface.ac"),
+        r#"
+type Nat: axiom
+numerals Nat
+theorem public { true }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg.join("internal.ac"),
+        r#"
+export type Nat: axiom
+numerals Nat
+export theorem public { true } by {
+ true
+}
+"#,
+    )
+    .unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let r = f.run(&[mode, "pkg"]);
+        assert!(r.status.success(), "{}", text(&r));
+        if mode == "--reverify" {
+            assert!(text(&r).contains("0 searches performed"));
+        }
+    }
+}
