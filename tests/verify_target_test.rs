@@ -2834,6 +2834,23 @@ fn print_the_found_proof_for_one_line() {
         "{}",
         text(&out)
     );
+    let only = f.cli(&["reprove", "main", "--print-proof"]);
+    assert!(
+        only.status.success() && text(&only).contains("Proof uses "),
+        "{}",
+        text(&only)
+    );
+    fs::write(
+        f.0.join("library/main.ac"),
+        "theorem one(a: Bool) { a = a }\ntheorem two(b: Bool) { b = b }\n",
+    )
+    .unwrap();
+    let many = f.cli(&["reprove", "main", "--print-proof"]);
+    assert!(
+        !many.status.success() && text(&many).contains("exactly one goal"),
+        "{}",
+        text(&many)
+    );
     let range = f.cli(&["reprove", "main:2-4", "--print-proof"]);
     assert!(!range.status.success() && text(&range).contains("--print-proof"));
 }
