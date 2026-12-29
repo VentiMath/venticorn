@@ -370,7 +370,14 @@ impl PassiveSet {
             let literal_positive = literal.positive;
 
             // We've only checked fingerprints. We need to check if they actually match.
-            if !pair_specializes(left, right, &literal.left, &literal.right) {
+            // The index may normalize and renumber a reversed view. Recheck
+            // in the original unit's order so proof reconstruction uses its slots.
+            let (a, b) = if flipped {
+                (&literal.right, &literal.left)
+            } else {
+                (&literal.left, &literal.right)
+            };
+            if !pair_specializes(&unit.left, &unit.right, a, b) {
                 continue;
             }
 
@@ -737,4 +744,16 @@ fn cancellation_hint_only_matches_a_newly_exposed_pair() {
     assert!(!prefers("c1(c5(c2, c3(c2)), c4)"));
     assert!(!prefers("c1(c1(c2))"));
     assert!(!prefers("c1"));
+}
+
+#[test]
+fn reversed_matches_keep_the_original_variable_numbers() {
+    let unit = Literal::parse("c4(x0,x1) = c3(x1,x0)");
+    let mut target = Literal::parse("c4(c1,c2) = c3(c2,c1)");
+    target.flip();
+    let map = VariableMap::for_literal(&unit, &target, true).unwrap();
+    assert_eq!(map.get_mapping(0), Some(&Term::parse("c1")));
+    assert_eq!(map.get_mapping(1), Some(&Term::parse("c2")));
+    let different = Literal::parse("c4(c1,c2) = c3(c1,c2)");
+    assert!(VariableMap::match_equation(&unit, &different).is_none());
 }
