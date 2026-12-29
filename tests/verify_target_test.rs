@@ -3014,6 +3014,7 @@ fn timing_output_is_opt_in_for_verification_and_check() {
         }
         let out = check.output().unwrap();
         assert!(out.status.success(), "{}", text(&out));
+        assert_eq!(text(&out).contains("Module main "), timed, "{}", text(&out));
         assert_eq!(
             text(&out).contains("certificates/second"),
             timed,

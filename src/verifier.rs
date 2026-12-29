@@ -503,6 +503,7 @@ impl PreparedVerification<'_> {
         let mut builder =
             crate::builder::Builder::for_project(project, |event| handler(project, event));
         builder.include_declarations = !print_stats;
+        builder.module_timings = (self.options.timing && print_stats).then(Vec::new);
         builder.check_jobs = self.options.check_jobs.map_or(1, |n| n.get());
         builder.log_when_slow = self.filtered;
         builder.verbose = self.options.print_proof;
@@ -551,6 +552,19 @@ impl PreparedVerification<'_> {
         if print_stats {
             builder.metrics.print_stats(builder.status);
             if self.options.timing {
+                if let Some(mut times) = builder.module_timings.take() {
+                    times.sort_by_key(|m| std::cmp::Reverse(m.elapsed));
+                    for m in times.iter().take(10) {
+                        println!(
+                            "Module {}  {:.4}s  {} goals  {} certificates  {} searches",
+                            m.module,
+                            m.elapsed.as_secs_f64(),
+                            m.goals,
+                            m.checked,
+                            m.searches
+                        );
+                    }
+                }
                 let t = self.timings;
                 println!("Timing (wall seconds)  setup {:.4}  load {:.4}  verification {:.4}  total {:.4}",t.setup.as_secs_f64(),t.load.as_secs_f64(),t.verification.as_secs_f64(),t.total().as_secs_f64());
                 if builder.metrics.searches_total == 0 {

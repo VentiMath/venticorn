@@ -62,6 +62,14 @@ impl BuildError {
     }
 }
 
+pub(crate) struct ModuleTiming {
+    pub module: String,
+    pub elapsed: std::time::Duration,
+    pub goals: i32,
+    pub checked: i32,
+    pub searches: i32,
+}
+
 /// Mutable state for one verification run. Concurrent builds can read the same
 /// project while keeping their events, evidence and metrics separate.
 pub struct Builder<'a> {
@@ -74,6 +82,7 @@ pub struct Builder<'a> {
 
     /// Counts both successful and unsuccessful work, independent of event delivery.
     pub metrics: BuildMetrics,
+    pub(crate) module_timings: Option<Vec<ModuleTiming>>,
 
     // When this flag is set, we emit build events when a goal is slow.
     pub log_when_slow: bool,
@@ -266,6 +275,7 @@ impl<'a> Builder<'a> {
                 )
                 .expect("build id exhausted"),
             metrics: BuildMetrics::default(),
+            module_timings: None,
             log_when_slow: false,
             verbose: false,
             reverify: false,
