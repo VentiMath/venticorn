@@ -205,31 +205,6 @@ impl KernelContext {
         Ok(term)
     }
 
-    /// Only use on a private rendering copy. A fresh local choice has a
-    /// vacuous defining conjunction and must never enter the search state.
-    #[cfg(test)]
-    pub(crate) fn arbitrary_for_proof(&mut self, ty: ClosedType) -> Result<Term, String> {
-        let signature = self.denormalize_type(ty)?.clone();
-        if !self.proof_scope().inhabited(&signature) {
-            return Err(format!(
-                "no known inhabitant of {signature} for a proof choice"
-            ));
-        }
-        let id = self.declare_synthetic_atom(signature.clone())?;
-        self.witnesses.by_id.insert(
-            id,
-            Arc::new(SyntheticDefinition {
-                ids: vec![id],
-                signatures: Arc::from([signature]),
-                clauses: vec![],
-            }),
-        );
-        Ok(Term::atom(
-            ty,
-            Atom::Symbol(crate::atom::Symbol::Synthetic(id)),
-        ))
-    }
-
     /// Retrieve a term type without trusting an ID from a proof trace.
     pub fn denormalize_type(&self, ty: ClosedType) -> Result<&AcornType, String> {
         self.map
