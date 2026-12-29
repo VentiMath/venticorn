@@ -229,11 +229,14 @@ impl<'a> Clausifier<'a> {
                 }
             }
             Formula::Connective(op, x, negative, y) => {
-                if op == Logic::Or && !negative && !negate && self.stack.is_empty() {
+                if op == Logic::Or && !negative && !negate {
                     // Proof reading never creates symbols. A closed fact can
                     // share a conjunction by defining a Boolean in both
                     // directions, leaving just one literal in the outer row.
-                    if self.external_vars.is_empty() && matches!(self.symbols, Symbols::Facts(_)) {
+                    if self.stack.is_empty()
+                        && self.external_vars.is_empty()
+                        && matches!(self.symbols, Symbols::Facts(_))
+                    {
                         let pair = |v: &AcornValue| match Formula::view(v) {
                             Formula::Connective(Logic::And, a, false, b) => {
                                 a.is_term() && b.is_term() && a.is_bool_type() && b.is_bool_type()
