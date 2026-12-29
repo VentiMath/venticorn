@@ -396,16 +396,30 @@ impl KernelContext {
         Clausifier::proof(self).clauses(value)
     }
 
+    /// An ordinary claim can be read directly without building a list of clauses.
+    /// Leave conjunctions and formulas requiring the proof clausifier to their caller.
+    pub(crate) fn read_single_claim(&self, value: &AcornValue) -> Result<Option<Clause>, String> {
+        if matches!(value, AcornValue::Binary(BinaryOp::And, ..))
+            || Self::needs_proof_clausifier(value)
+        {
+            return Ok(None);
+        }
+        self.value_to_exact_clause(value).map(Some)
+    }
+
+    fn needs_proof_clausifier(value: &AcornValue) -> bool {
+        matches!(value, AcornValue::Not(inner) if matches!(inner.as_ref(),AcornValue::Exists(..)))
+            || matches!(value, AcornValue::Bool(_))
+            || value.contains_lambda()
+    }
+
     /// Preserve the literal multiplicity used to check an explicit line.
     /// The read-only clausifier handles lifted closures and Boolean constants.
     /// Ordinary source claims must already have clause shape.
     pub(crate) fn checker_clauses(&self, value: &AcornValue) -> Result<Vec<Clause>, String> {
         // A negated existential is a universal obligation. Open the
         // binders together so all uses share their original slots.
-        if matches!(value, AcornValue::Not(inner) if matches!(inner.as_ref(),AcornValue::Exists(..)))
-            || value.contains_lambda()
-            || matches!(value, AcornValue::Bool(_))
-        {
+        if Self::needs_proof_clausifier(value) {
             self.proof_clauses(value)
         } else {
             self.value_to_exact_clauses(value)
