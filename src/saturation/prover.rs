@@ -1107,6 +1107,20 @@ impl Processor {
         step.rule.name().into()
     }
 
+    fn trace_dependencies(&self, step: &ProofStep, trace: &mut Vec<String>) {
+        for (role, id) in self.descriptive_dependencies(step) {
+            let label = match id {
+                ProofStepId::Active(n) => format!("clause {n}"),
+                ProofStepId::Passive(n) => format!("passive {n}"),
+                ProofStepId::Final => "final".into(),
+            };
+            trace.push(format!(
+                "  using {label} as {role}: {}",
+                self.get_clause(id)
+            ));
+        }
+    }
+
     pub(crate) fn activation_trace(&self) -> Vec<String> {
         let mut trace = Vec::new();
         for (id, step) in self.iter_active_steps() {
@@ -1117,6 +1131,7 @@ impl Processor {
                 Self::trace_rule(step),
                 step.clause
             ));
+            self.trace_dependencies(step, &mut trace);
         }
         if let Some(step) = self.get_final_step() {
             trace.push(format!(
@@ -1125,6 +1140,7 @@ impl Processor {
                 step.truthiness,
                 Self::trace_rule(step)
             ));
+            self.trace_dependencies(step, &mut trace);
             if matches!(step.rule, Rule::PassiveContradiction(_)) {
                 for (id, passive) in self.search.useful_passive.iter().enumerate() {
                     trace.push(format!("Passive {id}: {}", passive.clause));
