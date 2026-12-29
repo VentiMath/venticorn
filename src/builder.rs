@@ -816,7 +816,7 @@ impl<'a> Builder<'a> {
                 &format!("could not be {} (exhaustion)", self.operation),
             ),
             Outcome::Inconsistent => {
-                self.log_goal_warning(&goal_context, "- prover found an inconsistency")
+                self.log_goal_warning(&goal_context, "- prover found inconsistent assumptions")
             }
             Outcome::Timeout => self.log_goal_warning(
                 &goal_context,
