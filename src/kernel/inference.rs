@@ -240,13 +240,15 @@ impl Clause {
         let Some(st_literal) = self.literals.first() else {
             return;
         };
-        if !st_literal.positive {
+        // Signed propositions share a right-hand true. Factoring on it
+        // only rebuilds Boolean alternatives handled by Boolean reduction.
+        if !st_literal.positive || st_literal.left.get_term_type() == crate::term::BOOL {
             return;
         }
         for (first_forwards, s, t) in st_literal.both_term_pairs() {
             for i in 1..self.literals.len() {
                 let uv_literal = &self.literals[i];
-                if !uv_literal.positive {
+                if !uv_literal.positive || uv_literal.left.get_term_type() == crate::term::BOOL {
                     continue;
                 }
 
@@ -410,4 +412,22 @@ fn congruence_keeps_binders_of_possibly_empty_types() {
         Clause::parse(input).visit_injectivities(true, |_| true, |_, _, _, _| emitted += 1);
         assert_eq!(emitted, count, "{input}");
     }
+}
+
+#[test]
+fn factoring_leaves_boolean_alternatives_to_propositional_reduction() {
+    use crate::atom::{Atom, Symbol};
+    use crate::term::{Term, BOOL};
+    let t = |id| Term::atom(BOOL, Atom::Symbol(Symbol::GlobalConstant(id)));
+    let signed = Clause::new(vec![Literal::positive(t(0)), Literal::positive(t(1))]);
+    assert!(signed.equality_factorings().is_empty());
+    let equalities = Clause::new(vec![
+        Literal::equals(t(0), t(1)),
+        Literal::equals(t(0), t(2)),
+    ]);
+    assert!(equalities.equality_factorings().is_empty());
+    assert!(equalities.boolean_reduction(0, true).is_some());
+    assert!(!Clause::parse("c0 = c1 or c0 = c2")
+        .equality_factorings()
+        .is_empty());
 }
