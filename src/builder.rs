@@ -41,6 +41,22 @@ impl BuildError {
     }
 
     /// Preserve the exact proposition range and its display name.
+    fn certificate_failure(module: &ModuleRef, line: u32, error: impl std::fmt::Display) -> String {
+        let mut message = format!("proof certificate check failed: {error}");
+        if let Some(name) = module.import_name() {
+            if name
+                .split('.')
+                .all(|part| crate::project::check_valid_module_part(part, name).is_ok())
+            {
+                message.push_str(&format!(
+                    "\nReproduce with venticorn reprove {name} --line {}",
+                    line.saturating_add(1)
+                ));
+            }
+        }
+        message
+    }
+
     pub(crate) fn goal(goal: &Goal, message: impl Into<String>) -> Self {
         Self::new(goal.range(), format!("{} {}", goal.name, message.into()))
     }
@@ -716,7 +732,11 @@ impl<'a> Builder<'a> {
                     if let Err(error) = check(prover) {
                         self.log_build_error(BuildError::goal(
                             goal_context,
-                            format!("proof certificate check failed: {error}"),
+                            BuildError::certificate_failure(
+                                self.module(),
+                                goal_context.range().start.line,
+                                error,
+                            ),
                         ));
                         return false;
                     }
@@ -1065,6 +1085,21 @@ mod tests {
         builder
     }
 
+    #[test]
+    fn a_failed_certificate_identifies_a_reproducible_source_location() {
+        let render = |module| BuildError::certificate_failure(&module, 113, "missing input");
+        assert_eq!(render(ModuleRef::Name("real.double_sum".into())),"proof certificate check failed: missing input\nReproduce with venticorn reprove real.double_sum --line 114");
+        for module in [
+            ModuleRef::Anonymous,
+            ModuleRef::Name("bad path".into()),
+            ModuleRef::File("input.ac".into()),
+        ] {
+            assert_eq!(
+                render(module),
+                "proof certificate check failed: missing input"
+            );
+        }
+    }
     #[test]
     fn rejected_replay_never_counts_or_caches_a_verified_goal() {
         let builder = simulate_checked_result(
