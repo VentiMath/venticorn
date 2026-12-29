@@ -203,10 +203,10 @@ impl<'a> Conversion<'a> {
                 let b = self.term_cnf(y, negate)?;
                 Ok(guard.select(a, b))
             }
-            Formula::Leaf(v) => self.signed_cnf(v, negate),
+            Formula::Leaf(v) => self.atomic_cnf(v, negate),
         }
     }
-    fn signed_cnf(&mut self, value: &AcornValue, negate: bool) -> Result<Cnf, String> {
+    fn atomic_cnf(&mut self, value: &AcornValue, negate: bool) -> Result<Cnf, String> {
         match value {
             AcornValue::Match(_, cases) => {
                 self.symbols.get().map.match_symbols(cases)?;
@@ -215,15 +215,15 @@ impl<'a> Conversion<'a> {
                 let depth =
                     AtomId::try_from(self.stack.len()).map_err(|_| "too many match binders")?;
                 let expanded = value.clone().replace_match(depth)?.expand_lambdas(depth);
-                self.signed_cnf(&expanded, negate)
+                self.term_cnf(&expanded, negate)
             }
             AcornValue::Application(app) if self.reduce_lambda_head(app) => {
-                if let Some(cnf) = self.apply_lambda(app, |c, body| c.signed_cnf(body, negate))? {
+                if let Some(cnf) = self.apply_lambda(app, |c, body| c.term_cnf(body, negate))? {
                     return Ok(cnf);
                 }
                 // Partial and curried calls still need capture-free substitution.
                 let reduced = self.reduce_application(value)?;
-                self.signed_cnf(&reduced, negate)
+                self.term_cnf(&reduced, negate)
             }
 
             AcornValue::Application(_) if value.contains_match() => self.match_cases(value, negate),
@@ -239,8 +239,8 @@ impl<'a> Conversion<'a> {
                 self.comparison(left, right, negate ^ matches!(op, BinaryOp::NotEquals))
             }
             AcornValue::Binary(op, left, right) => {
-                let a = self.signed_cnf(left, negate ^ matches!(op, BinaryOp::Implies))?;
-                let b = self.signed_cnf(right, negate)?;
+                let a = self.term_cnf(left, negate ^ matches!(op, BinaryOp::Implies))?;
+                let b = self.term_cnf(right, negate)?;
                 Ok(if matches!(op, BinaryOp::And) ^ negate {
                     a.and(b)
                 } else {
@@ -249,12 +249,12 @@ impl<'a> Conversion<'a> {
             }
             AcornValue::IfThenElse(test, yes, no) => {
                 let guard = self.guard(test)?;
-                let a = self.signed_cnf(yes, negate)?;
-                let b = self.signed_cnf(no, negate)?;
+                let a = self.term_cnf(yes, negate)?;
+                let b = self.term_cnf(no, negate)?;
                 Ok(guard.select(a, b))
             }
             AcornValue::Try(..) => Err("postfix ? is unsupported in proofs".into()),
-            AcornValue::Not(body) => self.signed_cnf(body, !negate),
+            AcornValue::Not(body) => self.term_cnf(body, !negate),
             AcornValue::ForAll(types, body) => self.quantified(types, body, !negate, negate),
             AcornValue::Exists(types, body) => self.quantified(types, body, negate, negate),
             _ => self.predicate(value, negate),
@@ -290,8 +290,8 @@ impl<'a> Conversion<'a> {
             return Ok(Guard::Literal(literal));
         }
         Ok(Guard::Formula {
-            negative: self.signed_cnf(value, true)?,
-            positive: self.signed_cnf(value, false)?,
+            negative: self.term_cnf(value, true)?,
+            positive: self.term_cnf(value, false)?,
         })
     }
 
@@ -568,8 +568,8 @@ impl<'a> Conversion<'a> {
             let result = self.symbols.get().map.get_closed_type(&output)?;
             let applied = Branching::Plain(function.clone()).apply(&self.stack[start..], result);
             if output == AcornType::Bool {
-                let positive = self.signed_cnf(body, false)?;
-                let negative = self.signed_cnf(body, true)?;
+                let positive = self.term_cnf(body, false)?;
+                let negative = self.term_cnf(body, true)?;
                 Ok(Cnf::define_predicate(
                     applied.into_plain()?,
                     positive,
@@ -630,8 +630,8 @@ impl<'a> Conversion<'a> {
             )
         {
             let term = self.make_witness(&AcornType::Bool)?;
-            let positive = self.signed_cnf(value, false)?;
-            let negative = self.signed_cnf(value, true)?;
+            let positive = self.term_cnf(value, false)?;
+            let negative = self.term_cnf(value, true)?;
             self.save_definition(Cnf::define_predicate(term.clone(), positive, negative))?;
             return Ok(Branching::Plain(term));
         }
@@ -672,8 +672,8 @@ impl<'a> Conversion<'a> {
                 .expand_lambdas(inner);
             let result = result.expand_lambdas(inner);
             let row = self.push_universals(&vars).and_then(|()| {
-                let guard = self.signed_cnf(&test, true)?;
-                Ok::<_, String>(guard.or(self.signed_cnf(&result, negate)?))
+                let guard = self.term_cnf(&test, true)?;
+                Ok::<_, String>(guard.or(self.term_cnf(&result, negate)?))
             });
             self.restore_scope(start);
             answer = answer.and(row?);
@@ -727,7 +727,7 @@ impl<'a> Conversion<'a> {
         } else {
             self.push_witnesses(types)
         };
-        let result = pushed.and_then(|()| self.signed_cnf(body, negate));
+        let result = pushed.and_then(|()| self.term_cnf(body, negate));
         self.restore_scope(start);
         let mut clauses = result?;
         for id in guards {
@@ -779,12 +779,12 @@ impl<'a> Conversion<'a> {
         // never inherit the opposite polarity's witnesses.
         let next = self.declared.len();
         let witnesses = self.symbols.get().map.synthetic_types().len();
-        let left_negative = self.signed_cnf(left, true)?;
-        let right_match = self.signed_cnf(right, different)?;
+        let left_negative = self.term_cnf(left, true)?;
+        let right_match = self.term_cnf(right, different)?;
         // An application can expose a single predicate in just one polarity.
         // Keep separate scopes for quantified occurrences in each direction.
-        let left_positive = self.signed_cnf(left, false)?;
-        let right_mismatch = self.signed_cnf(right, !different)?;
+        let left_positive = self.term_cnf(left, false)?;
+        let right_mismatch = self.term_cnf(right, !different)?;
         if self.declared.len() == next
             && self.symbols.get().map.synthetic_types().len() == witnesses
         {
@@ -1026,7 +1026,7 @@ fn a_signed_lambda_result_cannot_be_used_as_an_unsigned_argument() {
     );
     let mut c = Conversion::proof(&n);
     assert_eq!(c.cnf(&inner).unwrap(), Cnf::false_value());
-    assert_eq!(c.signed_cnf(&inner, true).unwrap(), Cnf::true_value());
+    assert_eq!(c.term_cnf(&inner, true).unwrap(), Cnf::true_value());
     assert!(c.branching_term(&inner).is_err());
     assert!(c.stack.is_empty());
 }
