@@ -3726,3 +3726,27 @@ instance Real: Metric {
 "#,
     );
 }
+
+#[test]
+fn a_curried_constant_keeps_the_generic_target_type() {
+    check_fresh_replay(
+        "4332_0",
+        r#"
+inductive Point {
+    point
+}
+
+define constant[T, U](u: U, t: T) -> U {
+    u
+}
+
+define apply_fn[T, U](f: T -> U, x: T) -> U {
+    f(x)
+}
+
+theorem partial_constant_replay(a: Point, x: Point) {
+    apply_fn(constant[Point, Point](a), x) = a
+}
+"#,
+    );
+}
