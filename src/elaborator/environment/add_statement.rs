@@ -26,6 +26,61 @@ impl Environment {
         project: &mut Project,
         tokens: Vec<Token>,
     ) -> elaboration::Result<()> {
+        // A qualified library reference creates a dependency, never a
+        // local alias. Only follow complete paths in the source token stream.
+        // Comments, unrelated workspace files and open tabs grant no names.
+        for (i, token) in tokens.iter().enumerate() {
+            if token.token_type != TokenType::Lib
+                || tokens.get(i + 1).map(|t| t.token_type) != Some(TokenType::LeftParen)
+            {
+                continue;
+            }
+            let mut cursor = i + 2;
+            let mut parts = Vec::new();
+            while let Some(t) = tokens
+                .get(cursor)
+                .filter(|t| t.token_type == TokenType::Identifier)
+            {
+                parts.push(t.text());
+                cursor += 1;
+                if tokens.get(cursor).map(|t| t.token_type) != Some(TokenType::Dot) {
+                    break;
+                }
+                cursor += 1;
+            }
+            if parts.is_empty()
+                || tokens.get(cursor).map(|t| t.token_type) != Some(TokenType::RightParen)
+                || tokens.get(cursor + 1).map(|t| t.token_type) != Some(TokenType::Dot)
+                || tokens.get(cursor + 2).map(|t| t.token_type) != Some(TokenType::Identifier)
+            {
+                continue;
+            }
+            let path = parts.join(".");
+            if self
+                .bindings
+                .proof_scope()
+                .imports()
+                .iter()
+                .any(|&id| self.bindings.module_path(id) == Some(path.as_str()))
+            {
+                continue;
+            }
+            let id = match project.load_module_by_name(&path) {
+                Ok(id) => id,
+                Err(ImportError::Unavailable(reason)) => {
+                    return Err(token.error(&format!("library dependency: {reason}")))
+                }
+                Err(ImportError::Circular(id)) => {
+                    let mut e = token.error("circular library dependency");
+                    e.circular = Some(id);
+                    return Err(e);
+                }
+            };
+            let owner = project.get_bindings(id).ok_or_else(|| {
+                ElaborationError::secondary(token, token, &format!("error in '{path}' module"))
+            })?;
+            self.bindings.import_library_path(path, owner);
+        }
         let mut tokens = TokenIter::new(tokens);
         loop {
             match Statement::parse(&mut tokens, false) {

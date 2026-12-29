@@ -129,6 +129,7 @@ pub struct BindingMap {
     /// The local name for imported modules.
     module_to_name: HashMap<ModuleId, String>,
     /// Canonical source paths indexed by the direct import that makes them visible.
+    explicit_imports: HashSet<ModuleId>,
     module_paths: BTreeMap<ModuleId, Arc<HashMap<ModuleId, Arc<str>>>>,
 
     /// The default data type to use for numeric literals.
@@ -318,6 +319,7 @@ impl BindingMap {
             constant_to_alias: HashMap::new(),
             name_to_module: BTreeMap::new(),
             module_to_name: HashMap::new(),
+            explicit_imports: HashSet::new(),
             module_paths: BTreeMap::new(),
             numerals: None,
         };
@@ -1860,6 +1862,10 @@ impl BindingMap {
 
     /// Expose the source path for generated code independently of local spellings.
     pub(crate) fn import_dependency(&mut self, path: String, owner: &Self) {
+        self.explicit_imports.insert(owner.module_id());
+        self.import_library_path(path, owner);
+    }
+    pub(crate) fn import_library_path(&mut self, path: String, owner: &Self) {
         let id = owner.module_id();
         self.proof_scope.import(id);
         // A diamond exposes the same canonical path through each direct provider.
@@ -1874,7 +1880,7 @@ impl BindingMap {
         self.module_paths.insert(id, Arc::new(paths));
     }
 
-    fn module_path(&self, id: ModuleId) -> Option<&str> {
+    pub(crate) fn module_path(&self, id: ModuleId) -> Option<&str> {
         self.module_paths
             .values()
             .find_map(|paths| paths.get(&id).map(AsRef::as_ref))
@@ -2509,6 +2515,7 @@ impl BindingMap {
         let mut matches = self
             .module_paths
             .iter()
+            .filter(|(id, _)| self.explicit_imports.contains(*id))
             .filter_map(|(&id, paths)| (paths.get(&id)?.rsplit('.').next()? == name).then_some(id));
         let id = matches.next()?;
         matches.next().is_none().then_some(id)
