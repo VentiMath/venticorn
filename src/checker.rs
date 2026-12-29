@@ -1262,6 +1262,30 @@ mod tests {
         );
     }
     #[test]
+    fn opposite_predicate_instances_reach_a_finite_checker_closure() {
+        use crate::atom::{Atom, Symbol};
+        use crate::literal::Literal;
+        use crate::term::{Term, BOOL};
+        let pred = |id| Term::atom(BOOL, Atom::Symbol(Symbol::GlobalConstant(id)));
+        let clause = Clause::new(vec![
+            Literal::negative(pred(0)),
+            Literal::negative(pred(1)),
+            Literal::positive(pred(2)),
+        ]);
+        let mut checker = Checker::new();
+        checker.insert_clause(&clause);
+        let seen = checker.next;
+        assert!(seen > 0 && seen < 40);
+        checker.insert_clause(&clause);
+        assert_eq!(checker.next, seen);
+        let conclusion = Clause::new(vec![Literal::positive(pred(2))]);
+        assert!(!checker.check_clause(&conclusion));
+        checker.insert_clause(&Clause::new(vec![Literal::positive(pred(0))]));
+        assert!(!checker.check_clause(&conclusion));
+        checker.insert_clause(&Clause::new(vec![Literal::positive(pred(1))]));
+        assert!(checker.check_clause(&conclusion));
+    }
+    #[test]
     fn boolean_reductions_stop_at_existing_evidence() {
         use crate::atom::Atom;
         use crate::literal::Literal;
