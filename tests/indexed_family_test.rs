@@ -291,3 +291,32 @@ fn later_family_parameters_see_only_the_prefix() {
 fn a_witness_for_one_fiber_cannot_establish_a_claim_for_another() {
     proof::verify_fails("type Nat: axiom\nstructure Box[n: Nat] {\n value: Nat\n}\nlet ok: Nat -> Bool = axiom\naxiom law(n: Nat, b: Box[n]) { ok(b.value) }\ntheorem wrong(k: Nat, b: Box[k], m: Nat) { ok(m) }");
 }
+
+#[test]
+fn nested_constraints_see_only_prior_family_indices() {
+    let mut env = Environment::new_test();
+    env.add(
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+structure NestedSubspace[T: TopologicalSpace, a: Set[T], u: Set[Subspace[T, a]]] {
+    point: Subspace[T, a]
+} constraint {
+    u.contains(point)
+}
+"#,
+    );
+    env.bad("let leak: Subspace[T, a] = axiom");
+}
