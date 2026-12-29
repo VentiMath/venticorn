@@ -2635,7 +2635,13 @@ fn export_only_the_selected_module_and_write_a_stable_index() {
     assert_eq!(summary["total_theorems"], 1);
     assert!(!dir.join("base.jsonl").exists());
     let rows = fs::read_to_string(dir.join("main.jsonl")).unwrap();
-    let thm: serde_json::Value = serde_json::from_str(&rows).unwrap();
+    let (header, declaration) = rows.split_once('\n').unwrap();
+    let module: serde_json::Value = serde_json::from_str(header).unwrap();
+    assert_eq!(
+        module,
+        serde_json::json!({"kind":"module","name":"main","imports":["base"]})
+    );
+    let thm: serde_json::Value = serde_json::from_str(declaration).unwrap();
     assert_eq!(thm["line"], 3);
     assert_eq!(thm["qualified_name"], "main.identical");
     assert_eq!(thm["params"][0]["name"], "a");
@@ -2665,10 +2671,7 @@ fn export_metadata_can_be_selected_independently() {
             .output()
             .unwrap();
         assert!(output.status.success(), "{}", text(&output));
-        serde_json::from_slice::<serde_json::Value>(
-            &fs::read(fixture.0.join("export/main.jsonl")).unwrap(),
-        )
-        .unwrap()
+        exported_theorem(&fixture)
     };
     let types = run("--type-annotations");
     assert_eq!(types["statement_annotations"][0]["name"], "a");
@@ -2711,8 +2714,7 @@ theorem same(a: base.Item) { a = a } by {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", text(&out));
-    let row: serde_json::Value =
-        serde_json::from_slice(&fs::read(fixture.0.join("export/main.jsonl")).unwrap()).unwrap();
+    let row = exported_theorem(&fixture);
     assert_eq!(row["proof_dependencies"], serde_json::json!(["base.item"]));
     let ids = row["proof_annotations"].as_array().unwrap();
     assert!(ids
@@ -2724,4 +2726,34 @@ theorem same(a: base.Item) { a = a } by {
     assert!(ids
         .iter()
         .any(|i| i["full_name"] == "base.item" && i["kind"] == "constant"));
+}
+
+fn exported_theorem(fixture: &Fixture) -> serde_json::Value {
+    fs::read_to_string(fixture.0.join("export/main.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|row| row["kind"] == "theorem")
+        .unwrap()
+}
+
+#[test]
+fn export_includes_the_selected_numeral_type() {
+    let fixture = Fixture::new("numerals_export");
+    fs::write(
+        fixture.0.join("library/main.ac"),
+        "type Count: axiom\nnumerals Count\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_venticorn"))
+        .current_dir(&fixture.0)
+        .env("VENTICORN_LIBRARY", fixture.0.join("library"))
+        .args(["export", "--module", "main"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let file = fs::read_to_string(fixture.0.join("export/main.jsonl")).unwrap();
+    let first: serde_json::Value = serde_json::from_str(file.lines().next().unwrap()).unwrap();
+    assert_eq!(first["numerals"], "Count");
+    assert_eq!(first["imports"], serde_json::json!([]));
 }

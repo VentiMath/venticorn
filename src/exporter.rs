@@ -144,9 +144,19 @@ pub fn export(
                 format!("{kind}s")
             }] = json!(count);
         }
+        let imports: Vec<_> = env
+            .bindings
+            .direct_dependencies()
+            .into_iter()
+            .filter_map(|id| owners.get(&id).copied())
+            .collect();
+        let mut metadata = json!({"kind":"module", "name":name, "imports":imports});
+        if let Some(ty) = env.bindings.default_numerals() {
+            metadata["numerals"] = json!(ty.name);
+        }
         let path = module_path(out, name)?;
         write_atomic(&path, |w| {
-            for row in &rows {
+            for row in std::iter::once(&metadata).chain(&rows) {
                 serde_json::to_writer(&mut *w, row)?;
                 w.write_all(b"\n")?;
             }
