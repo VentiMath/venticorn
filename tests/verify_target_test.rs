@@ -2359,7 +2359,7 @@ fn verbose_search_is_limited_to_a_single_line() {
         assert!(
             out.status.success()
                 && text(&out).contains("Clause 0,")
-                && text(&out).contains("final contradiction,"),
+                && text(&out).contains("final contradiction, shallow"),
             "{}",
             text(&out)
         );
