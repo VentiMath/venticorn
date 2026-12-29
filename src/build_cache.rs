@@ -65,6 +65,16 @@ impl CertificateCache {
         }
     }
 
+    // Scheduling hint only. Loading still validates the file and every proof.
+    pub(crate) fn saved_size(root: &Path, module: &ModuleRef) -> Option<u64> {
+        let (dir, name) = Self::location(root, module)?;
+        let info = Self::module_path(&dir, &name)
+            .ok()?
+            .symlink_metadata()
+            .ok()?;
+        info.is_file().then_some(info.len())
+    }
+
     /// Load only the requested file. Treat oversized or malformed input as a miss.
     pub fn load_module(root: &Path, module: &ModuleRef) -> Option<CertificateStore> {
         if !root.symlink_metadata().ok()?.is_dir() {

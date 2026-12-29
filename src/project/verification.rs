@@ -954,7 +954,22 @@ impl ProjectBuild<'_, '_, '_> {
             .enumerate()
             .map(|(i, (_, _, goals))| (i, *goals))
             .collect();
-        order.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
+        // Start large proof files early. Keep the actual goal counts for
+        // progress, and preserve source order at publication.
+        let root = project
+            .persistent_cache
+            .as_ref()
+            .and_then(|cache| cache.certificate_root(false));
+        order.sort_by_cached_key(|&(i, goals)| {
+            let bytes = root
+                .as_deref()
+                .and_then(|r| crate::build_cache::CertificateCache::saved_size(r, modules[i].0))
+                .unwrap_or(0);
+            std::cmp::Reverse((
+                bytes.saturating_add((goals as u64).saturating_mul(128)),
+                goals,
+            ))
+        });
         let next = AtomicUsize::new(0);
         let reverify = self.reverify;
         let check_hashes = self.check_hashes;
