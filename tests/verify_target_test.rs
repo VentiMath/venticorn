@@ -5436,3 +5436,69 @@ theorem transported_packet_has_mark(n: Nat, k: Nat, x: Packet[n]) {
 "#,
     );
 }
+
+#[test]
+fn transport_preserves_an_inductively_defined_tail() {
+    check_fresh_replay(
+        "t5",
+        r#"
+inductive List[T] {
+    nil
+    cons(T, List[T])
+}
+
+attributes List[T] {
+    define tail(self) -> List[T] {
+        match self {
+            List.nil {
+                List.nil[T]
+            }
+            List.cons(head, tail) {
+                tail
+            }
+        }
+    }
+}
+
+theorem transport_preserves_inductive_tail[T](xs: List[T]) {
+    exists(ys: List[T], txs: List[T]) {
+        ys = xs and txs = xs.tail and ys.tail = txs
+    }
+} by {
+    let ys: List[T] = transport xs
+    let txs: List[T] = transport xs.tail
+    ys = xs
+    txs = xs.tail
+    ys.tail = txs
+}
+"#,
+    );
+}
+
+#[test]
+fn transported_vectors_preserve_indexed_entries() {
+    check_fresh_replay(
+        "vector_transport",
+        r#"
+type Nat: axiom
+structure Fin[n: Nat] {
+    value: Nat
+}
+structure Vector[T, n: Nat] {
+    entry: Fin[n] -> T
+}
+theorem entry_eq[T](m: Nat, n: Nat, xs: Vector[T, m]) {
+    m = n implies true
+} by {
+    if m = n {
+        let ys: Vector[T, n] = transport xs
+        forall(i: Fin[m], j: Fin[n]) {
+            if i.value = j.value {
+                ys.entry(j) = xs.entry(i)
+            }
+        }
+    }
+}
+"#,
+    );
+}
