@@ -516,7 +516,7 @@ fn test_proof_generation_with_forall_goal() {
 }
 
 #[test]
-fn test_proof_generation_with_intermediate_skolem() {
+fn test_proof_generation_with_intermediate_existential() {
     let text = r#"
         type Nat: axiom
         let b: Bool = axiom
@@ -776,7 +776,7 @@ fn test_verify_rewrite_trap() {
 }
 
 #[test]
-fn test_prove_with_imported_skolem() {
+fn test_prove_with_imported_existential() {
     let mut p = Project::new_mock();
     p.mock(
         "/mock/foo.ac",
@@ -1335,7 +1335,7 @@ fn eliminating_a_function_needs_no_intermediate_line() {
 }
 
 #[test]
-fn test_concrete_proof_with_skolem() {
+fn test_concrete_proof_with_existential() {
     let mut p = Project::new_mock();
     p.mock(
         "/mock/main.ac",
@@ -1951,7 +1951,7 @@ fn test_concrete_proof_with_duplicate_literals() {
 }
 
 #[test]
-fn test_concrete_proof_with_long_skolem_definition() {
+fn test_concrete_proof_with_long_existential_definition() {
     let mut p = Project::new_mock();
     p.mock(
         "/mock/main.ac",
