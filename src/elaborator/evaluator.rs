@@ -2,6 +2,7 @@
 //! Evaluate source expressions using one lexical environment and its project.
 use crate::acorn_type::{AcornType, Datatype, PotentialType, TypeParam, Typeclass};
 use crate::acorn_value::{AcornValue, BinaryOp};
+mod local;
 mod transport;
 use crate::binding_map::BindingMap;
 use crate::binding_map::MemberResolution;
@@ -154,7 +155,7 @@ impl<'ctx> Evaluator<'ctx> {
                             if ty != &expected {
                                 return Err(token.error("family index has the wrong type"));
                             }
-                            if stack.get(token.text()).is_none() {
+                            if !stack.contains(token.text()) {
                                 result.push(key.clone());
                                 continue;
                             }
@@ -256,6 +257,9 @@ impl<'ctx> Evaluator<'ctx> {
             | Expression::IfThenElse(token, _, _, _, _) => {
                 Err(token.error("unexpected token in type expression"))
             }
+            Expression::Local(..) => {
+                Err(expression.error("unexpected local binding in type expression"))
+            }
             Expression::Match(token, _, _, _) => {
                 Err(token.error("unexpected match token in type expression"))
             }
@@ -352,7 +356,7 @@ impl<'ctx> Evaluator<'ctx> {
                 self.bindings
                     .check_unqualified_name_available(&name, declaration.token())?;
             }
-            if stack.get(&name).is_some() {
+            if stack.contains(&name) {
                 return Err(declaration
                     .token()
                     .error(&format!("name '{}' is already bound", name)));
@@ -868,6 +872,8 @@ impl<'ctx> Evaluator<'ctx> {
                             Ok(ty.clone().into())
                         } else if let Some(class) = self.bindings.get_typeclass_for_name(name) {
                             Ok(NamedEntity::Typeclass(class.clone()))
+                        } else if let Some(value) = stack.local(name) {
+                            Ok(NamedEntity::Value(value))
                         } else if let Some((i, t)) = stack.get(name) {
                             // This is a stack variable
                             Ok(NamedEntity::Value(AcornValue::Variable(*i, t.clone())))
@@ -925,7 +931,7 @@ impl<'ctx> Evaluator<'ctx> {
         if let Expression::Singleton(token) = left {
             let name = token.text();
             if token.token_type == TokenType::Identifier
-                && stack.get(name).is_none()
+                && !stack.contains(name)
                 && !self.bindings.name_in_use(name)
             {
                 if let Some(id) = self.bindings.legacy_qualifier(name) {
@@ -1199,6 +1205,13 @@ impl<'ctx> Evaluator<'ctx> {
         expected_type: Option<&AcornType>,
     ) -> elaboration::Result<PotentialValue> {
         let value = match expression {
+            Expression::Local(statements, tail) => {
+                let mut scope = stack.clone();
+                for statement in statements {
+                    self.evaluate_local(&mut scope, statement)?;
+                }
+                return self.evaluate_potential_value(&mut scope, tail, expected_type);
+            }
             Expression::Singleton(token) => match token.token_type {
                 op if op.is_logical_reference() => self.operator_value(stack, token, expected_type),
                 TokenType::Lib => Err(token.error("use lib(module) followed by a member")),
@@ -1603,7 +1616,7 @@ impl<'ctx> Evaluator<'ctx> {
                         self.evaluate_pattern(&scrutinee_type, pattern_exp)?;
                     // Check every outer-scope conflict before binding any case locals.
                     for (name, _) in &args {
-                        if stack.get(name).is_some() {
+                        if stack.contains(name) {
                             return Err(pattern_exp.error(&format!("name {} already bound", name)));
                         }
                     }

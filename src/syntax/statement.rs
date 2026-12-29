@@ -308,6 +308,11 @@ pub struct Statement {
     pub statement: StatementInfo,
 }
 
+impl fmt::Debug for Statement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
 impl ErrorSource for Statement {
     fn error(&self, message: &str) -> ElaborationError {
         ElaborationError::new(&self.first_token, &self.last_token, message)
@@ -349,7 +354,7 @@ pub enum StatementInfo {
 }
 
 impl TypeclassCondition {
-    fn layout<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
+    pub(crate) fn layout<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
         a.text(self.name.text())
             .append(Declaration::arguments(a, &self.args))
             .append(braced(a, [self.claim.layout(a)]))
@@ -557,7 +562,7 @@ fn parse_destructuring(keyword: Token, tokens: &mut TokenIter) -> Result<Stateme
     })
 }
 
-fn parse_let_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statement> {
+pub(crate) fn parse_let_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Statement> {
     // Unlike a function specification, pattern arguments have no annotations.
     let next = tokens.peek_nth(1).map(|t| t.token_type);
     if tokens.peek_type() == Some(TokenType::Identifier)
@@ -655,8 +660,7 @@ fn parse_define_statement(keyword: Token, tokens: &mut TokenIter) -> Result<Stat
             .error("Functions must have at least one argument. Use 'let' to declare a value."));
     }
     let (return_type, _) = Expression::parse_type(tokens, Terminator::Is(TokenType::LeftBrace))?;
-    let (return_value, last_token) =
-        Expression::parse_value(tokens, Terminator::Is(TokenType::RightBrace))?;
+    let (return_value, last_token) = Expression::parse_block_value(tokens)?;
     let ds = DefineStatement {
         name_token,
         type_params,
@@ -1251,7 +1255,7 @@ fn member<'a>(a: &'a Arena<'a>, docs: Option<&'a String>, signature: Layout<'a>)
 }
 
 impl Statement {
-    fn layout<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
+    pub(crate) fn layout<'a>(&'a self, a: &'a Arena<'a>) -> Layout<'a> {
         use StatementInfo::*;
         let args = |items: &[Declaration]| Declaration::arguments(a, items);
         let types = |items: &[TypeParamExpr]| params(a, items, "[", "]");
