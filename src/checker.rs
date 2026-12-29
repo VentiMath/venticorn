@@ -1298,7 +1298,10 @@ mod tests {
         let mut checker = Checker::new();
         checker.insert_clause(&clause);
         let count = checker.next;
-        assert!(count > 1);
+        assert!(
+            count > 1 && count < 40,
+            "unexpected Boolean closure size: {count}"
+        );
         for _ in 0..3 {
             checker.insert_clause(&clause);
         }
