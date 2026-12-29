@@ -167,8 +167,11 @@ impl ProjectBuild<'_, '_, '_> {
                         self.builder.pending_goals += env.goal_count();
                         continue;
                     }
-                    self.builder.module_loaded(&env);
-                    envs.push((target, env));
+                    // Count the goal tree once. Scheduling, worker totals and
+                    // strict checking all use this same immutable environment.
+                    let goals = env.goal_count();
+                    self.builder.register_module(goals);
+                    envs.push((target, env, goals));
                 }
                 Module::Error(e) => {
                     if e.secondary {
@@ -242,8 +245,8 @@ impl ProjectBuild<'_, '_, '_> {
         }
 
         // The second pass is the "proving phase".
-        for (target, env) in envs {
-            if let Err(error) = self.verify_target(target, env, manifest.as_ref()) {
+        for (target, env, count) in envs {
+            if let Err(error) = self.verify_target(target, env, count, manifest.as_ref()) {
                 self.builder.log_build_error(error);
                 self.builder.module_proving_complete(target);
             }
@@ -936,14 +939,14 @@ impl ProjectBuild<'_, '_, '_> {
     // Workers borrow only the immutable project. Never send a proof context
     // or an event handler between threads. Start large modules first so the
     // last worker is less likely to be left with an entire large proof file.
-    fn replay_modules(&mut self, modules: &[(&&ModuleRef, &Environment)]) {
+    fn replay_modules(&mut self, modules: &[(&&ModuleRef, &Environment, usize)]) {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let project = self.project;
         let count = self.builder.check_jobs.min(modules.len());
         let mut order: Vec<_> = modules
             .iter()
             .enumerate()
-            .map(|(i, (_, env))| (i, env.goal_count()))
+            .map(|(i, (_, _, goals))| (i, *goals))
             .collect();
         order.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
         let next = AtomicUsize::new(0);
@@ -966,7 +969,7 @@ impl ProjectBuild<'_, '_, '_> {
                         if project.build_stopped.is_cancelled() {
                             break;
                         }
-                        let (target, env) = modules[i];
+                        let (target, env, _) = modules[i];
                         let mut events = vec![];
                         let mut worker = Builder::new(|e| events.push(e));
                         worker.reverify = true;
@@ -977,7 +980,9 @@ impl ProjectBuild<'_, '_, '_> {
                         worker.operation = operation;
                         worker.metrics.goals_total = goals as i32;
                         worker.start_certificates();
-                        if let Err(error) = worker.bind(project).verify_target(target, env, None) {
+                        if let Err(error) =
+                            worker.bind(project).verify_target(target, env, goals, None)
+                        {
                             worker.log_build_error(error);
                             worker.module_proving_complete(target);
                         }
@@ -1025,14 +1030,15 @@ impl ProjectBuild<'_, '_, '_> {
         &mut self,
         target: &ModuleRef,
         env: &Environment,
+        count: usize,
         manifest: Option<&crate::manifest::Manifest>,
     ) -> Result<(), BuildError> {
         if self.builder.module_timings.is_none() {
-            return self.verify_target_inner(target, env, manifest);
+            return self.verify_target_inner(target, env, count, manifest);
         }
         let before = self.builder.metrics;
         let start = std::time::Instant::now();
-        let result = self.verify_target_inner(target, env, manifest);
+        let result = self.verify_target_inner(target, env, count, manifest);
         let current = self.builder.metrics;
         self.builder
             .module_timings
@@ -1052,6 +1058,7 @@ impl ProjectBuild<'_, '_, '_> {
         &mut self,
         target: &ModuleRef,
         env: &Environment,
+        count: usize,
         manifest: Option<&crate::manifest::Manifest>,
     ) -> Result<(), BuildError> {
         let project = self.project;
@@ -1070,11 +1077,7 @@ impl ProjectBuild<'_, '_, '_> {
                 .map(|node| project.cache_goal_context(&node))
                 .collect::<Vec<_>>()
         };
-        let count = if self.reverify {
-            env.goal_count()
-        } else {
-            goals.len()
-        };
+        debug_assert!(self.reverify || count == goals.len());
         let hash = if project.use_certs {
             None
         } else {
