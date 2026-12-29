@@ -2957,3 +2957,39 @@ fn check_strict_rejects_axioms_even_under_a_warm_import() {
     let result = fixture.check_strict("clean");
     assert!(result.status.success(), "{}", text(&result));
 }
+
+#[test]
+fn parallel_checks_match_serial_results_and_fail_closed() {
+    let f = Fixture::new("parallel_replay");
+    fs::write(f.0.join("library/broken.ac"), "theorem repaired { true }").unwrap();
+    let seed = f.run(&["--certs"]);
+    assert!(seed.status.success(), "{}", text(&seed));
+    let check = |jobs: &str| {
+        Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&f.0)
+            .env("VENTICORN_LIBRARY", f.0.join("library"))
+            .args(["check", "--jobs", jobs])
+            .output()
+            .unwrap()
+    };
+    for jobs in ["1", "2", "99"] {
+        let out = check(jobs);
+        let report = text(&out);
+        assert!(
+            out.status.success()
+                && report.contains("2/2 OK")
+                && report.contains("0 searches performed"),
+            "{report}"
+        );
+    }
+    assert!(!check("0").status.success());
+    fs::write(f.0.join("library/broken.ac"), "theorem repaired { false }").unwrap();
+    for jobs in ["1", "3"] {
+        let out = check(jobs);
+        assert!(
+            !out.status.success() && text(&out).contains("broken.ac"),
+            "{}",
+            text(&out)
+        );
+    }
+}

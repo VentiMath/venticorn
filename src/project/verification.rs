@@ -229,6 +229,24 @@ impl ProjectBuild<'_, '_, '_> {
             None
         };
 
+        if self.reverify
+            && self.builder.check_jobs > 1
+            && envs.len() > 1
+            && self.builder.training_output.is_none()
+            && !self.builder.verbose
+            && !self.builder.clean_certs
+            && !self.builder.exit_on_warning
+            && self.builder.cert_override.is_none()
+            && !self.builder.fresh_certificates
+        {
+            self.replay_modules(&envs);
+            self.builder.finish_build(
+                !project.build_stopped.is_cancelled()
+                    && self.builder.goals_done == self.builder.goals_total,
+            );
+            return;
+        }
+
         // The second pass is the "proving phase".
         for (target, env) in envs {
             if let Err(error) = self.verify_target(target, env, manifest.as_ref()) {
@@ -927,6 +945,65 @@ impl ProjectBuild<'_, '_, '_> {
     }
 
     // On failure the caller reports the diagnostic while the module is still active.
+    // Workers borrow only the immutable project. Never send a proof context
+    // or an event handler between threads. Start large modules first so the
+    // last worker is less likely to be left with an entire large proof file.
+    fn replay_modules(&mut self, modules: &[(&&ModuleRef, &Environment)]) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let project = self.project;
+        let count = self.builder.check_jobs.min(modules.len());
+        let mut order: Vec<_> = modules
+            .iter()
+            .enumerate()
+            .map(|(i, (_, env))| (i, env.iter_goals().count()))
+            .collect();
+        order.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
+        let next = AtomicUsize::new(0);
+        let operation = self.builder.operation;
+        let results: Vec<_> = (0..modules.len())
+            .map(|_| std::sync::OnceLock::new())
+            .collect();
+        std::thread::scope(|scope| {
+            for _ in 0..count {
+                scope.spawn(|| {
+                    while let Some(&(i, goals)) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        if project.build_stopped.is_cancelled() {
+                            break;
+                        }
+                        let (target, env) = modules[i];
+                        let mut events = vec![];
+                        let mut worker = Builder::new(|e| events.push(e));
+                        worker.reverify = true;
+                        worker.check_hashes = false;
+                        worker.operation = operation;
+                        worker.metrics.goals_total = goals as i32;
+                        worker.start_certificates();
+                        if let Err(error) = worker.bind(project).verify_target(target, env, None) {
+                            worker.log_build_error(error);
+                            worker.module_proving_complete(target);
+                        }
+                        let done = worker.metrics.goals_done == goals as i32;
+                        worker.finish_build(done);
+                        let certs = worker.take_selection_proofs();
+                        let (metrics, status) = (worker.metrics, worker.status);
+                        drop(worker);
+                        assert!(results[i].set((metrics, status, certs, events)).is_ok());
+                    }
+                });
+            }
+        });
+        for slot in results {
+            if self.builder.stop_if_requested(&project.build_stopped) {
+                return;
+            }
+            let (metrics, status, certs, events) = slot.into_inner().expect("worker completed");
+            self.builder.accept_replay(metrics, status, certs, events);
+            if self.builder.failed_or_stopped_on_warning() {
+                return;
+            }
+        }
+    }
+
     fn verify_target(
         &mut self,
         target: &ModuleRef,

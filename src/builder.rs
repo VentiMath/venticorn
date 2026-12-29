@@ -83,6 +83,7 @@ pub struct Builder<'a> {
 
     /// Require saved certificates for this run, even on a writable project.
     pub reverify: bool,
+    pub(crate) check_jobs: usize,
     pub(crate) cert_override: Option<crate::certificate::Certificate>,
     /// Minimize saved and new proofs during certificate generation.
     pub clean_certs: bool,
@@ -268,6 +269,7 @@ impl<'a> Builder<'a> {
             log_when_slow: false,
             verbose: false,
             reverify: false,
+            check_jobs: 1,
             cert_override: None,
             clean_certs: false,
             exit_on_warning: false,
@@ -602,6 +604,47 @@ impl<'a> Builder<'a> {
         if !self.cache_ready {
             self.certificates = None;
             self.new_cache = None;
+        }
+    }
+
+    /// Publish a single worker's events only once earlier modules have
+    /// succeeded. The parent owns the global build ID and progress counters.
+    pub(crate) fn accept_replay(
+        &mut self,
+        metrics: BuildMetrics,
+        status: BuildStatus,
+        certificates: Option<crate::build_cache::CertificateCache>,
+        events: Vec<BuildEvent>,
+    ) {
+        let offset = self.metrics.goals_done;
+        for mut event in events {
+            event.build_id = self.id;
+            if let Some((done, _)) = event.progress {
+                let total = self.metrics.goals_total;
+                event.progress = Some((
+                    if event.verified.is_some() {
+                        offset + done
+                    } else {
+                        total
+                    },
+                    total,
+                ));
+            }
+            (self.event_handler)(event);
+        }
+        debug_assert_eq!(metrics.searches_total, 0);
+        self.metrics.goals_done += metrics.goals_done;
+        self.metrics.num_cached += metrics.num_cached;
+        self.metrics.cached_certs += metrics.cached_certs;
+        self.metrics.unused_certs += metrics.unused_certs;
+        if let Some(entries) = certificates {
+            self.certificates
+                .as_mut()
+                .expect("replay started")
+                .merge_checked(entries);
+        }
+        if status != BuildStatus::Good {
+            self.status = status;
         }
     }
 

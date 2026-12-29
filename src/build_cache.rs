@@ -17,6 +17,9 @@ impl CertificateCache {
         self.modules.insert(module, entries);
     }
 
+    pub(crate) fn merge_checked(&mut self, mut other: Self) {
+        self.modules.append(&mut other.modules);
+    }
     pub fn get(&self, module: &ModuleRef) -> Option<&CertificateStore> {
         self.modules.get(module)
     }
