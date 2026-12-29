@@ -103,20 +103,13 @@ impl<'a> Clausifier<'a> {
         }
     }
 
-    /// Keep an already clausal statement intact. A closed conjunction
-    /// otherwise needs a checked definition for its single conclusion.
-    /// Match cases and quantified hypotheses retain their binder guards.
+    /// An asserted conjunction needs both projections. Resolve a private
+    /// Boolean head immediately instead of allocating it and then submitting
+    /// its definition and the assertion to the prover. Nested connectives
+    /// still use both implications when another clause needs that head.
     fn single_conclusion(&mut self, value: &AcornValue) -> Result<Vec<Clause>, String> {
         if let Some(row) = self.shallow(value)? {
             return Ok(row.into_clauses());
-        }
-        if matches!(value,AcornValue::Binary(crate::acorn_value::BinaryOp::And,a,b)
-           if a.is_term() && b.is_term() && a.is_bool_type() && b.is_bool_type())
-            && self.stack.is_empty()
-            && self.external_vars.is_empty()
-        {
-            let head = self.define_boolean(value)?;
-            return Ok(vec![Clause::new(vec![Literal::positive(head)])]);
         }
         self.clauses(value)
     }
@@ -1603,7 +1596,7 @@ fn signed_logical_arguments_preserve_bystanders() {
 }
 
 #[test]
-fn single_conclusion_checks_both_directions_of_a_closed_conjunction() {
+fn project_asserted_conjunctions_but_keep_both_directions_of_nested_definitions() {
     let mut k = KernelContext::new();
     let flag = |name: &str| {
         AcornValue::constant(
@@ -1617,14 +1610,15 @@ fn single_conclusion_checks_both_directions_of_a_closed_conjunction() {
     k.register_value(&value, crate::symbol_table::NewConstantType::Local)
         .unwrap();
     let mut c = Clausifier::new(&mut k);
-    let one = c.single_conclusion(&value).unwrap();
-    assert_eq!(one.len(), 1);
-    assert!(one[0].has_synthetic());
-    assert_eq!(c.definitions.len(), 3);
-    assert_eq!(c.clauses(&value).unwrap().len(), 2);
-    let mut c = Clausifier::new(&mut k);
-    let defined = c.fact_clauses(&value).unwrap();
-    assert_eq!(defined.len(), 4);
+    let projections = c.fact_clauses(&value).unwrap();
+    assert_eq!(projections, c.clauses(&value).unwrap());
+    assert_eq!(projections.len(), 2);
+    assert!(projections.iter().all(|clause| !clause.has_synthetic()));
+    assert!(c.definitions.is_empty());
+    let nested = AcornValue::or(value, flag("p"));
+    let rows = c.fact_clauses(&nested).unwrap();
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().all(Clause::has_synthetic));
     assert!(c.definitions.is_empty());
 }
 

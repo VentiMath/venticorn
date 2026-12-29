@@ -37,14 +37,39 @@ fn prover(project: &Project) -> Prover {
 }
 
 #[test]
-fn production_verification_can_use_deeper_steps_and_replay_its_output() {
+fn double_swap_closes_in_the_shallow_opening() {
     let project = project(DOUBLE_SWAP);
+    assert_eq!(prover(&project).quick_shallow_search(), Outcome::Success);
+    assert_eq!(
+        prover(&project).quick_verification_search(),
+        Outcome::Success
+    );
+    verify_and_replay(&project, DOUBLE_SWAP);
+}
+
+#[test]
+fn production_verification_can_use_deeper_steps_and_replay_its_output() {
+    // Unfolding swap is shallow. Repeatedly specializing a conditional
+    // rule still requires steps beyond the opening budget.
+    let source = r#"type Item: axiom
+let t: Item = axiom
+let p: Item -> Bool = axiom
+let f: Item -> Item = axiom
+axiom step(x: Item) { p(x) implies p(f(x)) }
+axiom start { p(t) }
+theorem goal { p(f(f(f(f(f(t)))))) }
+"#;
+    let project = project(source);
     assert_eq!(prover(&project).quick_shallow_search(), Outcome::Exhausted);
     assert_eq!(
         prover(&project).quick_verification_search(),
         Outcome::Exhausted
     );
-    let mut full = prover(&project);
+    verify_and_replay(&project, source);
+}
+
+fn verify_and_replay(project: &Project, source: &str) {
+    let mut full = prover(project);
     assert_eq!(full.verification_search(), Outcome::Success);
     let proof = full.get_proof().unwrap();
     assert!(!proof.needs_simplification());
@@ -52,7 +77,7 @@ fn production_verification_can_use_deeper_steps_and_replay_its_output() {
         .get_env_by_ref(&venticorn::module::ModuleRef::Name("main".into()))
         .unwrap();
     let code = proof.to_code(&env.bindings).unwrap();
-    let replay = format!("{DOUBLE_SWAP} by {{\n{}\n}}", code.join("\n"));
+    let replay = format!("{source} by {{\n{}\n}}", code.join("\n"));
     assert_eq!(
         self::project(&replay).sync_build_report().status,
         BuildStatus::Good
