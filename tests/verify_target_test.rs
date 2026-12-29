@@ -3574,3 +3574,32 @@ instance Subspace[T: TopologicalSpace, a: Set[T]]: TopologicalSpace {
         text(&out)
     );
 }
+
+#[test]
+fn a_family_predicate_does_not_capture_the_value_index() {
+    check_fresh_replay(
+        "4320_0",
+        r#"
+structure Set[T] {
+    contains: T -> Bool
+}
+
+typeclass T: TopologicalSpace {
+    is_open: Set[T] -> Bool
+}
+
+structure Subspace[T: TopologicalSpace, a: Set[T]] {
+    value: T
+} constraint {
+    a.contains(value)
+}
+
+theorem family_predicate_hypothesis[T: TopologicalSpace, a: Set[T]](
+    fam: Set[Subspace[T, a]] -> Bool, p: Subspace[T, a]) {
+    (forall(s: Set[Subspace[T, a]]) {
+        fam(s) implies s.contains(p)
+    }) implies true
+}
+"#,
+    );
+}
