@@ -15,6 +15,16 @@ use crate::token::TokenType;
 pub(crate) struct EmittedClaims(std::collections::HashSet<String>);
 impl EmittedClaims {
     pub(crate) fn append(&mut self, lines: &mut Vec<String>, code: String) {
+        // These spellings also introduce statements. Parentheses force
+        // the certificate reader to parse the entire line as a claim.
+        let code = if ["forall(", "if ", "if("]
+            .iter()
+            .any(|s| code.trim_start().starts_with(s))
+        {
+            format!("({code})")
+        } else {
+            code
+        };
         if self.0.insert(code.clone()) {
             lines.push(code);
         }
@@ -1295,4 +1305,27 @@ fn a_later_class_instance_cannot_supply_a_method_at_an_earlier_goal() {
         ty,
     );
     assert!(env.bindings.value_to_code(&v).is_err());
+}
+
+#[test]
+fn proof_lines_disambiguate_claims_from_statement_blocks() {
+    use crate::statement::{Statement, StatementInfo};
+    let mut emitted = EmittedClaims::default();
+    let mut lines = vec![];
+    for text in [
+        "forall(x: Bool) { x = x }",
+        "if true { true } else { false }",
+        "true",
+    ] {
+        emitted.append(&mut lines, text.into());
+        emitted.append(&mut lines, text.into());
+        assert!(matches!(
+            Statement::parse_str_with_options(lines.last().unwrap(), true)
+                .unwrap()
+                .statement,
+            StatementInfo::Claim(_)
+        ));
+    }
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[2], "true");
 }
