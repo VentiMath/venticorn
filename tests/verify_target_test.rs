@@ -6427,3 +6427,13 @@ theorem known_source { transport_branch_local(true) = MyOption.some(empty) }
 "#,
     );
 }
+
+#[test]
+fn a_local_branch_does_not_prove_its_converse() {
+    let f = Fixture::new("guard_direction");
+    fs::write(f.0.join("library/main.ac"),"define bad(p: Bool) -> Bool { if p { false } else {\n let x: Bool satisfy { p and x = true }\n x\n} }").unwrap();
+    let out = f.run(&["--no-cache", "main"]);
+    let report = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert!(report.contains("could not be verified"), "{report}");
+}

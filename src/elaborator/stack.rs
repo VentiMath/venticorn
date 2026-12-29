@@ -131,10 +131,28 @@ impl Stack {
         None
     }
 
+    fn guarded(
+        &self,
+        proof: &ProofScope,
+        level: AtomId,
+        mut conclusion: AcornValue,
+    ) -> Option<AcornValue> {
+        for (depth, guard) in proof.guards.iter().rev() {
+            let premise = guard.clone().insert_stack(*depth, level - depth);
+            if premise == conclusion || premise == AcornValue::Bool(false) {
+                return None;
+            }
+            if premise != AcornValue::Bool(true) {
+                conclusion = AcornValue::implies(premise, conclusion);
+            }
+        }
+        Some(conclusion)
+    }
+
     pub(crate) fn require(
         &self,
         statement: &crate::statement::Statement,
-        mut value: AcornValue,
+        value: AcornValue,
     ) -> crate::elaboration::Result<()> {
         use crate::elaboration::ErrorSource;
         let Some(proof) = &self.proof else {
@@ -143,13 +161,9 @@ impl Stack {
         let level = self
             .depth()
             .ok_or_else(|| statement.error("too many bound variables"))?;
-        for (depth, guard) in proof.guards.iter().rev() {
-            let premise = guard.clone().insert_stack(*depth, level - depth);
-            if premise == value || premise == AcornValue::Bool(false) {
-                return Ok(());
-            }
-            value = AcornValue::implies(premise, value);
-        }
+        let Some(value) = self.guarded(proof, level, value) else {
+            return Ok(());
+        };
         self.close_local_goal(value, statement, proof)
     }
 
