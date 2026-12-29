@@ -238,7 +238,7 @@ impl Context<'_> {
         if annotations {
             let mut ids = Identifiers::default();
             if let Some((_, claim)) = node.as_theorem() {
-                self.identifiers(&mut ids, claim, &names);
+                self.identifiers(&mut ids, claim, &names, false);
             }
             row["statement_annotations"] = json!(ids.into_values().collect::<Vec<_>>());
         }
@@ -250,14 +250,29 @@ impl Context<'_> {
         let mut lines = Vec::new();
         walk_proof(block, &mut |value, env| {
             if annotations {
-                self.identifiers(&mut ids, value, &[]);
+                self.identifiers(&mut ids, value, &names, true);
             }
             if dependencies {
-                deps.extend(
-                    self.dependencies(Some(value))
-                        .into_iter()
-                        .filter(|name| !statement.contains(name)),
-                );
+                value.for_each_constant(&mut |c| {
+                    if c.name.is_internal() {
+                        return;
+                    }
+                    let Some(&owner) = self.owners.get(&c.name.module_id) else {
+                        return;
+                    };
+                    let local = c.name.local_name.to_string();
+                    if owner == self.name
+                        && (names.contains(&local.as_str())
+                            || row["name"] == local
+                            || !self.env.bindings.has_constant_name(&local))
+                    {
+                        return;
+                    }
+                    let qualified = format!("{owner}.{local}");
+                    if !statement.contains(&qualified) {
+                        deps.insert(qualified);
+                    }
+                });
             }
             if elaborated {
                 lines.push(
@@ -278,7 +293,13 @@ impl Context<'_> {
         }
     }
 
-    fn identifiers(&self, ids: &mut Identifiers, value: &AcornValue, names: &[&str]) {
+    fn identifiers(
+        &self,
+        ids: &mut Identifiers,
+        value: &AcornValue,
+        names: &[&str],
+        in_proof: bool,
+    ) {
         value.visit_until(&mut |v| {
             let (kind, name, full, ty) = match v {
                 AcornValue::Constant(c) if !c.name.is_internal() => {
@@ -288,11 +309,24 @@ impl Context<'_> {
                         .get(&c.name.module_id)
                         .map(|m| format!("{m}.{name}"))
                         .unwrap_or_default();
-                    ("constant", name, full, c.instance_type.to_string())
+                    let local = self.owners.get(&c.name.module_id).copied() == Some(self.name);
+                    if in_proof && local && names.contains(&name.as_str()) {
+                        (
+                            "parameter",
+                            name,
+                            String::new(),
+                            c.instance_type.to_string(),
+                        )
+                    } else if in_proof && local && !self.env.bindings.has_constant_name(&name) {
+                        ("variable", name, String::new(), c.instance_type.to_string())
+                    } else {
+                        ("constant", name, full, c.instance_type.to_string())
+                    }
                 }
                 AcornValue::Variable(i, t) => {
-                    let name = names
-                        .get(*i as usize)
+                    let name = (!in_proof)
+                        .then(|| names.get(*i as usize))
+                        .flatten()
                         .map(|s| s.to_string())
                         .unwrap_or_else(|| format!("x{i}"));
                     ("variable", name, String::new(), t.to_string())

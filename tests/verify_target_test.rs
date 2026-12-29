@@ -2689,3 +2689,39 @@ fn export_metadata_can_be_selected_independently() {
         full["elaborated_proof"]
     );
 }
+
+#[test]
+fn exported_proof_references_exclude_locals_and_keep_imports() {
+    let fixture = Fixture::new("references");
+    fs::write(
+        fixture.0.join("library/main.ac"),
+        "import base
+theorem same(a: base.Item) { a = a } by {
+    let inner: Bool = base.item = a
+    inner = (base.item = a)
+    a = a
+}
+",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_venticorn"))
+        .current_dir(&fixture.0)
+        .env("VENTICORN_LIBRARY", fixture.0.join("library"))
+        .args(["export", "--module", "main", "--full"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let row: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixture.0.join("export/main.jsonl")).unwrap()).unwrap();
+    assert_eq!(row["proof_dependencies"], serde_json::json!(["base.item"]));
+    let ids = row["proof_annotations"].as_array().unwrap();
+    assert!(ids
+        .iter()
+        .any(|i| i["name"] == "a" && i["kind"] == "parameter"));
+    assert!(ids
+        .iter()
+        .any(|i| i["name"] == "inner" && i["kind"] == "variable"));
+    assert!(ids
+        .iter()
+        .any(|i| i["full_name"] == "base.item" && i["kind"] == "constant"));
+}
