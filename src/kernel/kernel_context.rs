@@ -3,23 +3,42 @@ use super::symbol_table::SymbolTable;
 use super::type_store::TypeStore;
 use std::sync::Arc;
 
-/// Symbol IDs and their types must always be resolved in the same universe.
-/// SymbolTable already owns its TypeStore, including monomorphic signatures.
+use super::synthetic::WitnessIndex;
+use crate::{acorn_value::AcornValue, normalizer::PremiseIndex, term::Term};
+
+#[derive(Clone)]
+pub(crate) struct Symbols(Arc<SymbolTable>);
+impl std::ops::Deref for Symbols {
+    type Target = SymbolTable;
+    fn deref(&self) -> &SymbolTable {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for Symbols {
+    fn deref_mut(&mut self) -> &mut SymbolTable {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+/// One lexical universe owns the symbols, witnesses, captured proof
+/// scope and lifted functions. Per-clause stacks live in the clausifier.
 #[derive(Clone)]
 pub struct KernelContext {
-    symbols: Arc<SymbolTable>,
+    pub(crate) map: Symbols,
+    pub(crate) premises: PremiseIndex,
+    pub(crate) witnesses: WitnessIndex,
+    pub(crate) closed_lambdas: Vec<(AcornValue, Term)>,
+    pub(crate) lifted_lambdas: Vec<(AcornValue, Term)>,
 }
 impl KernelContext {
     pub fn new() -> Self {
-        Self {
-            symbols: Arc::new(SymbolTable::new()),
-        }
+        Self::with_scope(Default::default())
     }
     pub fn symbol_table(&self) -> &SymbolTable {
-        &self.symbols
+        &self.map
     }
     pub fn type_store(&self) -> &TypeStore {
-        self.symbols.type_store()
+        self.map.type_store()
     }
 }
 impl Default for KernelContext {
@@ -29,13 +48,13 @@ impl Default for KernelContext {
 }
 impl std::ops::Deref for KernelContext {
     type Target = SymbolTable;
-    fn deref(&self) -> &Self::Target {
-        &self.symbols
+    fn deref(&self) -> &SymbolTable {
+        &self.map
     }
 }
 impl std::ops::DerefMut for KernelContext {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        Arc::make_mut(&mut self.symbols)
+    fn deref_mut(&mut self) -> &mut SymbolTable {
+        &mut self.map
     }
 }
 #[test]
@@ -43,9 +62,9 @@ fn context_clones_do_not_publish_witnesses() {
     use crate::term::BOOL;
     let base = KernelContext::new();
     let mut branch = base.clone();
-    assert!(Arc::ptr_eq(&branch.symbols, &base.symbols));
+    assert!(Arc::ptr_eq(&branch.map.0, &base.map.0));
     let symbol = branch.declare_synthetic(BOOL).unwrap();
-    assert!(!Arc::ptr_eq(&branch.symbols, &base.symbols));
+    assert!(!Arc::ptr_eq(&branch.map.0, &base.map.0));
     assert!(std::ptr::eq(base.type_store(), branch.type_store()));
     assert_eq!(branch.symbol_type(symbol), Some(BOOL));
     assert_eq!(
@@ -95,10 +114,16 @@ fn context_checks_composite_applications() {
 }
 
 impl KernelContext {
-    pub(crate) fn with_scope(scope: &crate::proof_scope::ProofScope) -> Self {
-        let mut k = Self::new();
-        k.capture_scope(scope);
-        k
+    pub(crate) fn with_scope(scope: crate::proof_scope::ProofScope) -> Self {
+        let mut table = SymbolTable::new();
+        table.capture_scope(&scope);
+        Self {
+            map: Symbols(Arc::new(table)),
+            premises: PremiseIndex::with_scope(scope),
+            witnesses: WitnessIndex::default(),
+            closed_lambdas: vec![],
+            lifted_lambdas: vec![],
+        }
     }
 }
 

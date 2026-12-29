@@ -117,7 +117,6 @@ fn combine_clauses(
 }
 
 use crate::kernel::synthetic;
-use synthetic::WitnessIndex;
 pub use synthetic::{SyntheticDefinition, SyntheticKey};
 
 /// The identity and clauses of a single obligation. The goal is borrowed
@@ -127,39 +126,12 @@ pub(crate) struct NormalizedGoal<'a> {
     pub(crate) steps: Vec<ProofStep>,
 }
 
-#[derive(Clone)]
-pub struct Normalizer {
-    // Generic demands and facts share the exact immutable authority of this normalizer.
-    premises: PremiseIndex,
+/// Compatibility name for callers that build and inspect clauses.
+pub type Normalizer = KernelContext;
 
-    witnesses: WitnessIndex,
-    // Closed functions can recur in a later fact or in the goal itself.
-    // Keys and identities never cross this normalizer's lexical scope.
-    closed_lambdas: Vec<(AcornValue, Term)>,
-    // An abstraction over universal parameters is independent of the
-    // clause-local variable numbers used to apply it.
-    lifted_lambdas: Vec<(AcornValue, Term)>,
-
-    map: KernelContext,
-}
-
-impl Normalizer {
+impl KernelContext {
     pub fn kernel_context(&self) -> &KernelContext {
-        &self.map
-    }
-    pub fn new() -> Normalizer {
-        Self::with_scope(ProofScope::default())
-    }
-
-    pub(crate) fn with_scope(scope: ProofScope) -> Self {
-        let map = KernelContext::with_scope(&scope);
-        Normalizer {
-            premises: PremiseIndex::with_scope(scope),
-            witnesses: WitnessIndex::default(),
-            closed_lambdas: Vec::new(),
-            lifted_lambdas: Vec::new(),
-            map,
-        }
+        self
     }
 
     /// The premise index owns the immutable lexical scope for these facts.
@@ -1261,10 +1233,6 @@ impl Normalizer {
         AcornValue::forall(var_types.types, disjunction)
     }
 
-    pub fn atom_str(&self, atom: &Atom) -> String {
-        self.map.atom_str(atom)
-    }
-
     /// When you denormalize and renormalize a clause, you should get the same thing.
     #[cfg(test)]
     fn check_denormalize_renormalize(&mut self, clause: &Clause) {
@@ -2217,7 +2185,7 @@ fn the_kernel_sees_only_memberships_in_the_captured_scope() {
     }
 }
 
-impl Normalizer {
+impl KernelContext {
     pub(crate) fn replay_roots(
         &self,
         value: &AcornValue,
