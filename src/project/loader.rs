@@ -184,7 +184,7 @@ impl Project {
         self.module_map.insert(module_ref.clone(), module_id);
 
         let mut env = Environment::new(module_id);
-        let parsed = prepared.unwrap_or_else(|| ParsedSource::parse(Token::scan(&text)));
+        let mut parsed = prepared.unwrap_or_else(|| ParsedSource::parse(Token::scan(&text)));
         let forbidden = parsed.axiom.as_ref().filter(|_| self.reject_axioms);
         let module = if let Some(token) = forbidden {
             use crate::elaboration::ErrorSource;
@@ -194,6 +194,7 @@ impl Project {
                 let owner = self.get_bindings(id).expect("loaded prelude");
                 env.bindings.import_prelude(self, owner)?;
             }
+            self.prepare_package_source(&path, &mut parsed)?;
             env.add_parsed(self, parsed)
         }) {
             Module::Error(e)

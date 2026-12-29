@@ -46,6 +46,9 @@ impl Environment {
             {
                 continue;
             }
+            project
+                .check_import_visibility(self.module_id, &path)
+                .map_err(|msg| token.error(&msg))?;
             let id = match project.load_module_by_name(&path) {
                 Ok(id) => id,
                 Err(ImportError::Unavailable(reason)) => {
@@ -3453,6 +3456,9 @@ impl Environment {
                 .check_unqualified_name_available(local_name, statement)?;
         }
         let full_name = is.module_path();
+        project
+            .check_import_visibility(self.module_id, &full_name)
+            .map_err(|msg| statement.error(&msg))?;
         let module_id = match project.load_module_by_name(&full_name) {
             Ok(module_id) => module_id,
             Err(ImportError::Unavailable(error)) => {

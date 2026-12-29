@@ -37,6 +37,7 @@ use crate::verifier::VerifierMode;
 
 mod guidance;
 mod loader;
+mod package;
 mod syntax;
 pub(crate) use syntax::ParsedSource;
 mod selection;
@@ -549,8 +550,21 @@ impl Project {
 
     fn try_add_target(&mut self, module: &ModuleRef) -> Result<(), ImportError> {
         let result = self.load_module_by_ref(module);
-        // Keep the failed target so a later build cannot silently succeed.
+        // Keep failed targets visible to every caller, even a build
+        // started later through the boolean registration API.
         self.targets.insert(module.clone());
+        if let Ok(id) = &result {
+            if matches!(self.get_module_by_id(*id), Module::Error(_)) {
+                return Ok(());
+            }
+            if let Err(error) = self.add_package_targets(module) {
+                use crate::elaboration::ErrorSource;
+                let record = &mut self.modules[id.index()];
+                record.module_hash = None;
+                record.state = Module::Error(Token::empty().error(&error.to_string()));
+                return Err(error.into());
+            }
+        }
         result.map(|_| ())
     }
 
@@ -1797,7 +1811,7 @@ impl Project {
         let mut name = String::new();
         for (i, component) in components.iter().enumerate() {
             let part = if i + 1 == components.len() {
-                if i > 0 && component == "default.ac" {
+                if i > 0 && (component == "default.ac" || component == "interface.ac") {
                     break;
                 }
                 if !component.ends_with(".ac") {
@@ -1833,6 +1847,20 @@ impl Project {
         let file = path.with_extension("ac");
         let default = path.join("default.ac");
         let present = |path: &Path| self.module_path_exists(path);
+        let interface = path.join("interface.ac");
+        if present(&interface) {
+            if present(&file) || present(&default) {
+                return Err(LoadError(format!(
+                    "ambiguous module '{module_name}' and package interface"
+                )));
+            }
+            return Ok(interface);
+        }
+        if module_name.ends_with(".interface") && present(&file) {
+            return Err(LoadError(
+                "import the package instead of its interface file".into(),
+            ));
+        }
         // A nested default.ac belongs to its parent. Loading it again by
         // the file stem would create a second module ID for the same types.
         if let Some(parent) = module_name.strip_suffix(".default") {
