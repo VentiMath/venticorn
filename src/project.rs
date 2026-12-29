@@ -35,6 +35,7 @@ use crate::token::{Token, TokenType};
 use crate::token_map::TokenInfo;
 use crate::verifier::VerifierMode;
 
+mod format;
 mod guidance;
 mod loader;
 mod package;

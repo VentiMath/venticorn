@@ -6726,3 +6726,34 @@ fn a_package_theorem_is_saved_and_checked_with_its_implementation() {
         text(&private)
     );
 }
+
+#[test]
+fn project_format_precedes_legacy_inventory_and_upgrades_explicitly() {
+    let f = Fixture::new("source_format");
+    let root = f.0.join("library");
+    let file = root.join("acorn.toml");
+    fs::create_dir(root.join("build")).unwrap();
+    fs::write(root.join("build/manifest.json"), r#"{"version":999}"#).unwrap();
+    fs::write(
+        &file,
+        "project_format_version = 22 # keep\n[tools]\nother = true\n",
+    )
+    .unwrap();
+    let blocked = f.run(&["--certs", "main"]);
+    assert!(
+        text(&blocked).contains("--update-version"),
+        "{}",
+        text(&blocked)
+    );
+    let fresh = f.run(&["--certs", "--update-version", "main"]);
+    assert!(fresh.status.success(), "{}", text(&fresh));
+    let updated = fs::read_to_string(&file).unwrap();
+    assert_eq!(
+        updated,
+        "project_format_version = 23 # keep\n[tools]\nother = true\n"
+    );
+    let replay = f.run(&["--reverify", "main"]);
+    assert!(replay.status.success(), "{}", text(&replay));
+    fs::write(&file, "project_format_version = 999").unwrap();
+    assert!(!f.run(&["--no-cache", "main"]).status.success());
+}
