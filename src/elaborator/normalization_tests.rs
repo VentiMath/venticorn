@@ -2439,3 +2439,14 @@ fn exact_signed_disjunction_preserves_positions_and_repetition() {
     assert_eq!(read(neg(neg(three.clone()))).unwrap(), read(three).unwrap());
     assert!(read(pair).is_err());
 }
+
+#[test]
+fn a_false_existential_body_survives_an_unused_binder() {
+    let mut k = KernelContext::new();
+    let v = AcornValue::exists(vec![AcornType::Bool], AcornValue::Bool(false));
+    assert_eq!(k.normalize_value(&v, true).unwrap(), [Clause::impossible()]);
+    let x = AcornValue::Variable(0, AcornType::Bool);
+    let law = AcornValue::forall(vec![AcornType::Bool], AcornValue::equals(x.clone(), x));
+    assert!(k.normalize_value(&law, true).unwrap().is_empty());
+    assert_eq!(k.proof_clauses(&law).unwrap()[0].len(), 1);
+}
