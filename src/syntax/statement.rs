@@ -193,8 +193,8 @@ pub struct StructureStatement {
     /// The constraint on the structure, if there is one.
     pub constraint: Option<Expression>,
 
-    /// The body is a proof that some value satisfies the constraint.
-    /// We need to prove this because every type must be inhabited.
+    /// A written existence proof is checked in the enclosing scope. Optional
+    /// construction needs no such proof, since the result may be absent.
     /// If there's no constraint, there cannot be a body.
     pub body: Option<Body>,
 }
