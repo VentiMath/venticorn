@@ -32,7 +32,10 @@ class ReleaseAssetsTest(unittest.TestCase):
         for platform, target, suffix in publish.PLATFORMS:
             binary = self.root / "target" / target / "release" / ("venticorn" + suffix)
             binary.parent.mkdir(parents=True)
-            binary.write_bytes(platform.encode())
+            binary.write_bytes(
+                b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x02\x00\x3e\x00"
+                if platform == "linux-x64" else platform.encode()
+            )
 
         self.vsix = self.root / "files/release/venticorn-extension-0.1.0.vsix"
         self.write_vsix()
@@ -80,8 +83,18 @@ class ReleaseAssetsTest(unittest.TestCase):
             "venticorn-v0.1.0-linux-x64",
             "venticorn-v0.1.0-win32-x64.exe",
         ])
-        for platform, _, suffix in publish.PLATFORMS:
-            self.assertEqual((staging / f"venticorn-v0.1.0-{platform}{suffix}").read_text(), platform)
+        for platform, target, suffix in publish.PLATFORMS:
+            source = self.root / "target" / target / "release" / ("venticorn" + suffix)
+            self.assertEqual((staging / f"venticorn-v0.1.0-{platform}{suffix}").read_bytes(), source.read_bytes())
+
+    def test_linux_target_rejects_a_host_binary_before_staging(self):
+        source = self.root / "target/x86_64-unknown-linux-gnu/release/venticorn"
+        source.write_bytes(b"\xcf\xfa\xed\xfe" + bytes(16))
+        with patch("publish.subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "Linux x86-64"):
+                publish.publish(self.root, "upload")
+            run.assert_not_called()
+        self.assertFalse((self.root / "files/release/v0.1.0").exists())
 
     def test_all_artifacts_are_checked_before_network_or_staging(self):
         last = self.root / "target/aarch64-apple-darwin/release/venticorn"
