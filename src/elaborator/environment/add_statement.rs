@@ -587,6 +587,7 @@ impl Environment {
                     ts.name().map(str::to_owned),
                 ),
             );
+            proposition.source.importable &= !ts.lemma;
             proposition.arg_count = arg_count;
             match block {
                 Some(block) => Node::new_block(project, &staged, block, Some(proposition)),
@@ -616,6 +617,9 @@ impl Environment {
         }
         if let Some(name) = theorem {
             self.bindings.mark_as_theorem_named(&name);
+            if let Some(local) = ts.name().filter(|_| ts.lemma) {
+                self.bindings.hide_lemma(local);
+            }
         }
 
         Ok(())

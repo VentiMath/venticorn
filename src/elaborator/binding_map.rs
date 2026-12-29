@@ -1384,6 +1384,15 @@ impl BindingMap {
         self.has_typename(type_name)
     }
 
+    // Keep local resolution and proof scopes intact. External name lookup,
+    // completion through an import and prelude injection use the public index.
+    pub(crate) fn hide_lemma(&mut self, name: &str) {
+        self.unqualified_names.remove(name);
+    }
+    pub(crate) fn private_constant(&self, name: &str) -> bool {
+        self.has_constant_name(name) && !self.unqualified_names.contains_key(name)
+    }
+
     pub fn has_constant_name(&self, name: &str) -> bool {
         self.constant_spellings.contains_key(name)
     }
@@ -2799,6 +2808,9 @@ impl BindingMap {
                 )
             }
         };
+        if bindings.private_constant(name_token.text()) {
+            return Err(name_token.error("cannot import a private lemma"));
+        }
         let entity = Evaluator::for_scope(project, bindings, tokens).evaluate_name(
             name_token,
             &Stack::new(),
