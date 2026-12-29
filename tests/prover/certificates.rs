@@ -55,6 +55,10 @@ fn explicit_certificate_declares_a_witness_before_using_it() {
     let declaration = lines.iter().position(|s| s.starts_with("let ")).unwrap();
     let application = lines.iter().position(|s| s.contains("function(")).unwrap();
     assert!(declaration < application);
+    assert_eq!(lines.iter().filter(|s| s.starts_with("let ")).count(), 1);
+    let mut reordered = lines.clone();
+    reordered.swap(declaration, application);
+    assert!(venticorn::checker::Checker::check_refutation(&project, &node, &reordered).is_err());
     venticorn::checker::Checker::check_cert(&project, &node, &cert).unwrap();
 }
 

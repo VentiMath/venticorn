@@ -521,10 +521,13 @@ impl Certificate {
                         "inconsistent witness group".into(),
                     ));
                 }
+                // A declaration is one step. Do not leak any of its aliases
+                // if evaluating a later member or lowering the condition fails.
+                let mut staged = bindings.as_ref().clone();
                 for ((name, ty), &id) in names.into_iter().zip(&ids) {
                     let canonical = crate::names::GlobalName::synthetic(id);
                     let value = AcornValue::constant_named(canonical.clone(), vec![], ty);
-                    bindings.to_mut().add_alias_named(
+                    staged.add_alias_named(
                         &crate::names::LocalName::Unqualified(name),
                         canonical,
                         crate::potential_value::PotentialValue::Resolved(value),
@@ -533,10 +536,11 @@ impl Certificate {
 
                 // Only premises in this phase may authorize a witness.
                 // Scratch symbols from earlier queries are never evidence.
-                let value = Self::evaluate_claim(&decl.condition, project, bindings)?;
+                let value = Self::evaluate_claim(&decl.condition, project, &staged)?;
                 let clauses = symbols
                     .proof_condition(&value)
                     .map_err(CheckError::Normalization)?;
+                *bindings = Cow::Owned(staged);
                 return Ok(ParsedStep::Witness { clauses, ids });
             }
             _ => return Err(CheckError::Unsupported("expected a proof claim".into())),
