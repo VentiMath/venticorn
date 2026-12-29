@@ -451,17 +451,27 @@ impl TypeStore {
         params: &[crate::acorn_type::TypeParam],
         ty: &crate::acorn_type::AcornType,
     ) -> Result<TypeExpression, &'static str> {
+        self.lower_signature(params, ty, false)
+    }
+    fn lower_signature(
+        &mut self,
+        params: &[crate::acorn_type::TypeParam],
+        ty: &crate::acorn_type::AcornType,
+        open: bool,
+    ) -> Result<TypeExpression, &'static str> {
         use crate::acorn_type::{AcornType as A, TypeParam};
         fn lower(
             k: &mut TypeStore,
             params: &[TypeParam],
             ty: &A,
             depth: usize,
+            open: bool,
         ) -> Result<TypeExpression, &'static str> {
             if depth > 256 {
                 return Err("signature nesting limit");
             }
             match ty {
+                A::Variable(p) if open => k.open_parameter(params, p),
                 A::Variable(p) => {
                     let offset = params
                         .iter()
@@ -479,9 +489,10 @@ impl TypeStore {
                     if f.arg_types.is_empty() {
                         return Err("missing function input");
                     }
-                    let mut result = lower(k, params, &f.return_type, depth + f.arg_types.len())?;
+                    let mut result =
+                        lower(k, params, &f.return_type, depth + f.arg_types.len(), open)?;
                     for (i, t) in f.arg_types.iter().enumerate().rev() {
-                        result = lower(k, params, t, depth + i)?.pi(result)?;
+                        result = lower(k, params, t, depth + i, open)?.pi(result)?;
                     }
                     Ok(result)
                 }
@@ -489,7 +500,7 @@ impl TypeStore {
                     let g = k.declare_constructor(data.clone(), args.len())?;
                     let mut result = TypeExpression::atom(TypeAtom::Ground(g));
                     for t in args {
-                        result = result.apply(lower(k, params, t, depth)?)?;
+                        result = result.apply(lower(k, params, t, depth, open)?)?;
                     }
                     Ok(result)
                 }
@@ -505,12 +516,18 @@ impl TypeStore {
             if !seen.insert(&p.name) {
                 return Err("duplicate parameter");
             }
+            if open {
+                continue;
+            }
             inputs.push(match &p.typeclass {
                 None => TypeExpression::universe(),
                 Some(c) => TypeExpression::atom(TypeAtom::Class(self.add_typeclass(c))),
             });
         }
-        let output = lower(self, params, ty, 0)?;
+        let output = lower(self, params, ty, 0, open)?;
+        if open {
+            return Ok(output);
+        }
         self.signature(inputs, output)
     }
 
@@ -623,11 +640,7 @@ impl TypeStore {
         params: &[crate::acorn_type::TypeParam],
         ty: &crate::acorn_type::AcornType,
     ) -> Result<TypeExpression, &'static str> {
-        let mut result = self.polymorphic_signature(params, ty)?;
-        for param in params {
-            let arg = self.open_parameter(params, param)?;
-            result = self.specialize_signature(result.view(), arg.view())?;
-        }
+        let result = self.lower_signature(params, ty, true)?;
         Ok(result)
     }
 }
@@ -921,4 +934,18 @@ fn later_function_arguments_count_every_preceding_binder() {
         .unwrap();
     assert_eq!(result, expected);
     assert!(!result.view().contains_bound_reference());
+}
+
+#[test]
+fn open_type_preserves_order_and_rejects_unused_duplicate_names() {
+    use crate::acorn_type::{AcornType as A, TypeParam};
+    let x = TypeParam::unconstrained("X");
+    let y = TypeParam::unconstrained("Y");
+    let mut k = TypeStore::new();
+    let ty = A::functional(vec![A::Variable(y.clone())], A::Variable(x.clone()));
+    assert_eq!(
+        k.open_type(&[x.clone(), y], &ty),
+        TypeExpression::variable(1).pi(TypeExpression::variable(0))
+    );
+    assert!(k.open_type(&[x.clone(), x], &A::Bool).is_err());
 }
