@@ -21,6 +21,7 @@ pub enum TokenType {
     DocComment,
     Lib,
     Transport,
+    Export,
     NewLine,
     Comma,
     Colon,
@@ -127,6 +128,7 @@ pub fn keyword_map() -> &'static BTreeMap<&'static str, TokenType> {
             ("extends", TokenType::Extends),
             ("lib", TokenType::Lib),
             ("transport", TokenType::Transport),
+            ("export", TokenType::Export),
             ("instance", TokenType::Instance),
         ])
     })
@@ -439,6 +441,7 @@ impl TokenType {
             TokenType::Extends => "extends",
             TokenType::Lib => "lib",
             TokenType::Transport => "transport",
+            TokenType::Export => "export",
             TokenType::Instance => "instance",
         }
     }
@@ -531,7 +534,7 @@ impl Token {
     pub fn is_reserved_name(name: &str) -> bool {
         matches!(
             name,
-            "self" | "new" | "induction" | "constraint" | "transport"
+            "self" | "new" | "induction" | "constraint" | "transport" | "export"
         )
     }
 
@@ -646,6 +649,7 @@ impl Token {
             | TokenType::Extends
             | TokenType::Lib
             | TokenType::Transport
+            | TokenType::Export
             | TokenType::Instance => Some(SemanticTokenType::KEYWORD),
 
             TokenType::DocComment => Some(SemanticTokenType::COMMENT),
@@ -986,7 +990,7 @@ mod tests {
                 TokenType::Identifier
             );
         }
-        assert_eq!(keyword_map().len(), 36);
+        assert_eq!(keyword_map().len(), 37);
         let tokens = Token::scan("transport relation_transport transported");
         assert_eq!(tokens[0].token_type, TokenType::Transport);
         assert_eq!(tokens[1].token_type, TokenType::Identifier);
@@ -1097,4 +1101,12 @@ fn editor_columns_count_surrogate_pairs_on_both_edges() {
     assert_eq!(keyword.end_pos().character, 11);
     assert_eq!(tokens[0].start_pos().character, 0);
     assert_eq!(tokens[0].end_pos().character, 2);
+}
+
+#[test]
+fn export_is_reserved_only_as_a_complete_word() {
+    let tokens = Token::scan("export exported");
+    assert!(Token::is_reserved_name(tokens[0].text()));
+    assert_eq!(tokens[0].token_type, TokenType::Export);
+    assert_eq!(tokens[1].token_type, TokenType::Identifier);
 }
