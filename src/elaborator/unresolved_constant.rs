@@ -27,8 +27,8 @@ impl UnresolvedConstant {
     }
 
     pub(crate) fn remaining_type(&self) -> AcornType {
-        if let (Some(_), AcornType::Function(ft)) = (&self.receiver, &self.generic_type) {
-            return ft.applied_type(1);
+        if let (Some(receiver), AcornType::Function(ft)) = (&self.receiver, &self.generic_type) {
+            return ft.result_for(std::slice::from_ref(receiver.as_ref()));
         }
         self.generic_type.clone()
     }

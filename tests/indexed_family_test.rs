@@ -133,3 +133,18 @@ fn independent_indices_do_not_create_equal_values() {
 fn projection_and_bound_are_specialized_to_the_same_index() {
     proof::verify_succeeds("type Nat: axiom\nstructure Zmod[k: Nat] {\n value: Nat\n}\nattributes Zmod[k: Nat] {\n define bound(self) -> Nat { k }\n}\ntheorem goal(k: Nat, x: Nat) { Zmod[k].new(x).value = x and Zmod[k].new(x).bound = k }");
 }
+
+#[test]
+fn constrained_witness_proves_identity_with_no_total_constructor() {
+    proof::verify_succeeds("type Nat: axiom\nlet lt: (Nat,Nat) -> Bool = axiom\nstructure Fin[n: Nat] {\n value: Nat\n} constraint { lt(value,n) }\nlet choose_self[n: Nat](x: Fin[n]) -> result: Fin[n] satisfy { result = x }\ntheorem goal(n: Nat, x: Fin[n]) { choose_self(n,x) = x }");
+}
+#[test]
+fn partial_applications_rebase_only_the_remaining_formals() {
+    let mut env = Environment::new_test();
+    env.add("type Nat: axiom\ntype Fin[n: Nat]: axiom\nlet k: Nat = axiom\nlet j: Nat = axiom");
+    env.add("define right[n: Nat,m: Nat](x: Fin[n],y: Fin[m]) -> Fin[m] { y }");
+    env.add("let a: Fin[k] = axiom\nlet b: Fin[j] = axiom");
+    env.add("let chosen: Fin[j] = right(k)(j)(a,b)");
+    env.bad("let wrong: Fin[k] = right(k)(j)(a,b)");
+    env.bad("let wrong: Fin[j] = right(k)(j)(b,a)");
+}
