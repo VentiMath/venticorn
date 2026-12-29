@@ -47,6 +47,23 @@ pub enum PotentialType {
     Unresolved(UnresolvedType),
 }
 
+impl UnresolvedType {
+    /// Specialize an index annotation with the preceding type arguments.
+    pub(crate) fn index_type(&self, slot: usize, args: &[AcornType]) -> Option<AcornType> {
+        let split = self.params.len() - self.indices.len();
+        let ty = self.indices.get(slot.checked_sub(split)?)?;
+        if !ty.has_generic() {
+            return Some(ty.clone());
+        }
+        let actuals = self.params[..split]
+            .iter()
+            .zip(args)
+            .map(|(formal, actual)| (formal.name.clone(), actual.clone()))
+            .collect::<Vec<_>>();
+        Some(ty.instantiate(&actuals))
+    }
+}
+
 impl PotentialType {
     /// The defining module and family name survive specialization and aliases.
     /// Compatibility accessor for the underlying datatype.
@@ -89,7 +106,8 @@ impl PotentialType {
                 let split = t.params.len() - t.indices.len();
                 for (i, (formal, actual)) in t.params.iter().zip(&params).enumerate() {
                     match (i.checked_sub(split), actual) {
-                        (Some(j), AcornType::Index(v)) if v.get_type() == t.indices[j] => {}
+                        (Some(_), AcornType::Index(v))
+                            if Some(v.get_type()) == t.index_type(i, &params) => {}
                         (Some(_), AcornType::Arbitrary(p)) if p.name.starts_with("$index.") => {}
                         (None, AcornType::Index(_)) | (Some(_), _) => {
                             return Err(source.error("incorrect kind or type of family argument"))

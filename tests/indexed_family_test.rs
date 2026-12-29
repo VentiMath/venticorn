@@ -193,3 +193,12 @@ fn bounded_instance_membership_is_conditional_on_the_actual_type() {
     env.bad("let wrong: NonZero[Bar] = use_group(bad)");
     env.bad("let wrong: NonZero[Bar] = NonZero[Bar].id");
 }
+
+#[test]
+fn index_type_is_instantiated_with_the_preceding_type_argument() {
+    let mut env = Environment::new_test();
+    env.add("type Set[T]: axiom\ntype Fiber[T, a: Set[T]]: axiom\nlet u: Set[Bool] = axiom\ntype Item: axiom");
+    env.add("let v: Fiber[Bool, u] = axiom");
+    env.bad("let wrong: Fiber[Item, u] = axiom");
+    env.bad("type Forward[a: Set[T], T]: axiom");
+}

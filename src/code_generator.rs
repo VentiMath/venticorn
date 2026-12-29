@@ -247,6 +247,20 @@ impl<'a> CodeGenerator<'a> {
         acorn_type: &AcornType,
         display_formals: bool,
     ) -> Result<Expression, Error> {
+        // A scoped index occupies a family argument slot, but the
+        // certificate must spell it as the source value binder.
+        if let AcornType::Arbitrary(param) | AcornType::Variable(param) = acorn_type {
+            if let Some(name) = param.name.strip_prefix("$index.") {
+                if self
+                    .bindings
+                    .index_binders
+                    .get(name)
+                    .is_some_and(|(_, slot)| slot == acorn_type)
+                {
+                    return Ok(Expression::generate_identifier(name));
+                }
+            }
+        }
         if let AcornType::Index(v) = acorn_type {
             let mut inner = Self::new(self.bindings);
             inner.var_names = self.var_names.clone();

@@ -2834,6 +2834,7 @@ impl Environment {
         target: &AcornType,
         checked: &BTreeMap<String, (AcornValue, AcornValue)>,
         info: &TypeclassInfo,
+        formals: &[TypeParam],
     ) -> elaboration::Result<Vec<AcornValue>> {
         if info.instance_param.typeclass.as_ref() != Some(class) {
             return Err(source.error("invalid typeclass condition metadata"));
@@ -2911,7 +2912,7 @@ impl Environment {
             });
             if lowered.get_type() != AcornType::Bool
                 || lowered.is_generic()
-                || lowered.has_arbitrary()
+                || (lowered.has_arbitrary() && lowered.genericize(formals).has_arbitrary())
             {
                 return Err(source.error("instance condition must be a concrete Boolean claim"));
             }
@@ -2924,6 +2925,7 @@ impl Environment {
     fn add_instance_scheme(
         &mut self,
         project: &mut Project,
+        statement: &Statement,
         instance: &crate::statement::InstanceStatement,
         potential: PotentialType,
     ) -> elaboration::Result<()> {
@@ -2960,12 +2962,11 @@ impl Environment {
         let info = owner
             .get_typeclass_info(&class)
             .ok_or_else(|| site.error("missing class signature"))?;
-        if !info.conditions.is_empty()
-            || !info.direct_bases().is_empty()
-            || instance.proof.is_some()
-        {
-            return Err(site.error("a parameterized instance currently requires a class without inherited obligations or laws"));
+        if !info.direct_bases().is_empty() || instance.proof.is_some() {
+            return Err(site.error("a parameterized instance requires a class without inherited obligations and no proof body"));
         }
+        let info = info.clone();
+        let mut checked = BTreeMap::new();
         let mut required = owner
             .instance_member_types(&class, &target)
             .ok_or_else(|| site.error("invalid typeclass member metadata"))?;
@@ -3010,9 +3011,34 @@ impl Environment {
                     token.error(&format!("expected {expected}, found {}", value.get_type()))
                 );
             }
+            checked.insert(token.text().to_owned(), (value.clone(), value));
         }
         if let Some(member) = required.keys().next() {
             return Err(site.error(&format!("missing instance member {member}")));
+        }
+        let conditions = self.lower_instance_conditions(
+            &instance.typeclass,
+            &class,
+            &target,
+            &checked,
+            &info,
+            &params,
+        )?;
+        if !conditions.is_empty() {
+            // Capture the obligation before the scheme is visible. It must
+            // never grant its own premises, even in a later replay.
+            let block = Block::new(
+                project,
+                self,
+                vec![],
+                vec![],
+                BlockParams::Instance(conditions, statement.range()),
+                &statement.first_token,
+                &statement.last_token,
+                None,
+            )?;
+            let index = self.push_node(Node::new_block(project, self, block, None));
+            self.add_node_lines(index, &statement.range());
         }
         for param in &params {
             self.bindings.remove_data_type(&param.name);
@@ -3044,7 +3070,7 @@ impl Environment {
             })?;
         self.check_can_add_attributes(&instance.type_name, &potential)?;
         if !instance.type_params.is_empty() {
-            return self.add_instance_scheme(project, instance, potential);
+            return self.add_instance_scheme(project, statement, instance, potential);
         }
         let target = match potential {
             PotentialType::Resolved(AcornType::Data(
@@ -3250,6 +3276,7 @@ impl Environment {
             &target,
             &checked_members,
             &info,
+            &[],
         )?;
         // Every validated declaration has a source node, including law-free instances.
         let relation = Fact::Instance(
