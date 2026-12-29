@@ -2648,3 +2648,44 @@ fn export_only_the_selected_module_and_write_a_stable_index() {
     assert!(run("main").status.success());
     assert_eq!(fs::read_to_string(dir.join("main.jsonl")).unwrap(), rows);
 }
+
+#[test]
+fn export_metadata_can_be_selected_independently() {
+    let fixture = Fixture::new("metadata");
+    fs::write(
+        fixture.0.join("library/main.ac"),
+        "import base\ntheorem identical(a: base.Item) { a = a } by {\n    a = a\n}\n",
+    )
+    .unwrap();
+    let run = |flag: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_venticorn"))
+            .current_dir(&fixture.0)
+            .env("VENTICORN_LIBRARY", fixture.0.join("library"))
+            .args(["export", "--module", "main", flag])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+        serde_json::from_slice::<serde_json::Value>(
+            &fs::read(fixture.0.join("export/main.jsonl")).unwrap(),
+        )
+        .unwrap()
+    };
+    let types = run("--type-annotations");
+    assert_eq!(types["statement_annotations"][0]["name"], "a");
+    assert!(types.get("proof_dependencies").is_none());
+    assert!(types.get("elaborated_proof").is_none());
+    let full = run("--full");
+    assert_eq!(
+        full["statement_annotations"],
+        types["statement_annotations"]
+    );
+    assert!(full["proof_dependencies"].is_array());
+    assert!(!full["elaborated_proof"].as_array().unwrap().is_empty());
+    let proofs = run("--proof-deps");
+    assert!(proofs.get("statement_annotations").is_none());
+    assert_eq!(proofs["proof_dependencies"], full["proof_dependencies"]);
+    assert_eq!(
+        run("--elaborated")["elaborated_proof"],
+        full["elaborated_proof"]
+    );
+}

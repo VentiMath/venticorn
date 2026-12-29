@@ -19,12 +19,31 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(clap::Args, Default)]
+pub struct ExportOptions {
+    /// Indent the index. Each declaration remains on one line.
+    #[arg(long)]
+    pub pretty: bool,
+    /// Include typed identifiers from the statement and proof.
+    #[arg(long)]
+    pub type_annotations: bool,
+    /// List constants used by the proof beyond the statement.
+    #[arg(long)]
+    pub proof_deps: bool,
+    /// Include elaborated claims from the source proof.
+    #[arg(long)]
+    pub elaborated: bool,
+    /// Include all optional declaration metadata.
+    #[arg(long)]
+    pub full: bool,
+}
+
 /// Read source and any available valid saved proofs without triggering proof search.
 pub fn export(
     library: Option<&Path>,
     out: &Path,
     only: Option<&str>,
-    pretty: bool,
+    options: ExportOptions,
 ) -> Result<(), String> {
     let mut project = Project::with_library(
         &std::env::current_dir().map_err(|e| e.to_string())?,
@@ -104,6 +123,7 @@ pub fn export(
         let context = Context {
             name,
             env,
+            options: &options,
             owners: &owners,
             theorems: env
                 .nodes
@@ -147,7 +167,7 @@ pub fn export(
         "total_theorems": totals[4]
     });
     write_atomic(&out.join("index.json"), |w| {
-        if pretty {
+        if options.pretty {
             serde_json::to_writer_pretty(&mut *w, &summary)?;
         } else {
             serde_json::to_writer(&mut *w, &summary)?;
@@ -177,6 +197,7 @@ fn module_path(out: &Path, name: &str) -> Result<PathBuf, String> {
 
 struct Context<'a> {
     name: &'a str,
+    options: &'a ExportOptions,
     env: &'a Environment,
     theorems: HashMap<&'a str, &'a crate::node::Node>,
     owners: &'a HashMap<ModuleId, &'a str>,
@@ -197,6 +218,95 @@ impl Context<'_> {
             });
         }
         names
+    }
+
+    fn annotate(
+        &self,
+        row: &mut Value,
+        node: &crate::node::Node,
+        params: &[Value],
+        statement: &BTreeSet<String>,
+    ) {
+        let options = self.options;
+        let annotations = options.type_annotations || options.full;
+        let dependencies = options.proof_deps || options.full;
+        let elaborated = options.elaborated || options.full;
+        if !(annotations || dependencies || elaborated) {
+            return;
+        }
+        let names: Vec<_> = params.iter().filter_map(|p| p["name"].as_str()).collect();
+        if annotations {
+            let mut ids = Identifiers::default();
+            if let Some((_, claim)) = node.as_theorem() {
+                self.identifiers(&mut ids, claim, &names);
+            }
+            row["statement_annotations"] = json!(ids.into_values().collect::<Vec<_>>());
+        }
+        let Some(block) = node.get_block() else {
+            return;
+        };
+        let mut ids = Identifiers::default();
+        let mut deps = BTreeSet::new();
+        let mut lines = Vec::new();
+        walk_proof(block, &mut |value, env| {
+            if annotations {
+                self.identifiers(&mut ids, value, &[]);
+            }
+            if dependencies {
+                deps.extend(
+                    self.dependencies(Some(value))
+                        .into_iter()
+                        .filter(|name| !statement.contains(name)),
+                );
+            }
+            if elaborated {
+                lines.push(
+                    env.bindings
+                        .value_to_code(value)
+                        .unwrap_or_else(|_| value.to_string()),
+                );
+            }
+        });
+        if annotations {
+            row["proof_annotations"] = json!(ids.into_values().collect::<Vec<_>>());
+        }
+        if dependencies {
+            row["proof_dependencies"] = json!(deps);
+        }
+        if elaborated {
+            row["elaborated_proof"] = json!(lines);
+        }
+    }
+
+    fn identifiers(&self, ids: &mut Identifiers, value: &AcornValue, names: &[&str]) {
+        value.visit_until(&mut |v| {
+            let (kind, name, full, ty) = match v {
+                AcornValue::Constant(c) if !c.name.is_internal() => {
+                    let name = c.name.local_name.to_string();
+                    let full = self
+                        .owners
+                        .get(&c.name.module_id)
+                        .map(|m| format!("{m}.{name}"))
+                        .unwrap_or_default();
+                    ("constant", name, full, c.instance_type.to_string())
+                }
+                AcornValue::Variable(i, t) => {
+                    let name = names
+                        .get(*i as usize)
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| format!("x{i}"));
+                    ("variable", name, String::new(), t.to_string())
+                }
+                _ => return false,
+            };
+            ids.entry((full.clone(), name.clone(), ty.clone()))
+                .or_insert_with(|| {
+                    json!({
+                        "name":name,"full_name":full,"id_type":ty,"kind":kind
+                    })
+                });
+            false
+        });
     }
 
     fn collect(&self, statements: &[Statement], prefix: &str, rows: &mut Vec<Value>) {
@@ -349,7 +459,7 @@ impl Context<'_> {
                     let node = self.theorems.get(name.as_str()).copied();
                     let value = node.and_then(|n| n.as_theorem()).map(|(_, v)| v);
                     let deps = self.dependencies(value);
-                    json!({
+                    let mut row = json!({
                         "kind": "theorem",
                         "name": name,
                         "qualified_name": format!("{}.{name}",self.name),
@@ -359,7 +469,11 @@ impl Context<'_> {
                         "proof": self.proofs.get(&name),
                         "source_proof": source_proof,
                         "dependencies": deps
-                    })
+                    });
+                    if let Some(node) = node {
+                        self.annotate(&mut row, node, &params, &deps);
+                    }
+                    row
                 }
                 _ => {
                     docs.clear();
@@ -369,6 +483,20 @@ impl Context<'_> {
             record["line"] = json!(line);
             record["doc_comments"] = json!(docs);
             rows.push(record);
+        }
+    }
+}
+
+// An overloaded identifier can have several instantiated types.
+type Identifiers = std::collections::BTreeMap<(String, String, String), Value>;
+
+fn walk_proof(block: &crate::block::Block, visit: &mut impl FnMut(&AcornValue, &Environment)) {
+    for node in block.proof_nodes() {
+        if let Some(inner) = node.get_block() {
+            walk_proof(inner, visit);
+        }
+        if let Some(prop) = node.proposition() {
+            visit(&prop.value, &block.env);
         }
     }
 }
