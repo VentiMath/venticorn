@@ -73,3 +73,18 @@ fn source_type_parameters_keep_their_order_across_specialization() {
         &["left[Alpha, Beta](a,b) = a","left[Beta, Alpha](b,a) = b"],
     );
 }
+
+#[test]
+fn normalize_higher_order_terms_and_false_disjuncts() {
+    check_round_trips(
+        "let p: Bool = axiom\nlet q: Bool = axiom",
+        &["p", "q"],
+        &[
+            "function(x: Bool) { (and)(x) }",
+            "function(x: Bool) { (=)(x) }",
+            "function(x: Bool) { if x { p } else { q } }",
+            "function(x: Bool) { function(y: Bool) { x or y } }",
+        ],
+        &["p or false", "false or q", "false or false", "not p or q"],
+    );
+}
