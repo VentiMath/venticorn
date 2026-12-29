@@ -7126,3 +7126,27 @@ fn surface_directories_replace_the_fallback_and_do_not_publish_proofs() {
     fs::write(root.join("acorn.toml"), "surface_check_dirs = [\"src\"]").unwrap();
     assert_eq!(f.cli(&["check"]).status.code(), Some(1));
 }
+
+#[test]
+fn modern_projects_resolve_default_as_an_ordinary_file() {
+    let f = Fixture::new("named_default");
+    let root = f.0.join("library");
+    fs::write(root.join("acorn.toml"), "project_format_version = 24").unwrap();
+    fs::create_dir(root.join("group")).unwrap();
+    fs::write(root.join("group.ac"), "let flag: Bool = false").unwrap();
+    fs::write(
+        root.join("group/default.ac"),
+        "let flag: Bool = true\ntheorem ordinary { flag }",
+    )
+    .unwrap();
+    let r = f.run(&["--certs", "group.default"]);
+    assert!(r.status.success(), "{}", text(&r));
+    assert!(root.join("group/certs/default.jsonl").is_file());
+    fs::write(
+        root.join("main.ac"),
+        "import group\nfrom group.default import flag\ntheorem distinct { flag != group.flag }",
+    )
+    .unwrap();
+    let r = f.run(&["--certs", "main"]);
+    assert!(r.status.success(), "{}", text(&r));
+}
