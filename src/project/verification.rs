@@ -214,6 +214,15 @@ impl ProjectBuild<'_, '_, '_> {
             return;
         }
 
+        if project.reject_axioms && project.local_certificates && project.usage == UsageMode::Check
+        {
+            if let Err(e) = project.check_package_dependencies() {
+                self.builder.log_global(e.to_string());
+                self.builder.status = BuildStatus::Error;
+                self.builder.finish_build(false);
+                return;
+            }
+        }
         if project.use_certs {
             self.builder.start_certificates();
             for interface in interfaces {
