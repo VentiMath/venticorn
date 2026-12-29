@@ -18,7 +18,7 @@ pub struct Evaluation {
     #[arg(long)]
     fail_fast: bool,
     /// Seconds allowed per search.
-    #[arg(long, default_value_t = 5.0)]
+    #[arg(long, default_value_t = 1.0)]
     timeout: f32,
     /// Nonfactual activation budget per search.
     #[arg(long,default_value_t=2000,value_parser=clap::value_parser!(i32).range(1..))]
@@ -131,7 +131,16 @@ impl Evaluation {
             }
             return Ok(());
         }
-        let order: Vec<_> = (0..targets.len()).collect();
+        let mut order: Vec<_> = (0..targets.len()).collect();
+        // Use the number of source goals as an upper bound. Never read
+        // certificate files a second time solely to compute a schedule.
+        order.sort_by_cached_key(|&i| {
+            std::cmp::Reverse(
+                project
+                    .get_env_by_ref(targets[i])
+                    .map_or(0, |e| e.goal_count()),
+            )
+        });
         let next = AtomicUsize::new(0);
         let results: Vec<_> = targets.iter().map(|_| OnceLock::new()).collect();
         std::thread::scope(|scope| {
@@ -219,4 +228,21 @@ impl Evaluation {
         }
         Ok(())
     }
+}
+
+#[test]
+fn evaluation_has_a_short_independent_deadline() {
+    use clap::Parser;
+    #[derive(Parser)]
+    struct Args {
+        #[command(flatten)]
+        options: Evaluation,
+    }
+    assert_eq!(Args::parse_from(["eval"]).options.timeout, 1.0);
+    assert_eq!(
+        Args::parse_from(["eval", "--timeout", "2.5"])
+            .options
+            .timeout,
+        2.5
+    );
 }
