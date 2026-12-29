@@ -63,26 +63,17 @@ impl Project {
     ) -> elaboration::Result<()> {
         let interface =
             path.ends_with("interface.ac") && path.parent() != Some(self.src_dir.as_path());
-        if !interface && !source.statements.iter().any(Statement::exported) {
+        if !interface {
             return Ok(());
         }
-        let root = self.package_root(path);
         let mut names = HashSet::new();
-        for s in &mut source.statements {
-            if s.exported() && (interface || root.is_none()) {
-                return Err(s.error("export is only allowed in package implementation files"));
-            }
-            if !interface && !s.exported() {
-                continue;
-            }
-            if !s.exported()
-                && matches!(
-                    s.statement,
-                    StatementInfo::Import(_)
-                        | StatementInfo::DocComment(_)
-                        | StatementInfo::Numerals(_)
-                )
-            {
+        for s in &source.statements {
+            if matches!(
+                s.statement,
+                StatementInfo::Import(_)
+                    | StatementInfo::DocComment(_)
+                    | StatementInfo::Numerals(_)
+            ) {
                 continue;
             }
             let (name, _) =
@@ -90,7 +81,7 @@ impl Project {
             if !names.insert(name) {
                 return Err(s.error("duplicate package declaration"));
             }
-            if interface && matches!(&s.statement, StatementInfo::Theorem(t) if t.body.is_some()) {
+            if matches!(&s.statement, StatementInfo::Theorem(t) if t.body.is_some()) {
                 return Err(s.error("interface theorems cannot have proof bodies"));
             }
         }
@@ -154,35 +145,41 @@ impl Project {
                 .ok_or_else(|| LoadError(format!("cannot read {}", p.display())))?;
             let parsed = ParsedSource::parse(Token::scan(text));
             for s in &parsed.statements {
-                if implementation && !s.exported() {
-                    continue;
-                }
                 if let Some((name, sig)) = signature(s) {
-                    let target = if implementation {
-                        &mut exports
+                    if implementation {
+                        let axiom =
+                            matches!(&s.statement, StatementInfo::Theorem(t) if t.axiomatic);
+                        exports
+                            .entry(name)
+                            .or_insert_with(Vec::new)
+                            .push((sig, axiom));
                     } else {
-                        &mut declarations
-                    };
-                    if target.insert(name.clone(), sig).is_some() {
-                        return Err(LoadError(format!("duplicate export '{name}'")));
+                        declarations.insert(name, sig);
                     }
                 }
             }
         }
         for (name, sig) in declarations {
-            let provided = exports.remove(&name).ok_or_else(|| {
-                LoadError(format!("missing export for interface declaration '{name}'"))
-            })?;
-            if sig != provided {
+            let Some(found) = exports.get(&name) else {
                 return Err(LoadError(format!(
-                    "export '{name}' does not match interface declaration"
+                    "missing implementation for interface declaration '{name}'"
+                )));
+            };
+            let [(provided, axiom)] = found.as_slice() else {
+                return Err(LoadError(format!(
+                    "multiple implementations found for interface declaration '{name}'"
+                )));
+            };
+            if *axiom {
+                return Err(LoadError(format!(
+                    "implementation theorem '{name}' cannot be an axiom"
                 )));
             }
-        }
-        if let Some(name) = exports.keys().next() {
-            return Err(LoadError(format!(
-                "export '{name}' is not declared in interface.ac"
-            )));
+            if &sig != provided {
+                return Err(LoadError(format!(
+                    "implementation '{name}' does not match interface declaration"
+                )));
+            }
         }
         Ok(())
     }
@@ -190,11 +187,7 @@ impl Project {
 
 #[test]
 fn packages_reject_missing_and_mismatched_exports_on_every_build() {
-    for implementation in [
-        "",
-        "export let flag: Bool = false",
-        "export let extra: Bool = true",
-    ] {
+    for implementation in ["", "let flag: Bool = false", "let extra: Bool = true"] {
         let mut project = Project::new_mock();
         project.mock("/mock/pkg/interface.ac", "let flag: Bool = true");
         project.mock("/mock/pkg/internal.ac", implementation);
@@ -205,12 +198,13 @@ fn packages_reject_missing_and_mismatched_exports_on_every_build() {
             assert_eq!(errors.len(), 1);
             let message = errors[0].1.to_string();
             assert!(
-                message.contains("missing export") || message.contains("does not match interface"),
+                message.contains("missing implementation")
+                    || message.contains("does not match interface"),
                 "{message}"
             );
             let _ = project.try_add_target_by_name("pkg");
         }
-        project.mock("/mock/pkg/internal.ac", "export let flag: Bool = true");
+        project.mock("/mock/pkg/internal.ac", "let flag: Bool = true");
         project.try_add_target_by_name("pkg").unwrap();
         assert!(project.errors().is_empty());
     }

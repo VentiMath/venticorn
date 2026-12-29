@@ -6682,7 +6682,7 @@ fn package_target_checks_every_export_even_in_parallel() {
     let pkg = f.0.join("library/pkg");
     fs::create_dir(&pkg).unwrap();
     fs::write(pkg.join("interface.ac"), "let flag: Bool = true").unwrap();
-    fs::write(pkg.join("impl.ac"), "export let flag: Bool = false").unwrap();
+    fs::write(pkg.join("impl.ac"), "let flag: Bool = false").unwrap();
     fs::write(f.0.join("library/broken.ac"), "theorem unrelated { true }").unwrap();
     for args in [
         &["--no-cache", "pkg"][..],
@@ -6706,7 +6706,7 @@ fn a_package_theorem_is_saved_and_checked_with_its_implementation() {
     fs::write(pkg.join("interface.ac"), "theorem public { true }").unwrap();
     fs::write(
         pkg.join("proof.ac"),
-        "export theorem public { true } by {\n true\n}",
+        "theorem public { true } by {\n true\n}",
     )
     .unwrap();
     let fresh = f.run(&["--certs", "pkg"]);
@@ -6775,11 +6775,47 @@ theorem public { true }
     fs::write(
         pkg.join("internal.ac"),
         r#"
-export type Nat: axiom
+type Nat: axiom
 numerals Nat
-export theorem public { true } by {
+theorem public { true } by {
  true
 }
+"#,
+    )
+    .unwrap();
+    for mode in ["--certs", "--reverify"] {
+        let r = f.run(&[mode, "pkg"]);
+        assert!(r.status.success(), "{}", text(&r));
+        if mode == "--reverify" {
+            assert!(text(&r).contains("0 searches performed"));
+        }
+    }
+}
+
+#[test]
+fn only_interface_names_require_unique_implementations() {
+    let f = Fixture::new("only_interface_names_require_unique_implementations");
+    let pkg = f.0.join("library/pkg");
+    fs::create_dir(&pkg).unwrap();
+    fs::write(
+        pkg.join("interface.ac"),
+        r#"
+theorem public { true }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg.join("first.ac"),
+        r#"
+let export: Bool = true
+theorem public { true }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg.join("second.ac"),
+        r#"
+let export: Bool = false
 "#,
     )
     .unwrap();
