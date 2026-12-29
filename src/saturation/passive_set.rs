@@ -13,6 +13,12 @@ use std::collections::hash_map::Entry;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BacklogPolicy {
+    PreferGoal,
+    PreferSmall,
+}
+
 // The PassiveSet stores a bunch of clauses.
 // A clause in the passive set can be activated, and it can be simplified, but to do
 // anything more complicated it needs to be activated first.
@@ -199,6 +205,27 @@ impl PassiveSet {
         self.can_pop_shallow()
     }
 
+    /// Discount only work already waiting at a scheduling boundary.
+    /// New deductions retain their original scores. Rebuild the ordering
+    /// from live IDs without changing indexes or inference provenance.
+    pub(super) fn reprioritize(&mut self, policy: BacklogPolicy) {
+        let mut next = Vec::with_capacity(self.len());
+        for &(_, id) in &self.queue {
+            let (step, score) = self.clauses[id].as_mut().expect("missing queued step");
+            match policy {
+                BacklogPolicy::PreferGoal
+                    if step.truthiness == crate::proof_step::Truthiness::Hypothetical =>
+                {
+                    score.penalize(1.0)
+                }
+                BacklogPolicy::PreferSmall => score.penalize(step.clause.atom_count() as f32 * 0.1),
+                _ => {}
+            }
+            next.push((*score, id));
+        }
+        self.queue = next.into_iter().collect();
+    }
+
     pub fn pop(&mut self) -> Option<ProofStep> {
         self.pop_next(false)
     }
@@ -371,6 +398,36 @@ impl PassiveSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reprioritizing_preserves_live_steps_and_contradictions() {
+        use crate::proof_step::Truthiness;
+        for policy in [BacklogPolicy::PreferGoal, BacklogPolicy::PreferSmall] {
+            let mut queue = PassiveSet::new();
+            let mut goal = ProofStep::mock("c0");
+            goal.truthiness = Truthiness::Counterfactual;
+            let mut assumption = ProofStep::mock("c1(c2(c3))");
+            assumption.truthiness = Truthiness::Hypothetical;
+            // Real scores, with a fixed value for both candidates.
+            struct Uniform;
+            impl Scorer for Uniform {
+                fn score(&self, _: &Features) -> Result<f32, Box<dyn std::error::Error>> {
+                    Ok(1.0)
+                }
+            }
+            let equal = Score::new(&Uniform, &Features::new(&goal));
+            queue.push_with_score(goal, equal);
+            queue.push_with_score(assumption, equal);
+            let impossible = ProofStep::mock_from_clause(Clause::impossible());
+            let priority = Score::new(&Uniform, &Features::new(&impossible));
+            queue.push_with_score(impossible, priority);
+            queue.reprioritize(policy);
+            assert!(queue.pop().unwrap().clause.is_impossible());
+            assert_eq!(queue.pop().unwrap().truthiness, Truthiness::Counterfactual);
+            assert_eq!(queue.pop().unwrap().truthiness, Truthiness::Hypothetical);
+            assert!(queue.is_empty());
+        }
+    }
 
     #[test]
     fn sampling_respects_ties_contradictions_and_the_shallow_boundary() {
