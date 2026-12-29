@@ -1358,6 +1358,21 @@ mod tests {
     }
 
     #[test]
+    fn simplification_specializes_live_slots_in_the_replacement_scope() {
+        use crate::term::Term;
+        let source = Clause::parse("c0(x0) or not c1(x0,x1)");
+        let mut map = VariableMap::new();
+        map.set(0, Term::parse("c2"));
+        map.set(1, Term::parse("c3(x0)"));
+        assert!(map.specialize_for_replay(&source).is_none());
+        let argument = Term::parse("c4");
+        map.compose_outputs(|id| (id == 0).then_some(&argument));
+        assert_eq!(
+            map.specialize_clause(&source).unwrap(),
+            Clause::parse("c0(c2) or not c1(c2,c3(c4))")
+        );
+    }
+    #[test]
     fn a_closing_simplification_retains_the_original_and_each_distinct_support() {
         let source = |i| PendingStep {
             output: ProofStepId::Active(i),
