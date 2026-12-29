@@ -132,7 +132,21 @@ impl KernelContext {
         value: &AcornValue,
         bindings: Option<&[Term]>,
     ) -> Result<Option<Term>, String> {
-        if value.is_term() {
+        // A Boolean constant inside an application is data. Only the
+        // outer proposition can contribute a sign to the literal.
+        fn plain(value: &AcornValue) -> bool {
+            match value {
+                AcornValue::Application(app) => {
+                    plain(&app.function)
+                        && app
+                            .args
+                            .iter()
+                            .all(|x| matches!(x, AcornValue::Bool(false)) || plain(x))
+                }
+                _ => value.is_term(),
+            }
+        }
+        if plain(value) {
             self.bound_term(value, bindings).map(Some)
         } else {
             Ok(None)

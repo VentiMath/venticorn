@@ -2131,6 +2131,7 @@ fn false_as_data_round_trips_without_a_witness() {
     assert_eq!(k.denormalize(&cs[0]), v);
     assert_eq!(k.proof_condition(&v).unwrap(), cs);
     assert_eq!(k.value_to_exact_term(&v).unwrap(), cs[0].literals[0].left);
+    assert_eq!(k.value_to_exact_clause(&v).unwrap(), cs[0]);
 }
 
 #[test]

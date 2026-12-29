@@ -424,6 +424,18 @@ impl PreparedVerification<'_> {
 
 #[derive(Default, clap::Args)]
 pub struct VerificationArgs {
+    /// Check unchanged modules even when their source hashes match.
+    #[clap(long)]
+    no_cache_skip: bool,
+
+    /// Read existing certificates without saving changes.
+    #[clap(long)]
+    no_write_cache: bool,
+
+    /// Stop after the first verification warning.
+    #[clap(long)]
+    fail_fast: bool,
+
     /// Reject explicit axioms, including those in imported modules.
     #[clap(long)]
     strict: bool,
@@ -613,6 +625,12 @@ impl VerificationArgs {
             config.cache_policy = CachePolicy::ReadWrite;
             config.check_hashes = self.cache;
         }
+        if self.no_cache_skip || self.strict {
+            config.check_hashes = false;
+        }
+        if self.no_write_cache && config.cache_policy == CachePolicy::ReadWrite {
+            config.cache_policy = CachePolicy::ReadOnly;
+        }
         if replay {
             config.verify = true;
             config.cache_policy = CachePolicy::ReadOnly;
@@ -622,6 +640,7 @@ impl VerificationArgs {
         verifier.named_module = named_module;
         verifier.library = self.library;
         verifier.options.strict = self.strict;
+        verifier.options.fail_fast = self.fail_fast;
         verifier.options.timeout = self.timeout;
         verifier.options.training_dir = self.generate_training;
         verifier.append_to = self.append_to;
