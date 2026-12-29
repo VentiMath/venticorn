@@ -5419,3 +5419,17 @@ fn lexical_copies_share_the_class_tables_until_a_write() {
         &second.typeclass_definitions
     ));
 }
+
+#[test]
+fn option_aliases_do_not_require_a_payload_to_supply_none() {
+    let mut env = crate::environment::Environment::new_test();
+    env.add("inductive Option[T] {\n none\n some(T)\n}\nlet some[T] = Option.some[T]\nlet none[T] = Option.none[T]\ntype EmptyPayload: axiom\nlet inspect: Option[EmptyPayload] -> Bool = axiom");
+    let AcornType::Function(sig) = env.bindings.get_type_for_constant_name("inspect").unwrap()
+    else {
+        panic!()
+    };
+    let value = env.bindings.find_inhabitant(&sig.arg_types[0]).unwrap();
+    assert!(value.is_type(&sig.arg_types[0]));
+    assert!(value.to_string().contains("none"));
+    assert!(env.bindings.find_inhabitant(&AcornType::Empty).is_none());
+}

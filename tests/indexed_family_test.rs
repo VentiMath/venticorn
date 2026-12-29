@@ -87,3 +87,32 @@ fn attributes_use_the_receiver_index_as_a_value() {
     env.bad("let bad: Nat = n");
     env.bad("attributes Fin[m: Nat] {\n define wrong(self) -> Bool { m }\n}");
 }
+
+#[test]
+fn constrained_indexed_modules_check_later_projections_and_witness_types() {
+    let mut p = venticorn::project::Project::new_mock();
+    p.mock(
+        "/mock/main.ac",
+        r#"
+inductive Option[T] {
+    none
+    some(T)
+}
+let some[T] = Option.some[T]
+let none[T] = Option.none[T]
+type Nat: axiom
+let lt: (Nat,Nat) -> Bool = axiom
+structure Fin[n: Nat] {
+    value: Nat
+} constraint { lt(value,n) }
+let choose_self[n: Nat](x: Fin[n]) -> result: Fin[n] satisfy { result = x }
+theorem goal(n: Nat, x: Fin[n]) { choose_self(n,x) = x }
+"#,
+    );
+    let id = p.expect_ok("main");
+    let env = p.get_env_by_id(id).unwrap();
+    assert_eq!(env.iter_goals().count(), 2);
+    for node in env.iter_goals() {
+        node.goal().unwrap().value().validate().unwrap();
+    }
+}
