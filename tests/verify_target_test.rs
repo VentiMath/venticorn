@@ -2757,3 +2757,29 @@ fn export_includes_the_selected_numeral_type() {
     assert_eq!(first["numerals"], "Count");
     assert_eq!(first["imports"], serde_json::json!([]));
 }
+
+#[test]
+fn export_keeps_the_owner_of_a_citation_after_expansion() {
+    let fixture = Fixture::new("citation_export");
+    fs::write(
+        fixture.0.join("library/base.ac"),
+        "theorem refl(x: Bool) { x = x }",
+    )
+    .unwrap();
+    fs::write(
+        fixture.0.join("library/main.ac"),
+        "import base\ntheorem checked(a: Bool) { a = a } by {\n    base.refl(a)\n}\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_venticorn"))
+        .current_dir(&fixture.0)
+        .env("VENTICORN_LIBRARY", fixture.0.join("library"))
+        .args(["export", "--module", "main", "--proof-deps"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        exported_theorem(&fixture)["proof_dependencies"],
+        serde_json::json!(["base.refl"])
+    );
+}

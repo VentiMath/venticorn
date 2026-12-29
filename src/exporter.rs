@@ -296,10 +296,34 @@ impl Context<'_> {
             row["proof_annotations"] = json!(ids.into_values().collect::<Vec<_>>());
         }
         if dependencies {
+            self.add_citations(block, statement, &mut deps);
             row["proof_dependencies"] = json!(deps);
         }
         if elaborated {
             row["elaborated_proof"] = json!(lines);
+        }
+    }
+
+    fn add_citations(
+        &self,
+        block: &crate::block::Block,
+        statement: &BTreeSet<String>,
+        deps: &mut BTreeSet<String>,
+    ) {
+        for name in block.env.cited_theorems() {
+            if let Some(owner) = self.owners.get(&name.module_id) {
+                let full = format!("{owner}.{}", name.local_name);
+                if !statement.contains(&full) {
+                    deps.insert(full);
+                }
+            }
+        }
+        for child in block
+            .proof_nodes()
+            .iter()
+            .filter_map(crate::node::Node::block)
+        {
+            self.add_citations(child, statement, deps);
         }
     }
 
