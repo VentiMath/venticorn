@@ -53,9 +53,8 @@ enum Command {
         /// Include only this module.
         #[arg(long)]
         module: Option<String>,
-        /// Indent the JSON index. Each declaration remains one line.
-        #[arg(long)]
-        pretty: bool,
+        #[command(flatten)]
+        options: venticorn::exporter::ExportOptions,
     },
     /// List library modules in import order without verifying them.
     List,
@@ -156,13 +155,13 @@ fn main() -> ExitCode {
         Some(Command::Export {
             output_dir,
             module,
-            pretty,
+            options,
         }) => {
             return match venticorn::exporter::export(
                 args.verification.library(),
                 &output_dir,
                 module.as_deref(),
-                pretty,
+                options,
             ) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
