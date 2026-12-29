@@ -1869,6 +1869,43 @@ mod tests {
     }
 
     #[test]
+    fn dependent_witness_simplification_keeps_both_concrete_arguments() {
+        let n = KernelContext::new();
+        let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
+        let base = ProofStep::mock("not c0(c2,x0) or not c1(x0,x1)");
+        let first = ProofStep::mock("c0(c2,c3)");
+        let second = ProofStep::mock("c1(x0,c4(x0))");
+        for (id, input) in [&base, &first, &second].into_iter().enumerate() {
+            proof.add_step(ProofStepId::Active(id), input);
+        }
+        let mut step = ProofStep::resolution(0, &base, 1, &first, Clause::impossible());
+        step.simplification_rules.push(2);
+        step.trace = Some(
+            base.clause
+                .literals
+                .iter()
+                .map(|lit| LiteralTrace::Eliminated {
+                    step: if lit == &Clause::parse("not c0(c2,x0)").literals[0] {
+                        1
+                    } else {
+                        2
+                    },
+                    flipped: false,
+                })
+                .collect(),
+        );
+        let inputs = proof.reconstruct_step(&step, VariableMap::new()).unwrap();
+        let (_, map) = inputs
+            .iter()
+            .find(|(key, _)| *key == ProofStepId::Active(2))
+            .unwrap();
+        assert_eq!(
+            map.specialize_clause(&second.clause),
+            Some(Clause::parse("c1(c3,c4(c3))"))
+        );
+    }
+
+    #[test]
     fn a_resolution_binding_must_also_satisfy_the_simplifier() {
         let n = KernelContext::new();
         let mut proof = Proof::new(&n, &AcornValue::Bool(false), Difficulty::Simple);
