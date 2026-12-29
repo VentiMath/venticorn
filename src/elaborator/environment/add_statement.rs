@@ -1423,6 +1423,30 @@ impl Environment {
                     ),
                 ));
             }
+            // If the fields agree, both checked reconstructions have the
+            // same result, and injectivity of some identifies the objects.
+            // Neither implication assumes the existence of an object.
+            let x = AcornValue::Variable(0, struct_type.clone());
+            let y = AcornValue::Variable(1, struct_type.clone());
+            let mut pairs = vec![];
+            for ((field, _), member) in ss.fields.iter().zip(&member_fns) {
+                let lhs =
+                    self.bindings
+                        .apply_potential(field, member.clone(), vec![x.clone()], None)?;
+                let rhs =
+                    self.bindings
+                        .apply_potential(field, member.clone(), vec![y.clone()], None)?;
+                pairs.push(AcornValue::equals(lhs, rhs));
+            }
+            if let Some(premise) = pairs.into_iter().reduce(AcornValue::and) {
+                laws.push((
+                    "extensionality".into(),
+                    AcornValue::forall(
+                        vec![struct_type.clone(), struct_type.clone()],
+                        AcornValue::implies(premise, AcornValue::equals(x, y)),
+                    ),
+                ));
+            }
             for (suffix, law) in laws {
                 let source = Source::type_definition(
                     self.module_id,
