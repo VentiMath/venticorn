@@ -48,3 +48,5 @@ For a verification profile that searches when a saved proof is missing,
 use the release build of `profile_verify --read-only`. It disables hash
 skips and cache writes. Use `--reverify` for strict replay and record
 search counts separately.
+
+Measure editor initialization and two saves with `python3 -B scripts/profile-ide-save.py target/release/venticornserver path/to/src/example.ac`. The source must be in a manifest workspace. The profiler copies sources into a temporary workspace, skips saved proofs and changes only the copy. Each save reports elapsed time and completed goals, including failed goals.
