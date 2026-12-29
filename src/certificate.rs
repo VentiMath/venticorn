@@ -568,6 +568,26 @@ impl Certificate {
                 .register_value(&example, crate::symbol_table::NewConstantType::Local)
                 .map_err(CheckError::Normalization)?;
         }
+        // Ground substitutions may include a projection or a constant
+        // function. Name only the same closed example the renderer could
+        // select. A handle on the replay copy carries no defining clauses.
+        if value.contains_lambda() {
+            let mut functions = Vec::new();
+            value.visit_until(&mut |part| {
+                if part.is_lambda()
+                    && part.validate().is_ok()
+                    && bindings.find_inhabitant(&part.get_type()).as_ref() == Some(part)
+                {
+                    functions.push(part.clone());
+                }
+                false
+            });
+            for function in functions {
+                symbols
+                    .proof_example(function)
+                    .map_err(CheckError::Normalization)?;
+            }
+        }
         if let Some((premise, instance)) = symbols
             .applied_premise(&value)
             .map_err(CheckError::Normalization)?

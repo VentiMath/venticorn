@@ -207,6 +207,7 @@ impl KernelContext {
 
     /// Only use on a private rendering copy. A fresh local choice has a
     /// vacuous defining conjunction and must never enter the search state.
+    #[cfg(test)]
     pub(crate) fn arbitrary_for_proof(&mut self, ty: ClosedType) -> Result<Term, String> {
         let signature = self.denormalize_type(ty)?.clone();
         if !self.proof_scope().inhabited(&signature) {
