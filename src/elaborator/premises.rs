@@ -116,6 +116,10 @@ pub struct PremiseIndex {
     /// Concrete definitions can hide generic calls. Follow them only when the
     /// defined constant occurs in a requested expression.
     dependencies: Arc<HashMap<GlobalName, Vec<ConstantInstance>>>,
+    // A method can be a checked alias for a concrete definition. Keep
+    // receiver types in the key so demands never cross class instances.
+    wrapped: Arc<HashMap<GlobalName, Vec<ConstantInstance>>>,
+    aliases: Arc<HashMap<ConstantInstance, GlobalName>>,
     expanded_at: HashMap<GlobalName, u8>,
 }
 
@@ -135,6 +139,8 @@ impl PremiseIndex {
             output: vec![],
             constant_info: HashMap::new(),
             dependencies: Arc::default(),
+            wrapped: Arc::default(),
+            aliases: Arc::default(),
             expanded_at: HashMap::new(),
         }
     }
@@ -160,6 +166,9 @@ impl PremiseIndex {
                     )
                 {
                     self.index_member_equation(&proposition.value);
+                }
+                if !demand {
+                    self.index_wrapped_definition(&proposition.value);
                 }
                 self.add_proposition(proposition, demand);
             }
@@ -540,6 +549,67 @@ impl PremiseIndex {
         }
     }
 
+    pub(crate) fn record_alias(
+        &mut self,
+        generic: &ConstantInstance,
+        implementation: &ConstantInstance,
+    ) {
+        if !generic.params.is_empty() && implementation.params.is_empty() {
+            Arc::make_mut(&mut self.aliases).insert(generic.clone(), implementation.key());
+        }
+    }
+
+    // An equation of the form wrap[T](f(x)) = make(g(x)) can be the
+    // only occurrence of wrap[T]. A request for f needs its laws too.
+    fn index_wrapped_definition(&mut self, mut value: &AcornValue) {
+        while let AcornValue::ForAll(_, body) = value {
+            value = body;
+        }
+        let AcornValue::Binary(crate::acorn_value::BinaryOp::Equals, a, b) = value else {
+            return;
+        };
+        for (side, other) in [(a, b), (b, a)] {
+            let (AcornValue::Application(app), AcornValue::Application(rhs)) =
+                (side.as_ref(), other.as_ref())
+            else {
+                continue;
+            };
+            let (
+                AcornValue::Constant(c),
+                [AcornValue::Application(inner)],
+                [AcornValue::Application(peer)],
+            ) = (
+                app.function.as_ref(),
+                app.args.as_slice(),
+                rhs.args.as_slice(),
+            )
+            else {
+                continue;
+            };
+            let AcornValue::Constant(head) = inner.function.as_ref() else {
+                continue;
+            };
+            if !c.params.is_empty()
+                && !c.is_generic()
+                && head.params.is_empty()
+                && !head.is_generic()
+                && !inner.args.is_empty()
+                && inner.args == peer.args
+                && inner
+                    .args
+                    .iter()
+                    .all(|x| matches!(x, AcornValue::Variable(..)))
+            {
+                let deps = Arc::make_mut(&mut self.wrapped)
+                    .entry(head.key())
+                    .or_default();
+                if !deps.contains(c) {
+                    deps.push(c.clone());
+                }
+            }
+        }
+    }
+
     pub fn add_monomorphs(&mut self, value: &AcornValue) {
         self.expand(value, 0);
     }
@@ -565,6 +635,16 @@ impl PremiseIndex {
                 }
             }
         } else if !c.is_generic() {
+            let wrapped = Arc::clone(&self.wrapped);
+            if let Some(wrappers) = self.aliases.get(c).and_then(|target| wrapped.get(target)) {
+                for wrapper in wrappers {
+                    self.monomorphize_matching_props(
+                        wrapper.global_name(),
+                        &ConstantParams::new(wrapper.params.clone()),
+                        generation,
+                    );
+                }
+            }
             self.monomorphize_matching_props(
                 c.global_name(),
                 &ConstantParams::new(c.type_arguments().cloned().collect()),
@@ -825,4 +905,50 @@ fn generic_premises_preserve_class_constraints_in_the_declared_order() {
     assert!(index
         .specialize_premise(0, &[AcornType::Bool, AcornType::Bool])
         .is_err());
+}
+
+#[test]
+fn only_the_matching_method_requests_wrapper_laws() {
+    use crate::module::ModuleId;
+    let b = AcornType::Bool;
+    let call = |name: &str, params: Vec<AcornType>| {
+        AcornValue::constant(
+            ModuleId(3),
+            name.into(),
+            params,
+            AcornType::functional(vec![b.clone()], b.clone()),
+        )
+    };
+    let f = call("f", vec![]);
+    let wrap = call("wrap", vec![b.clone()]);
+    let method = call("map", vec![b.clone()]);
+    let other = call(
+        "map",
+        vec![AcornType::functional(vec![b.clone()], b.clone())],
+    );
+    let app = |f, g| {
+        AcornValue::apply(
+            f,
+            vec![AcornValue::apply(
+                g,
+                vec![AcornValue::Variable(0, b.clone())],
+            )],
+        )
+    };
+    let equation = AcornValue::equals(
+        app(wrap.clone(), f.clone()),
+        app(call("make", vec![]), call("g", vec![])),
+    );
+    let mut p = PremiseIndex::new();
+    p.index_wrapped_definition(&equation);
+    let c = |v: AcornValue| match v {
+        AcornValue::Constant(c) => c,
+        _ => unreachable!(),
+    };
+    p.record_alias(&c(method.clone()), &c(f));
+    let key = c(wrap).key();
+    p.add_monomorphs(&other);
+    assert!(!p.constant_info.contains_key(&key));
+    p.add_monomorphs(&method);
+    assert_eq!(p.constant_info[&key].instantiations.len(), 1);
 }
