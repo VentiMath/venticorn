@@ -262,10 +262,14 @@ impl PassiveSet {
             .copied()
     }
 
+    #[cfg(test)]
     pub(super) fn pop_shallow(&mut self) -> Option<ProofStep> {
+        self.pop_shallow_entry().map(|e| e.0)
+    }
+    pub(super) fn pop_shallow_entry(&mut self) -> Option<(ProofStep, bool, usize, Score)> {
         let key = self.next_shallow()?;
         self.queue.remove(&key);
-        Some(self.clauses[key.1].take()?.0)
+        Some((self.clauses[key.1].take()?.0, true, key.1, key.0))
     }
 
     // Compatibility alias for the explicitly shallow search boundary.
@@ -304,6 +308,13 @@ impl PassiveSet {
         self.pop_scored(sample_deep).map(|(step, _)| step)
     }
     pub(super) fn pop_scored(&mut self, sample_deep: bool) -> Option<(ProofStep, bool)> {
+        self.pop_entry(sample_deep)
+            .map(|(step, shallow, _, _)| (step, shallow))
+    }
+    pub(super) fn pop_entry(
+        &mut self,
+        sample_deep: bool,
+    ) -> Option<(ProofStep, bool, usize, Score)> {
         let alternative = if sample_deep {
             let (best, _) = self.queue.last()?;
             if best.is_shallow() {
@@ -335,7 +346,7 @@ impl PassiveSet {
             self.all_shallow = false;
         }
         match self.clauses[id].take() {
-            Some((step, _)) => Some((step, shallow)),
+            Some((step, _)) => Some((step, shallow, id, score)),
             None => panic!("Queue and clauses are out of sync"),
         }
     }

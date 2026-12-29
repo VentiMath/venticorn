@@ -6,7 +6,7 @@ use crate::proof_step::{ProofStep, Truthiness};
 // Features of a proof step that can be used to score it.
 // This is like a feature vector but in struct rather than vector form.
 // Try to only use bools, i32s, and f32s.
-#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq, serde::Serialize)]
 pub struct Features {
     pub is_contradiction: bool,
 

@@ -29,6 +29,9 @@ impl Score {
         }
     }
 
+    pub(super) fn priority(&self) -> f32 {
+        self.score.0
+    }
     pub(super) fn ignore_depth(&mut self) {
         self.shallow = self.contradiction;
     }

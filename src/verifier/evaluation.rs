@@ -8,6 +8,9 @@ use std::time::Instant;
 #[derive(clap::Args)]
 pub struct Evaluation {
     target: Option<String>,
+    /// Record activated clauses from successful searches as JSONL.
+    #[arg(long)]
+    trace_out: Option<std::path::PathBuf>,
     /// Choose the activation ordering for this experiment.
     #[arg(long, value_enum)]
     policy: Option<crate::saturation::scorer::Policy>,
@@ -91,10 +94,16 @@ impl Evaluation {
         }
         let mut targets: Vec<_> = project.lint_targets().collect();
         targets.sort();
+        let output = self
+            .trace_out
+            .as_deref()
+            .map(TraceOutput::create)
+            .transpose()
+            .map_err(|e| format!("cannot create trace file: {e}"))?;
         for &skip in &self.skip.0 {
             let mut score = Score::default();
             let started = Instant::now();
-            self.evaluate(project, &targets, skip, &mut score)?;
+            self.evaluate(project, &targets, skip, &mut score, output.as_ref())?;
             println!(
                 "Evaluation skip {skip}  {}/{} solved  failures {:?}",
                 score.successes, score.attempts, score.failures
@@ -124,6 +133,11 @@ impl Evaluation {
                 break;
             }
         }
+        if let Some(output) = output {
+            output
+                .finish()
+                .map_err(|e| format!("cannot flush trace file: {e}"))?;
+        }
         Ok(())
     }
     fn evaluate(
@@ -132,6 +146,7 @@ impl Evaluation {
         targets: &[&ModuleRef],
         skip: usize,
         total: &mut Score,
+        output: Option<&TraceOutput>,
     ) -> Result<(), String> {
         use std::sync::{
             atomic::{AtomicUsize, Ordering},
@@ -144,7 +159,7 @@ impl Evaluation {
             .min(targets.len());
         if count <= 1 || self.fail_fast {
             for target in targets {
-                self.module(project, target, skip, total)?;
+                self.module(project, target, skip, total, output)?;
                 if self.fail_fast && !total.failures.is_empty() {
                     break;
                 }
@@ -169,7 +184,7 @@ impl Evaluation {
                     while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
                         let mut score = Score::default();
                         let result = self
-                            .module(project, targets[i], skip, &mut score)
+                            .module(project, targets[i], skip, &mut score, output)
                             .map(|_| score);
                         assert!(results[i].set(result).is_ok());
                     }
@@ -196,6 +211,7 @@ impl Evaluation {
         target: &ModuleRef,
         skip: usize,
         score: &mut Score,
+        output: Option<&TraceOutput>,
     ) -> Result<(), String> {
         let env = project
             .get_env_by_ref(target)
@@ -238,11 +254,15 @@ impl Evaluation {
                 Processor::with_policy(project, &goal.proof_scope, None, self.policy)?;
             processor.ingest_prefix(locals.into_iter())?;
             let mut processor = processor.with_goal(&goal)?;
+            if output.is_some() {
+                processor.enable_trace();
+            }
             let start = Instant::now();
             let (outcome, work) = processor.measured_search(params);
             score.work.merge(work);
             score.seconds += start.elapsed().as_secs_f64();
             score.attempts += 1;
+            let success = matches!(outcome, Outcome::Success | Outcome::Inconsistent);
             match outcome {
                 Outcome::Success => {
                     processor
@@ -256,12 +276,38 @@ impl Evaluation {
                 }
                 Outcome::Error(error) => return Err(error),
                 Outcome::Interrupted => return Err("evaluation interrupted".into()),
-                other => {
+                ref other => {
                     *score.failures.entry(other.to_string()).or_default() += 1;
                     if self.fail_fast {
                         break;
                     }
                 }
+            }
+            if let Some(writer) = output.filter(|_| success) {
+                use clap::ValueEnum;
+                let policy = self
+                    .policy
+                    .and_then(|p| p.to_possible_value())
+                    .map(|v| v.get_name().to_owned())
+                    .unwrap_or_else(|| {
+                        if cfg!(feature = "onnx") {
+                            "onnx".into()
+                        } else {
+                            "handcrafted".into()
+                        }
+                    });
+                let meta = TraceSearch {
+                    module: target.to_string(),
+                    goal: &goal.name,
+                    goal_first_line: goal.first_line + 1,
+                    goal_last_line: goal.last_line + 1,
+                    skip,
+                    policy,
+                    outcome: outcome.to_string(),
+                };
+                writer
+                    .write(&meta, &processor)
+                    .map_err(|e| format!("cannot write trace: {e}"))?;
             }
         }
         Ok(())
@@ -297,4 +343,62 @@ fn evaluation_target_splits_an_inclusive_range() {
     let mut target = Some("group.laws:7-10".to_string());
     assert_eq!(parse_location(&mut target, None, None), (Some(7), Some(10)));
     assert_eq!(target.as_deref(), Some("group.laws"));
+}
+
+#[derive(serde::Serialize)]
+struct TraceSearch<'a> {
+    module: String,
+    goal: &'a str,
+    goal_first_line: u32,
+    goal_last_line: u32,
+    skip: usize,
+    policy: String,
+    outcome: String,
+}
+#[derive(serde::Serialize)]
+struct TraceRow<'a> {
+    schema: &'static str,
+    #[serde(flatten)]
+    search: &'a TraceSearch<'a>,
+    activation_index: usize,
+    used_in_final_proof: bool,
+    #[serde(flatten)]
+    step: &'a crate::saturation::prover::Activation,
+}
+use std::fs::File;
+use std::io::{self, BufWriter, Write};
+struct TraceOutput(std::sync::Mutex<BufWriter<File>>);
+impl TraceOutput {
+    fn create(path: &Path) -> io::Result<Self> {
+        let file = File::create_new(path)?;
+        Ok(Self(std::sync::Mutex::new(BufWriter::new(file))))
+    }
+    fn write(&self, search: &TraceSearch<'_>, processor: &Processor) -> io::Result<()> {
+        let mut out = self
+            .0
+            .lock()
+            .map_err(|_| io::Error::other("trace interrupted"))?;
+        for (activation_index, (step, used_in_final_proof)) in
+            processor.labeled_activations().enumerate()
+        {
+            serde_json::to_writer(
+                &mut *out,
+                &TraceRow {
+                    schema: "acorn-activated-step-trace-v1",
+                    search,
+                    activation_index,
+                    used_in_final_proof,
+                    step,
+                },
+            )?;
+            out.write_all(b"\n")?;
+        }
+        Ok(())
+    }
+    fn finish(self) -> io::Result<()> {
+        self.0
+            .into_inner()
+            .map_err(|_| io::Error::other("trace interrupted"))?
+            .flush()
+    }
 }
