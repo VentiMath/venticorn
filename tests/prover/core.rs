@@ -3288,3 +3288,37 @@ fn named_predicates_still_require_evidence_for_their_bodies() {
     verify_succeeds("type Item: axiom\nlet p: Item -> Bool = axiom\naxiom all(x: Item) { p(x) }\ntheorem named(x: Item) { p(x) }");
     verify_fails("type Item: axiom\nlet p: Item -> Bool = axiom\ntheorem named(x: Item) { p(x) }");
 }
+
+#[test]
+fn test_replay_of_a_let_satisfy_cert_line() {
+    verify_succeeds(
+        r#"
+        type Thing: axiom
+        type Nat: axiom
+        let zero: Nat = axiom
+        let p: Nat -> Bool = axiom
+        let q: (Thing, Nat) -> Bool = axiom
+
+        axiom pos_implies_nonzero(n: Nat) {
+            p(n) implies n != zero
+        }
+
+        axiom exists_helper(t: Thing) {
+            exists(n: Nat) {
+                p(n) and q(t, n)
+            }
+        }
+
+        theorem goal(t: Thing) {
+            exists(n: Nat) {
+                n != zero and q(t, n)
+            }
+        } by {
+            let (n: Nat) satisfy {
+                p(n) and q(t, n)
+            }
+            n != zero
+        }
+    "#,
+    );
+}
