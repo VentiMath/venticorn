@@ -42,6 +42,12 @@ impl Default for Manifest {
 }
 
 impl Manifest {
+    /// Version of the local certificate inventory, independent of the
+    /// package version and of the source project format.
+    pub fn current_version() -> u32 {
+        VERSION
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

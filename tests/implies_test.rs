@@ -30,10 +30,10 @@ fn implies_matches_arrow_precedence_associativity_and_codegen() {
         ("not a -> b", "not a implies b"),
         ("a -> b and c", "a implies b and c"),
         ("a or b -> c", "a or b implies c"),
-        ("a -> b -> c", "a implies b implies c"),
-        ("a -> b implies c", "a implies b implies c"),
-        ("a implies b -> c", "a implies b implies c"),
-        ("(a -> b) -> c", "a implies b implies c"),
+        ("a -> b -> c", "(a implies b) implies c"),
+        ("a -> b implies c", "(a implies b) implies c"),
+        ("a implies b -> c", "(a implies b) implies c"),
+        ("(a -> b) -> c", "(a implies b) implies c"),
         ("a -> (b -> c)", "a implies (b implies c)"),
         ("a -> (b implies c)", "a implies (b implies c)"),
     ] {
@@ -152,6 +152,21 @@ fn equivalence_is_boolean_and_has_its_own_precedence() {
             } else {
                 BuildStatus::Warning
             }
+        );
+    }
+}
+
+#[test]
+fn chained_implications_require_explicit_grouping() {
+    assert!(Expression::parse_value_string("a implies b implies c").is_err());
+    for expression in [
+        "(a implies b) implies c",
+        "a implies (b implies c)",
+        "f(a implies b, b implies c)",
+    ] {
+        assert!(
+            Expression::parse_value_string(expression).is_ok(),
+            "{expression}"
         );
     }
 }

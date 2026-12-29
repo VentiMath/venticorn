@@ -592,6 +592,8 @@ impl Expression {
         mut right: Expression,
     ) -> Expression {
         if matches!(left, Expression::IfThenElse(..))
+            || (op == TokenType::Implies
+                && matches!(&left,Expression::Binary(_,t,_) if t.token_type==TokenType::Implies))
             || left.top_level_precedence() < op.binary_precedence()
         {
             left = Expression::Grouping(
@@ -1247,6 +1249,19 @@ fn find_last_operator(
 
 // Report adjacent operators at their source location before precedence reduction.
 fn check_partial_expressions(partials: &VecDeque<PartialExpression>) -> Result<()> {
+    let mut implication = false;
+    for part in partials {
+        if let PartialExpression::Binary(token) = part {
+            match token.token_type {
+                TokenType::Comma => implication = false,
+                TokenType::Implies if implication => return Err(token.error(
+                    "ambiguous implication chain. Add parentheses to show the intended grouping",
+                )),
+                TokenType::Implies => implication = true,
+                _ => {}
+            }
+        }
+    }
     for (left, right) in partials.iter().zip(partials.iter().skip(1)) {
         match (left, right) {
             (PartialExpression::Binary(a), PartialExpression::Binary(b))
