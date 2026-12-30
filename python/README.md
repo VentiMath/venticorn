@@ -36,3 +36,5 @@ Select one suite directory explicitly before conversion. Save its manifest, feat
 Different queue policies and skip counts for one module and goal now stay on the same side of the training split.
 
 Pass --fast to scripts/eval-suite.sh for buckets 0–4 and 90–94. Compare only runs using identical buckets.
+
+Train against the feature names recorded by the selected run. The model sidecar determines the input order at evaluation time.

@@ -23,7 +23,6 @@ flate2 = "1.0.34"
 im = "15.1.0"
 indoc = "1.0.8"
 ndarray = "0.16.1"
-ndarray-npy = "0.9.1"
 ordered-float = "4.2.2"
 ort = { version = "=2.0.0-rc.9", optional = true }
 pretty = "0.12.3"
