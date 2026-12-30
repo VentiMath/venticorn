@@ -10,7 +10,8 @@ use crate::kernel::kernel_context::KernelContext;
 use crate::kernel::literal::Literal;
 use crate::kernel::local_context::LocalContext;
 use crate::kernel::proof_step::{
-    PremiseMap, ProofStep, ShallowStatus, SimplificationDetails, SimplificationRemovalInfo,
+    PremiseMap, ProofStep, Rule, ShallowStatus, SimplificationDetails, SimplificationRemovalInfo,
+    Truthiness,
 };
 use crate::kernel::term::Term;
 use crate::kernel::variable_map::VariableMap;
@@ -238,6 +239,8 @@ fn make_simplified(
     ))
 }
 
+const OPENING: usize = 64;
+
 impl PassiveSet {
     pub fn new() -> PassiveSet {
         Self::with_config(ScoringConfig::default())
@@ -321,6 +324,36 @@ impl PassiveSet {
         steps: Vec<ProofStep>,
         kernel_context: &KernelContext,
     ) -> PassivePushStats {
+        self.push_batch_with_active(steps, kernel_context, None)
+    }
+
+    /// Keep the model order within each group. A ground instance can close
+    /// the equality graph immediately. After the opening, also favor forward
+    /// rewrites that remove a substantial part of a concrete goal. Promoting
+    /// smaller changes can starve resolution on induction proofs.
+    fn prioritize_ground_step(step: &ProofStep, active: &ActiveSet, score: &mut Score) {
+        const MIN_REDUCTION: u32 = 4;
+        if step.truthiness != Truthiness::Counterfactual || step.clause.has_any_variable() {
+            return;
+        }
+        match &step.rule {
+            Rule::Specialization(_) => score.promote(100.0),
+            Rule::Rewrite(info) if info.forwards && active.len() > OPENING => {
+                let target = &active.get_step(info.target_id).clause;
+                if target.atom_count().saturating_sub(step.clause.atom_count()) >= MIN_REDUCTION {
+                    score.promote(20.0);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn push_batch_with_active(
+        &mut self,
+        steps: Vec<ProofStep>,
+        kernel_context: &KernelContext,
+        active: Option<&ActiveSet>,
+    ) -> PassivePushStats {
         if steps.is_empty() {
             return PassivePushStats::default();
         }
@@ -349,11 +382,14 @@ impl PassiveSet {
         let scoring_time_secs = scoring_start.elapsed().as_secs_f64();
 
         let indexing_start = Instant::now();
-        for ((step, score), step_features) in steps
+        for ((step, mut score), step_features) in steps
             .into_iter()
             .zip(scores.into_iter())
             .zip(features.iter())
         {
+            if let Some(active) = active {
+                Self::prioritize_ground_step(&step, active, &mut score);
+            }
             let stored = self
                 .store_features
                 .then(|| step_features.to_catalog_floats());
@@ -523,7 +559,6 @@ impl PassiveSet {
         // Preserve the shallow opening for short proofs. Then give the
         // model one unrestricted choice per four full-search activations
         // so a long stream of shallow facts cannot starve a goal.
-        const OPENING: usize = 64;
         let (score, id) = if self.uses_embedded_model()
             && self.pop_count > OPENING
             && (self.pop_count - OPENING) % 4 == 1

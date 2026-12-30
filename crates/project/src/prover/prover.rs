@@ -914,12 +914,19 @@ impl Prover {
             .map(|goal| goal.module_id)
             .unwrap_or_default();
         let active_inference_start = std::time::Instant::now();
-        let (alt_activated_id, generated_steps) = self.active_set.activate(
+        let (alt_activated_id, mut generated_steps) = self.active_set.activate(
             activated_step,
             kernel_context,
             &mut self.witness_registry,
             module_id,
         );
+        if !shallow_only && self.passive_set.uses_embedded_model() {
+            self.active_set.ground_resolved_disequality(
+                activated_id,
+                &mut generated_steps,
+                kernel_context,
+            );
+        }
         self.search_stats.active_inference_time_secs +=
             active_inference_start.elapsed().as_secs_f64();
         assert_eq!(activated_id, alt_activated_id);
@@ -966,7 +973,12 @@ impl Prover {
         }
         self.search_stats.active_simplification_time_secs +=
             active_simplification_start.elapsed().as_secs_f64();
-        let push_stats = self.passive_set.push_batch(new_steps, kernel_context);
+        let full_search = !shallow_only && self.passive_set.uses_embedded_model();
+        let push_stats = self.passive_set.push_batch_with_active(
+            new_steps,
+            kernel_context,
+            full_search.then_some(&self.active_set),
+        );
         self.search_stats.accepted_steps += push_stats.pushed_steps;
         self.record_passive_push_stats(push_stats);
         if let Some(passive_steps) = self.passive_set.get_contradiction() {

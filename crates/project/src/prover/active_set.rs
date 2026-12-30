@@ -1508,6 +1508,13 @@ impl ActiveSet {
                 Some((true, elimination)) => {
                     if initial_num_literals == 1 && step.truthiness != Truthiness::Factual {
                         if let LiteralElimination::Eliminated { step: simp_id, .. } = &elimination {
+                            // Let a concrete instance reach the equality graph even
+                            // when its own universal premise subsumes it.
+                            if matches!(&step.rule, Rule::Specialization(info) if info.pattern_id == *simp_id)
+                            {
+                                output_literals.push(literal);
+                                continue;
+                            }
                             let simp_step = self.get_step(*simp_id);
                             if simp_step.truthiness == Truthiness::Factual {
                                 // Keep the proof-local duplicate: factual-factual inference is
@@ -1788,6 +1795,84 @@ impl ActiveSet {
         }
     }
 
+    /// Resolution against a cancellation law can leave a goal of the form
+    /// f(a, x) != f(b, x). The equality graph only sees concrete terms. Try a
+    /// small number of substitutions suggested by terms it has already seen.
+    pub(super) fn ground_resolved_disequality(
+        &self,
+        id: usize,
+        output: &mut Vec<ProofStep>,
+        kernel_context: &KernelContext,
+    ) {
+        let step = self.get_step(id);
+        let [literal] = step.clause.literals.as_slice() else {
+            return;
+        };
+        if literal.positive
+            || step.truthiness != Truthiness::Counterfactual
+            || !matches!(step.rule, Rule::Resolution(_))
+            || !literal.has_any_variable()
+            || literal.left.get_head_atom() != literal.right.get_head_atom()
+        {
+            return;
+        }
+
+        const MAX_INSTANCES_PER_SIDE: usize = 8;
+        let context = step.clause.get_local_context();
+        for (forward, pattern, other) in literal.both_term_pairs() {
+            if pattern.num_args() == 0 {
+                continue;
+            }
+            let mut remaining = MAX_INSTANCES_PER_SIDE;
+            for &i in self
+                .subterm_unifier
+                .find_unifying(pattern, context, kernel_context)
+            {
+                let info = &self.subterms[i];
+                let mut unifier = Unifier::new(3, kernel_context);
+                unifier.set_input_context(Scope::LEFT, context);
+                unifier.set_input_context(Scope::RIGHT, LocalContext::empty_ref());
+                if !unifier.unify(Scope::LEFT, pattern, Scope::RIGHT, &info.term) {
+                    continue;
+                }
+                let rhs = unifier.apply(Scope::LEFT, other);
+                if rhs.has_any_variable() || unifier.apply(Scope::LEFT, pattern) != info.term {
+                    continue;
+                }
+                // Prefer the forward pass for instances indexed on both sides.
+                if !forward && self.subterm_map.contains_key(&rhs) {
+                    continue;
+                }
+                let (maps, ctx) = unifier.into_maps_with_context();
+                let Some((_, map)) = maps.into_iter().find(|(scope, _)| *scope == Scope::LEFT)
+                else {
+                    continue;
+                };
+                if !ctx.is_empty() || (0..context.len()).any(|id| map.get(id).is_none()) {
+                    continue;
+                }
+                let instance = Literal::new(false, info.term.clone(), rhs);
+                let clause = Clause::new(vec![instance], LocalContext::empty_ref());
+                if !Self::clause_is_well_typed(&clause, kernel_context) {
+                    continue;
+                }
+                // Only the resolved clause is a premise. The indexed term
+                // suggests a substitution and supplies no equality evidence.
+                output.push(ProofStep::specialization(
+                    id,
+                    info.inspiration_id,
+                    step,
+                    clause,
+                    PremiseMap::new(vec![map], vec![], ctx),
+                ));
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
+            }
+        }
+    }
+
     /// Inference that is specific to literals.
     fn activate_literal(
         &mut self,
@@ -1954,6 +2039,54 @@ mod tests {
             synthetic_witnesses,
             ModuleId::default(),
         )
+    }
+
+    #[test]
+    fn resolved_disequality_needs_equality_evidence_for_a_contradiction() {
+        for equal in [false, true] {
+            let mut kctx = KernelContext::new();
+            kctx.parse_datatype("Value")
+                .parse_constant("g0", "(Value, Value) -> Value")
+                .parse_constants(&["c0", "c1", "c2", "c3", "c4"], "Value");
+            let mut set = ActiveSet::new();
+            let mut witnesses = WitnessRegistry::new();
+            let cancellation = ProofStep::mock_with_types(
+                "g0(x0, x2) != g0(x1, x2) or x0 = x1",
+                &["Value", "Value", "Value"],
+                &kctx,
+            );
+            activate_test(&mut set, cancellation, &mut kctx, &mut witnesses);
+            let second = if equal {
+                "g0(c1, c2) = c3"
+            } else {
+                "g0(c1, c2) = c4"
+            };
+            for equation in ["g0(c0, c2) = c3", second] {
+                let step = ProofStep::mock(equation, &kctx);
+                activate_test(&mut set, step, &mut kctx, &mut witnesses);
+            }
+            let mut goal = ProofStep::mock("c0 != c1", &kctx);
+            goal.truthiness = Truthiness::Counterfactual;
+            let (_, generated) = activate_test(&mut set, goal, &mut kctx, &mut witnesses);
+            let resolved = generated
+                .into_iter()
+                .find(|step| matches!(step.rule, Rule::Resolution(_)))
+                .unwrap();
+            let (id, _) = activate_test(&mut set, resolved, &mut kctx, &mut witnesses);
+            let mut instances = vec![];
+            set.ground_resolved_disequality(id, &mut instances, &kctx);
+            assert_eq!(instances.len(), 1);
+            let instance = instances.pop().unwrap();
+            assert_eq!(instance.rule.premises(), vec![ProofStepId::Active(id)]);
+            assert_eq!(
+                instance.clause,
+                kctx.parse_clause("g0(c0, c2) != g0(c1, c2)", &[])
+            );
+            assert!(!set.graph.has_contradiction());
+            let instance = set.simplify(instance, &kctx).unwrap();
+            activate_test(&mut set, instance, &mut kctx, &mut witnesses);
+            assert_eq!(set.graph.has_contradiction(), equal);
+        }
     }
 
     #[test]
