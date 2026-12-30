@@ -77,7 +77,7 @@ searches. The v2 trace stores the ordered feature names once in
 `run.meta.json`. Each row records a numeric vector and whether the step
 participated in the final proof. Choose a fresh name for each run.
 
-A .jsonl.gz suffix enables gzip compression and keeps the same metadata filename. The evaluation suite uses compression by default.
+The project suite uses .jsonl.zst traces. Earlier .jsonl.gz traces keep their original metadata filename.
 
 ## Interpreting training examples
 

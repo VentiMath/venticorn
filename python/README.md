@@ -20,3 +20,5 @@ Use --features legacy to restrict training to the nine original inputs.
 The adjacent .features.json file records the order expected by a trained model.
 
 Pass .jsonl.gz files directly to the trainer for compressed traces.
+
+The project suite writes .jsonl.zst. Pass compressed files directly to the trainer and keep their .meta.json files alongside them.
