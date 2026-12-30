@@ -113,3 +113,5 @@ Use python3 scripts/eval-policy-wins.py --help for the log comparison. Compare o
 Pass --policy model --model candidate.onnx for an external scorer. Keep candidate.features.json next to it. Use --case candidate=model:candidate.onnx to include it in a suite.
 
 The project engine checks the embedded model against the catalog at load time. Custom models still require an adjacent feature contract.
+
+Project search uses the July 5 model with three hidden layers of width 128. The feature contract includes goal overlap. Keep the original project and goal bucket selection fixed when comparing it with other policies.
