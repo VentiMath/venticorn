@@ -1,6 +1,4 @@
 // Modified for Venticorn.
-#![allow(unexpected_cfgs)]
-
 pub mod build_cache;
 pub mod builder;
 pub mod certificate;
