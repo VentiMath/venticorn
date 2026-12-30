@@ -2049,7 +2049,6 @@ dependencies = [
  "im",
  "indoc",
  "ndarray",
- "ndarray-npy",
  "ordered-float",
  "ort",
  "pretty",
