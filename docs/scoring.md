@@ -107,3 +107,5 @@ ONNX model. Keep both files together.
 Run the comparison from the repository root with
 `./scripts/eval-suite.sh`. Set VENTICORN_LIBRARY to the library under
 test and use a fresh output directory for each comparison.
+
+Use python3 scripts/eval-policy-wins.py --help for the log comparison. Compare only complete runs on identical goal sets.
