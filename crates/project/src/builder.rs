@@ -2364,6 +2364,9 @@ impl<'a> Builder<'a> {
         };
         processor.set_search_trace_enabled(self.trace_writer.is_some());
         let outcome = processor.search(mode, goal_kernel_context);
+        // Report the same search interval for success and failure. Certificate
+        // construction, replay and proof printing belong to verification time.
+        let search_elapsed = start.elapsed();
         if self.eval_mode {
             if let Some(stats) = processor.last_search_stats() {
                 self.metrics.record_eval_search_instrumentation(stats);
@@ -2528,7 +2531,7 @@ impl<'a> Builder<'a> {
                 },
             }
         }
-        self.search_finished(goal, outcome, start.elapsed(), eval_skip);
+        self.search_finished(goal, outcome, search_elapsed, eval_skip);
         Ok(())
     }
 

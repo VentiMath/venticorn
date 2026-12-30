@@ -482,6 +482,34 @@ impl PassiveSet {
         }
     }
 
+    pub(super) fn uses_embedded_model(&self) -> bool {
+        self.scoring_policy == ScoringPolicy::Model20260705ConsistentH128L3
+    }
+
+    // Compare the best score in each tier without maintaining a second queue.
+    // A contradiction always wins. Ties within a tier prefer the newer step.
+    fn best_model_entry(&self) -> Option<(Score, usize)> {
+        let mut best = *self.queue.last()?;
+        if best.0.prioritizes_contradiction() {
+            return Some(best);
+        }
+        for tier in [ShallowStatus::Spent, ShallowStatus::Deep] {
+            if best.0.ordered_shallow_status() <= tier {
+                continue;
+            }
+            if let Some(&candidate) = self
+                .queue
+                .range(..=(Score::tier_end(tier), usize::MAX))
+                .next_back()
+            {
+                if (candidate.0.raw_score(), candidate.1) > (best.0.raw_score(), best.1) {
+                    best = candidate;
+                }
+            }
+        }
+        Some(best)
+    }
+
     // Returns the next step to activate, along with whether its score was still shallow.
     pub fn pop_entry_with_shallow(&mut self) -> Option<(PassiveEntry, bool)> {
         self.pop_count += 1;
@@ -492,8 +520,20 @@ impl PassiveSet {
                 }
             }
         }
-        // Remove the largest entry from queue
-        let (score, id) = self.queue.pop_last()?;
+        // Preserve the shallow opening for short proofs. Then give the
+        // model one unrestricted choice per four full-search activations
+        // so a long stream of shallow facts cannot starve a goal.
+        const OPENING: usize = 64;
+        let (score, id) = if self.uses_embedded_model()
+            && self.pop_count > OPENING
+            && (self.pop_count - OPENING) % 4 == 1
+        {
+            let entry = self.best_model_entry()?;
+            self.queue.remove(&entry);
+            entry
+        } else {
+            self.queue.pop_last()?
+        };
         if let Some(df_queue) = &mut self.df_queue {
             df_queue.remove(&Self::df_key(&score, id));
         }
@@ -777,6 +817,50 @@ impl PassiveSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unrestricted_choice_compares_tiers_and_preserves_contradictions() {
+        struct Rank;
+        impl Scorer for Rank {
+            fn score(&self, features: &Features) -> Result<f32, Box<dyn std::error::Error>> {
+                Ok(features.depth as f32)
+            }
+        }
+
+        let mut queue = PassiveSet::new();
+        let score = |status, depth, is_contradiction| {
+            Score::new(
+                ScoringPolicy::Model20260705ConsistentH128L3,
+                &Rank,
+                &Features {
+                    shallow_status: status,
+                    depth,
+                    is_contradiction,
+                    is_shallow: status.is_shallow(),
+                    ..Features::default()
+                },
+            )
+        };
+        queue
+            .queue
+            .insert((score(ShallowStatus::Unspent, 1, false), 0));
+        queue
+            .queue
+            .insert((score(ShallowStatus::Spent, 3, false), 1));
+        queue
+            .queue
+            .insert((score(ShallowStatus::Deep, 2, false), 2));
+        assert_eq!(queue.best_model_entry().unwrap().1, 1);
+        queue
+            .queue
+            .insert((score(ShallowStatus::Deep, 4, false), 3));
+        assert_eq!(queue.best_model_entry().unwrap().1, 3);
+        assert_eq!(queue.next_shallow_entry().unwrap().1, 0);
+        queue
+            .queue
+            .insert((score(ShallowStatus::Contradiction, 0, true), 4));
+        assert_eq!(queue.best_model_entry().unwrap().1, 4);
+    }
 
     #[test]
     fn test_passive_set_simplification() {

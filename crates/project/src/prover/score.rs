@@ -91,6 +91,18 @@ impl Score {
         self.is_shallow
     }
 
+    /// Upper bound for one non-contradiction tier of the passive queue.
+    pub(super) fn tier_end(status: ShallowStatus) -> Score {
+        Score {
+            key: ScoreKey {
+                contradiction: false,
+                shallow_status: status,
+                score: OrderedFloat(f32::INFINITY),
+            },
+            is_shallow: status.is_shallow(),
+        }
+    }
+
     pub fn raw_score(&self) -> f32 {
         self.key.score.0
     }
