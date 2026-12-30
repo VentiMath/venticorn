@@ -86,3 +86,12 @@ dependency closure. A negative label means it was activated but unused.
 A candidate that was never selected has no label. The numeric vector
 describes the selected clause. It cannot reconstruct the full search
 or the other candidates that were available at selection time.
+
+## Comparing model inputs
+
+Select columns by the names in the trace metadata. Record the exact
+order in the model contract. A wider trace may contain features a
+deployed model has never seen. Hold out whole modules when testing
+transfer to unfamiliar mathematics. Measure solved goals and elapsed
+time on the held-out modules, including cases where a simpler queue
+order wins.
