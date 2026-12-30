@@ -95,3 +95,11 @@ deployed model has never seen. Hold out whole modules when testing
 transfer to unfamiliar mathematics. Measure solved goals and elapsed
 time on the held-out modules, including cases where a simpler queue
 order wins.
+
+## Feature catalog
+
+The project engine exports clause shape, argument kinds, symbol counts,
+source categories and rule indicators. Exporting additional columns
+leaves the original nine model inputs in their existing order. The
+trainer stores the ordered names in a .features.json file beside the
+ONNX model. Keep both files together.

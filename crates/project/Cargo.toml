@@ -1,0 +1,43 @@
+# Modified for Venticorn.
+[package]
+name = "venticorn-project"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Project elaboration, proof search and certificate replay for Venticorn"
+
+[lib]
+doctest = false
+
+[features]
+default = ["onnx"]
+onnx = ["dep:ort"]
+validate = []
+
+[dependencies]
+blake3 = "1.5"
+chrono = "0.4.31"
+clap = { version = "4.5.17", features = ["derive"] }
+flate2 = "1.0.34"
+im = "15.1.0"
+indoc = "1.0.8"
+ndarray = "0.16.1"
+ndarray-npy = "0.9.1"
+ordered-float = "4.2.2"
+ort = { version = "=2.0.0-rc.9", optional = true }
+pretty = "0.12.3"
+qp-trie = "0.8.2"
+regex = "1.11.1"
+serde = { version = "1.0.188", features = ["derive"] }
+serde_json = "1.0"
+tokio-util = "0.7.12"
+toml_edit = "0.23"
+tower-lsp = "0.20.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+walkdir = "2.4.0"
+
+[dev-dependencies]
+assert_fs = "1.1.2"
+tempfile = "3.17.1"
