@@ -575,7 +575,7 @@ enum Command {
         /// Activation queue policy to use for proof search
         #[clap(
             long,
-            default_value = "onnx",
+            default_value_t = ScoringPolicy::default().to_string(),
             help = "Activation queue policy. Options: onnx, handcrafted, depth-first, onnx-no-shallow.",
             value_name = "POLICY"
         )]
@@ -584,7 +584,7 @@ enum Command {
         /// Write successful eval search traces to this JSONL file
         #[clap(
             long = "trace-out",
-            help = "Write successful eval search traces to this JSONL file. Paths ending in .gz are gzip-compressed.",
+            help = "Write successful eval search traces to this JSONL file. Paths ending in .zst or .gz are compressed.",
             value_name = "PATH"
         )]
         trace_out: Option<PathBuf>,
