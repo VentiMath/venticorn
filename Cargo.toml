@@ -1,11 +1,11 @@
 # Modified for Venticorn.
 [package]
 name = "venticorn"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 default-run = "venticorn"
 license = "Apache-2.0"
-repository = "https://github.com/johnclyde/venticorn"
+repository = "https://github.com/VentiMath/venticorn"
 description = "An automated theorem prover and mathematical programming language"
 
 [features]

@@ -19,7 +19,7 @@ const maximumRedirects = 5;
 function validateUrl(url: URL): void {
   if (url.protocol !== "https:" || url.username || url.password ||
       (url.port && url.port !== "443") || !releaseHosts.has(url.hostname) ||
-      (url.hostname === "github.com" && !url.pathname.startsWith("/johnclyde/venticorn/releases/download/"))) {
+      (url.hostname === "github.com" && !url.pathname.startsWith("/VentiMath/venticorn/releases/download/"))) {
     throw new Error("The release download redirected outside the allowed GitHub HTTPS hosts");
   }
 }

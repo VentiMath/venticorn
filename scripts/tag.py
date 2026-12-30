@@ -10,7 +10,7 @@ import subprocess
 from version import read_release
 
 ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY = "johnclyde/venticorn"
+REPOSITORY = "VentiMath/venticorn"
 REMOTE_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 HEAD_PATTERN = re.compile(r"[0-9a-f]{40}\Z")
 
@@ -88,7 +88,7 @@ def tag_release(root, remote="origin", publish=False, expected_head=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--remote", default="origin", help="configured remote for johnclyde/venticorn")
+    parser.add_argument("--remote", default="origin", help="configured remote for VentiMath/venticorn")
     parser.add_argument("--expected-head", help="full reviewed main commit SHA")
     parser.add_argument("--publish", action="store_true", help="create the local tag and push only that tag")
     args = parser.parse_args()

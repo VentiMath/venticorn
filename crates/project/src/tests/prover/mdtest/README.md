@@ -17,11 +17,11 @@ These fixtures are prover smoke tests written as readable Markdown.
 Run the full suite with:
 
 ```sh
-cargo test mdtests
+cargo test --locked -p venticorn-project --lib mdtests
 ```
 
 Narrow to one fixture or heading with:
 
 ```sh
-ACORN_MDTEST_FILTER=constraints cargo test mdtests -- --nocapture
+ACORN_MDTEST_FILTER=constraints cargo test --locked -p venticorn-project --lib mdtests -- --nocapture
 ```

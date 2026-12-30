@@ -1,7 +1,7 @@
 # Modified for Venticorn.
 [package]
 name = "venticorn-project"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false

@@ -28,7 +28,7 @@ class TagTest(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
         self.head = "1" * 40
-        self.url = "https://github.com/johnclyde/venticorn.git"
+        self.url = "https://github.com/VentiMath/venticorn.git"
         self.commands = []
         self.overrides = {}
         self.run = patch.object(tag.subprocess, "run", side_effect=self.fake_git).start()
@@ -36,6 +36,10 @@ class TagTest(unittest.TestCase):
         self.output = redirect_stdout(io.StringIO())
         self.output.__enter__()
         self.addCleanup(self.output.__exit__, None, None, None)
+
+    def test_only_the_organization_remote_is_accepted(self):
+        self.assertTrue(tag.intended_remote("git@github.com:VentiMath/venticorn.git"))
+        self.assertFalse(tag.intended_remote("git@github.com:other/venticorn.git"))
 
     def fake_git(self, command, **kwargs):
         self.assertEqual(command[0], "git")

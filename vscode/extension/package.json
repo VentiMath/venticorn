@@ -2,11 +2,11 @@
   "name": "venticorn-extension",
   "displayName": "Venticorn",
   "_venticornNotice": "Modified for Venticorn: product naming, repository metadata, and supported VS Code version.",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "The Venticorn theorem prover for VS Code.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/johnclyde/venticorn.git",
+    "url": "https://github.com/VentiMath/venticorn.git",
     "directory": "vscode/extension"
   },
   "engines": {
@@ -128,5 +128,5 @@
     "acornlib/LICENSE",
     "acornlib/NOTICE"
   ],
-  "publisher": "johnclyde"
+  "publisher": "ventimath"
 }

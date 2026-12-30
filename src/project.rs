@@ -2003,7 +2003,7 @@ impl Project {
                 .nth(3)?
                 .join("venticornlib.lock.json")
                 .is_file())
-        .then_some("https://github.com/johnclyde/venticorn/blob/main/vscode/extension/acornlib")
+        .then_some("https://github.com/VentiMath/venticorn/blob/main/vscode/extension/acornlib")
     }
 
     pub(crate) fn module_source_path(&self, id: ModuleId) -> Option<String> {

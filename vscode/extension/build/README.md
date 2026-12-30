@@ -1,2 +1,8 @@
 <!-- Modified for Venticorn. -->
-This directory contains generated files used by the extension. esbuild writes the production bundle and dependency license notices to `extension/`; TypeScript writes isolated test modules to `test/`; Vite writes the proof-search webview to `search/`. Each production builder cleans only its own output subdirectory. Test modules are excluded from the package. Generated files are ignored; keep this layout note in version control.
+# Generated editor files
+
+- esbuild writes the extension bundle and license notices to `extension/`.
+- Vite writes the [Assistant](../../assistant/README.md) webview to `assistant/`.
+- TypeScript writes isolated test modules to `test/`, which is excluded from the package.
+
+Each production build clears only its own output directory. Git ignores the generated files.
