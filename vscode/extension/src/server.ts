@@ -74,7 +74,7 @@ export async function getServerPath(context: ExtensionContext, showDownloadProgr
     pending = (async () => {
       try {
         await fs.promises.mkdir(path.dirname(serverPath), { recursive: true });
-        const url = `https://github.com/johnclyde/venticorn/releases/download/v${context.extension.packageJSON.version}/${asset}`;
+        const url = `https://github.com/VentiMath/venticorn/releases/download/v${context.extension.packageJSON.version}/${asset}`;
         log(`Downloading ${url} to ${serverPath}`);
         const download = (progress?: DownloadProgress) => downloadServer(url, serverPath, progress);
         if (showDownloadProgress) {

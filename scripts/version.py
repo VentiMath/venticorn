@@ -14,14 +14,14 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION_PATTERN = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 
 
-def replace_toml_version(text, section, version):
+def replace_toml_version(text, section, version, package="venticorn"):
     """Preserve TOML formatting and every unrelated package version."""
     pattern = re.compile(r"(?ms)^" + re.escape(section) + r"\s*\n(?P<body>.*?)(?=^\[|\Z)")
     matches = list(pattern.finditer(text))
     if section == "[[package]]":
-        matches = [m for m in matches if re.search(r'^name = "venticorn"\r?$', m['body'], re.M)]
+        matches = [m for m in matches if re.search(rf'^name = "{re.escape(package)}"\r?$', m['body'], re.M)]
     if len(matches) != 1:
-        raise ValueError(f"expected exactly one Venticorn {section} section")
+        raise ValueError(f"expected exactly one {package} {section} section")
     match = matches[0]
     body, count = re.subn(r'(?m)^version = "[^"]+"(\r?)$',
                           lambda m: f'version = "{version}"' + m[1], match['body'])
@@ -33,7 +33,7 @@ def replace_toml_version(text, section, version):
 def release_files(root):
     return [root / p for p in (
         "Cargo.toml", "Cargo.lock", "vscode/extension/package.json",
-        "vscode/extension/package-lock.json", "VERSION",
+        "vscode/extension/package-lock.json", "VERSION", "crates/project/Cargo.toml",
     )]
 
 
@@ -44,17 +44,22 @@ def read_release(root):
         # Rollback must preserve original bytes, including Windows line endings.
         with path.open(encoding="utf-8", newline="") as stream:
             contents.append(stream.read())
-    cargo = tomllib.loads(contents[0])["package"]
-    if cargo["name"] != "venticorn":
-        raise ValueError("expected the venticorn Cargo package")
-    packages = [p for p in tomllib.loads(contents[1])["package"] if p["name"] == "venticorn"]
-    if len(packages) != 1:
-        raise ValueError("expected one venticorn Cargo.lock package")
+    # Both CLI paths report their own crate's CARGO_PKG_VERSION.
+    packages = tomllib.loads(contents[1])["package"]
+    versions = []
+    for manifest, name in [(contents[0], "venticorn"), (contents[5], "venticorn-project")]:
+        cargo = tomllib.loads(manifest)["package"]
+        if cargo["name"] != name:
+            raise ValueError(f"expected the {name} Cargo package")
+        entries = [p for p in packages if p["name"] == name]
+        if len(entries) != 1:
+            raise ValueError(f"expected one {name} Cargo.lock package")
+        versions.extend([cargo["version"], entries[0]["version"]])
     extension, lock = map(json.loads, contents[2:4])
     if extension["name"] != lock["name"] or extension["name"] != lock["packages"][""]["name"]:
         raise ValueError("extension manifest and lockfile package names differ")
-    versions = [cargo["version"], packages[0]["version"], extension["version"],
-                lock["version"], lock["packages"][""]["version"], contents[4].strip()]
+    versions.extend([extension["version"], lock["version"], lock["packages"][""]["version"],
+                     contents[4].strip()])
     if any(not VERSION_PATTERN.fullmatch(v) for v in versions):
         raise ValueError("release versions must be major.minor.patch without leading zeros")
     if len(set(versions)) != 1:
@@ -87,13 +92,16 @@ def update_version(root, new_version=None):
         new_version = f"{major}.{minor}.{int(patch) + 1}"
     if not VERSION_PATTERN.fullmatch(new_version):
         raise ValueError("new version must be major.minor.patch without leading zeros")
-    replacements = [replace_toml_version(contents[0], "[package]", new_version),
-                    replace_toml_version(contents[1], "[[package]]", new_version)]
+    cargo_lock = contents[1]
+    for package in ("venticorn", "venticorn-project"):
+        cargo_lock = replace_toml_version(cargo_lock, "[[package]]", new_version, package)
+    replacements = [replace_toml_version(contents[0], "[package]", new_version), cargo_lock]
     extension, lock = map(json.loads, contents[2:4])
     extension["version"] = new_version
     lock["version"] = lock["packages"][""]["version"] = new_version
     replacements.extend(json.dumps(value, indent=2) + "\n" for value in (extension, lock))
     replacements.append(new_version + "\n")
+    replacements.append(replace_toml_version(contents[5], "[package]", new_version, "venticorn-project"))
     # Stage complete new files and rollback copies before changing any originals.
     staged = []
     backups = []

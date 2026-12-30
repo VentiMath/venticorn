@@ -1,7 +1,9 @@
 <!-- Modified for Venticorn: local release preparation and platform validation. -->
-# Releasing Venticorn
+# Releasing VentiCorn
 
-Run these commands from the repository root. See [the development guide](README.md) for prerequisites and local checks.
+Run these commands from the repository root. See the [README](README.md#development) for prerequisites and local checks.
+
+The source version is the planned **v0.3.0**. Changing `VERSION` does not publish a release. Check [VentiMath releases](https://github.com/VentiMath/venticorn/releases) for available builds.
 
 ## Release platforms
 
@@ -38,11 +40,11 @@ For a packaging failure, rebuild from the reviewed commit, run the local checks 
 
 ## Release versions
 
-The server and extension share one `major.minor.patch` version, recorded in the root `VERSION` file. Check that `VERSION`, the Rust and extension manifests, and their lockfiles agree, or update them together, using the dependency-free Python tool:
+The main CLI, format 27 project engine, language server, and extension share one `major.minor.patch` version, recorded in the root `VERSION` file. Check that `VERSION`, the Rust and extension manifests, and their lockfiles agree, or update them together, using the dependency-free Python tool:
 
 ```sh
 python3 scripts/version.py
-python3 scripts/version.py 0.1.1
+python3 scripts/version.py 0.3.0
 python3 scripts/version.py bump  # Increase only the patch component.
 ```
 
@@ -129,7 +131,7 @@ Inspect the synchronized version, clean `main` checkout, configured Venticorn re
 python3 scripts/tag.py
 ```
 
-The plan requires local `origin/main` to match the current commit. Use `--remote NAME` for a different configured remote; its single push URL must identify `johnclyde/venticorn`. The tool does not fetch, push a branch or infer a historical upstream branch.
+The plan requires local `origin/main` to match the current commit. Use `--remote NAME` for a different configured remote; its single push URL must identify `VentiMath/venticorn`. The tool does not fetch, push a branch or infer a historical upstream branch.
 
 After the revision and version have been reviewed and merged, explicitly create and publish its lightweight tag by supplying the full reviewed commit SHA:
 
@@ -148,7 +150,7 @@ Build all three server targets and the local VSIX with `package.sh` first. The u
 ./scripts/upload.sh --stage     # Copy the servers and VSIX into files/release/vVERSION.
 ```
 
-After deliberately creating a release with the matching tag, `./scripts/upload.sh --upload` uploads the staged assets to `johnclyde/venticorn` using authenticated GitHub CLI access. It does not create releases or replace existing assets. Version checks, missing or empty artifacts, corrupt VSIX archives, and mismatched extension identities stop the command before any upload. The VSIX is included as a GitHub release asset; these commands do not publish it to the VS Code Marketplace.
+After deliberately creating a release with the matching tag, `./scripts/upload.sh --upload` uploads the staged assets to `VentiMath/venticorn` using authenticated GitHub CLI access. It does not create releases or replace existing assets. Version checks, missing or empty artifacts, corrupt VSIX archives, and mismatched extension identities stop the command before any upload. The VSIX is included as a GitHub release asset; these commands do not publish it to the VS Code Marketplace.
 
 Build a local VSIX with Node.js 22 and the pinned packaging tool:
 

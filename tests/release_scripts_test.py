@@ -70,7 +70,7 @@ class ReleaseEntrypoints(unittest.TestCase):
             self.assertNotEqual(run("--publish"), 0)
             self.assertFalse(record.exists())
             self.assertEqual(queries.read_text().splitlines(),
-                             ["release view --repo johnclyde/venticorn --json tagName --jq .tagName"] * 2)
+                             ["release view --repo VentiMath/venticorn --json tagName --jq .tagName"] * 2)
             (root / "latest").write_text("v1.2.3\n")
             self.assertEqual(run("--publish"), 0)
             command, option, path = record.read_text().splitlines()
@@ -82,7 +82,8 @@ class ReleaseEntrypoints(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "release fixture"
             for path in ("scripts/release.sh", "scripts/version.py", "VERSION", "Cargo.toml",
-                         "Cargo.lock", "vscode/extension/package.json", "vscode/extension/package-lock.json"):
+                         "Cargo.lock", "crates/project/Cargo.toml", "vscode/extension/package.json",
+                         "vscode/extension/package-lock.json"):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / path, root / path)
 

@@ -12,7 +12,7 @@ from xml.etree import ElementTree
 
 from version import update_version
 
-REPOSITORY = "johnclyde/venticorn"
+REPOSITORY = "VentiMath/venticorn"
 PLATFORMS = (
     ("linux-x64", "x86_64-unknown-linux-gnu", ""),
     ("win32-x64", "x86_64-pc-windows-msvc", ".exe"),

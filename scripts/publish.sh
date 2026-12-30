@@ -19,7 +19,7 @@ PY
 )"
 python3 tests/vsix_test.py "$archive"
 if [[ "${1:---dry-run}" == "--publish" ]]; then
-  latest="$(gh release view --repo johnclyde/venticorn --json tagName --jq .tagName)"
+  latest="$(gh release view --repo VentiMath/venticorn --json tagName --jq .tagName)"
   if [[ "$latest" != "v$version" ]]; then
     printf 'Expected release v%s, found %s. Check the published servers.\n' "$version" "$latest" >&2
     exit 1

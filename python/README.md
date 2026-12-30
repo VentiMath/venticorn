@@ -1,6 +1,6 @@
 # Proof-scoring tools
 
-Python tools for training and analyzing proof-search scoring models. Install the dependencies from `pyproject.toml` with `uv sync`. The original notebook workflow additionally requires a generated dataset and a CUDA-capable PyTorch installation; the Rust prover itself does not require Python.
+Python tools for training and analyzing proof-search scoring models. From the repository root, run `uv sync --project python` and activate the environment in `python/.venv`. The original notebook workflow also requires a generated dataset and a CUDA-capable PyTorch installation. Python is optional for proof search.
 
 ## Train from an evaluation trace
 
@@ -17,7 +17,7 @@ The exporter checks the ONNX model and leaves the bundled scorer unchanged.
 
 Create a trace with `venticorn eval --trace-out run.jsonl.zst` from a format 27 project. Keep `run.meta.json` beside it. Pass the compressed file directly to the trainer. Repeat `--feature NAME` to select columns by name. The exported `.features.json` file records the input order expected by the model.
 
-Use python -m venticorn_training.shard_cli with trace paths and --out to write a new shard directory. Pass the directory to the trainer in place of the individual traces.
+Use `python -m venticorn_training.shard_cli` with trace paths and `--out` to write a new shard directory. Pass the directory to the trainer in place of the individual traces.
 
 Set --trace-shard-rows to bound each trace part. Keep all parts from the same run together.
 

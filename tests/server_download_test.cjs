@@ -42,10 +42,10 @@ function fixture(t, responses) {
   const globals = { process: { env: {} } };
   const download = loadEditorModule("download", modules, globals);
   const server = loadEditorModule("server", modules, globals);
-  const context = { extension: { packageJSON: { version: "0.1.0" } }, globalStorageUri: { fsPath: directory } };
+  const context = { extension: { packageJSON: { version: "0.3.0" } }, globalStorageUri: { fsPath: directory } };
   return { directory, requests, download, server, context };
 }
-const releaseUrl = "https://github.com/johnclyde/venticorn/releases/download/v0.1.0/venticorn-v0.1.0-linux-x64";
+const releaseUrl = "https://github.com/VentiMath/venticorn/releases/download/v0.3.0/venticorn-v0.3.0-linux-x64";
 
 test("release redirects install one complete file and the versioned cache avoids repeat downloads", async (t) => {
   const f = fixture(t, [
@@ -71,7 +71,7 @@ test("unpublished assets report a local build fallback without leaving an execut
 });
 
 test("redirects are HTTPS, restricted to release hosts, and bounded", async (t) => {
-  for (const location of ["http://github.com/johnclyde/venticorn/releases/download/x/y", "https://example.com/server", "https://github.com/other/project/releases/download/x/y", "https://github.com:444/johnclyde/venticorn/releases/download/x/y"]) {
+  for (const location of ["http://github.com/VentiMath/venticorn/releases/download/x/y", "https://example.com/server", "https://github.com/other/project/releases/download/x/y", "https://github.com:444/VentiMath/venticorn/releases/download/x/y"]) {
     const f = fixture(t, [{ status: 302, headers: { location } }]);
     await assert.rejects(f.download.downloadServer(releaseUrl, path.join(f.directory, "server")), /allowed GitHub HTTPS/);
     assert.equal(f.requests.length, 1);
@@ -133,7 +133,7 @@ test("download progress handles known and unknown sizes without duplicate transf
     let windows = 0;
     const progress = async (asset, download) => {
       windows++;
-      assert.equal(asset, "venticorn-v0.1.0-linux-x64");
+      assert.equal(asset, "venticorn-v0.3.0-linux-x64");
       await download((received, total) => reports.push({ received, total }));
     };
     const [first, second] = await Promise.all([

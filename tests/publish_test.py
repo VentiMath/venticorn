@@ -24,11 +24,17 @@ class ReleaseAssetsTest(unittest.TestCase):
         (self.root / "VERSION").write_text("0.1.0\n")
         package = self.root / "vscode/extension/package.json"
         package.parent.mkdir(parents=True)
-        manifest = {"name": "venticorn-extension", "version": "0.1.0", "publisher": "johnclyde"}
+        manifest = {"name": "venticorn-extension", "version": "0.1.0", "publisher": "ventimath"}
         package.write_text(json.dumps(manifest))
         package.with_name("package-lock.json").write_text(json.dumps({**manifest, "packages": {"": manifest}}))
-        (self.root / "Cargo.toml").write_text('[package]\nname = "venticorn"\nversion = "0.1.0"\n')
-        (self.root / "Cargo.lock").write_text('[[package]]\nname = "venticorn"\nversion = "0.1.0"\n')
+        lock = ""
+        for directory, name in [(".", "venticorn"), ("crates/project", "venticorn-project")]:
+            cargo = self.root / directory / "Cargo.toml"
+            cargo.parent.mkdir(parents=True, exist_ok=True)
+            metadata = f'name = "{name}"\nversion = "0.1.0"\n'
+            cargo.write_text("[package]\n" + metadata)
+            lock += "[[package]]\n" + metadata
+        (self.root / "Cargo.lock").write_text(lock)
         for platform, target, suffix in publish.PLATFORMS:
             binary = self.root / "target" / target / "release" / ("venticorn" + suffix)
             binary.parent.mkdir(parents=True)
@@ -40,7 +46,7 @@ class ReleaseAssetsTest(unittest.TestCase):
         self.vsix = self.root / "files/release/venticorn-extension-0.1.0.vsix"
         self.write_vsix()
 
-    def write_vsix(self, version="0.1.0", publisher="johnclyde", identity_version=None):
+    def write_vsix(self, version="0.1.0", publisher="ventimath", identity_version=None):
         self.vsix.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(self.vsix, "w") as archive:
             archive.writestr("extension/package.json", json.dumps({"name": "venticorn-extension", "version": version, "publisher": publisher}))
@@ -52,7 +58,7 @@ class ReleaseAssetsTest(unittest.TestCase):
         run.assert_called_once()
         command = run.call_args.args[0]
         self.assertEqual(command[:-4], [
-            "gh", "release", "create", "v0.1.0", "--repo", "johnclyde/venticorn",
+            "gh", "release", "create", "v0.1.0", "--repo", "VentiMath/venticorn",
             "--verify-tag", "--draft", "--title", "v0.1.0", "--notes", "Venticorn v0.1.0",
         ])
         self.assertTrue(run.call_args.kwargs["check"])
@@ -107,9 +113,9 @@ class ReleaseAssetsTest(unittest.TestCase):
     def test_upload_uses_explicit_repository_without_clobber(self):
         with patch.object(publish.subprocess, "run") as run:
             publish.publish(self.root, "upload")
-        self.assertEqual(run.call_args_list[0].args[0], ["gh", "release", "view", "v0.1.0", "--repo", "johnclyde/venticorn"])
+        self.assertEqual(run.call_args_list[0].args[0], ["gh", "release", "view", "v0.1.0", "--repo", "VentiMath/venticorn"])
         upload = run.call_args_list[1].args[0]
-        self.assertEqual(upload[:6], ["gh", "release", "upload", "v0.1.0", "--repo", "johnclyde/venticorn"])
+        self.assertEqual(upload[:6], ["gh", "release", "upload", "v0.1.0", "--repo", "VentiMath/venticorn"])
         self.assertEqual(len(upload[6:]), 4)
         self.assertNotIn("--clobber", upload)
 

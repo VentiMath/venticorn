@@ -48,8 +48,12 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(version.update_version(self.root, "12.34.56"), "12.34.56")
         self.assertEqual(version.update_version(self.root), "12.34.56")
         after = version.tomllib.loads((self.root / "Cargo.lock").read_text())
-        self.assertEqual([p for p in before['package'] if p['name'] != 'venticorn'],
-                         [p for p in after['package'] if p['name'] != 'venticorn'])
+        for package in before["package"]:
+            if package["name"] in {"venticorn", "venticorn-project"}:
+                package["version"] = "12.34.56"
+        self.assertEqual(before, after)
+        project = version.tomllib.loads((self.root / "crates/project/Cargo.toml").read_text())
+        self.assertEqual(project["package"]["version"], "12.34.56")
         npm_after = json.loads((self.root / "vscode/extension/package-lock.json").read_text())
         self.assertEqual({k: v for k, v in npm_before['packages'].items() if k},
                          {k: v for k, v in npm_after['packages'].items() if k})
@@ -72,6 +76,15 @@ class VersionTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "disagree"):
                     version.update_version(self.root, "bump")
                 self.assertEqual(before, self.contents())
+
+    def test_project_version_mismatch_stops_before_writing(self):
+        path = self.root / "crates/project/Cargo.toml"
+        current = version.update_version(self.root)
+        path.write_text(path.read_text().replace(f'version = "{current}"', 'version = "98.76.54"', 1))
+        before = self.contents()
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            version.update_version(self.root, "bump")
+        self.assertEqual(before, self.contents())
 
     def test_bump_refuses_inconsistent_input_before_writing(self):
         (self.root / "VERSION").write_text("98.76.54\n")
