@@ -13,7 +13,6 @@ doctest = false
 [features]
 default = ["onnx"]
 onnx = ["dep:ort"]
-ebr = []
 gtf = []
 validate = []
 
