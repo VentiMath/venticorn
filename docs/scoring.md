@@ -109,3 +109,5 @@ Run the comparison from the repository root with
 test and use a fresh output directory for each comparison.
 
 Use python3 scripts/eval-policy-wins.py --help for the log comparison. Compare only complete runs on identical goal sets.
+
+Pass --policy model --model candidate.onnx for an external scorer. Keep candidate.features.json next to it. Use --case candidate=model:candidate.onnx to include it in a suite.
