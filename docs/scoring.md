@@ -111,3 +111,5 @@ test and use a fresh output directory for each comparison.
 Use python3 scripts/eval-policy-wins.py --help for the log comparison. Compare only complete runs on identical goal sets.
 
 Pass --policy model --model candidate.onnx for an external scorer. Keep candidate.features.json next to it. Use --case candidate=model:candidate.onnx to include it in a suite.
+
+The project engine checks the embedded model against the catalog at load time. Custom models still require an adjacent feature contract.
