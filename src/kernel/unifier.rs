@@ -1070,8 +1070,12 @@ impl ScopedUnifier<'_> {
         pattern: super::type_expression::TypeView<'_>,
     ) -> Result<bool, &'static str> {
         let actual = t.type_expression(self.input(scope)?, self.kernel)?;
-        super::type_match::TypeMatch::new(self.kernel.type_store())
-            .unify((Scope::OUTPUT, pattern), (scope, actual.view()))
+        let store = self.kernel.type_store();
+        store.check_type_expression(pattern)?;
+        store.check_type_expression(actual.view())?;
+        // An input's type belongs to its declaration. Only the open
+        // annotation may be specialized, including under applications.
+        Ok(super::type_match::TypeMatch::new(store).specializes(pattern, actual.view()))
     }
 }
 #[test]
