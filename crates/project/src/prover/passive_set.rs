@@ -768,6 +768,16 @@ impl PassiveSet {
         self.push_batch(new_steps, kernel_context)
     }
 
+    /// A cheap hint for the search order. Contradictions still go through
+    /// the normal insertion checks, including inhabitance of both contexts.
+    pub(super) fn has_opposite(&self, literal: &Literal) -> bool {
+        self.singles
+            .get(&(literal.left.clone(), literal.right.clone()))
+            .is_some_and(|&(positive, id)| {
+                positive != literal.positive && self.clauses[id].is_some()
+            })
+    }
+
     pub fn get_contradiction(&self) -> Option<Vec<ProofStep>> {
         match self.contradiction {
             None => None,

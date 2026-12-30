@@ -921,6 +921,14 @@ impl Prover {
             module_id,
         );
         if !shallow_only && self.passive_set.uses_embedded_model() {
+            if let Some(step) =
+                self.active_set
+                    .closing_goal_rewrite(activated_id, kernel_context, |lit| {
+                        self.passive_set.has_opposite(lit)
+                    })
+            {
+                generated_steps.push(step);
+            }
             self.active_set.ground_resolved_disequality(
                 activated_id,
                 &mut generated_steps,
