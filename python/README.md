@@ -22,3 +22,5 @@ The adjacent .features.json file records the order expected by a trained model.
 Pass .jsonl.gz files directly to the trainer for compressed traces.
 
 The project suite writes .jsonl.zst. Pass compressed files directly to the trainer and keep their .meta.json files alongside them.
+
+Use python -m venticorn_training.shard_cli with trace paths and --out to write a new shard directory. Pass the directory to the trainer in place of the individual traces.
