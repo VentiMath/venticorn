@@ -2291,8 +2291,9 @@ impl CertificateStore {
 
 /// A collection of certificates designed to be consumed, not necessarily in linear order.
 pub struct CertificateWorklist {
-    /// The underlying certificates. This doesn't change.
-    store: CertificateStore,
+    /// Stable indexes let a successful check move out its certificate
+    /// without shifting other candidates for the same goal.
+    certs: Vec<Option<Certificate>>,
 
     /// A mapping from goal name to the indices of all certificates with that goal name
     /// left in the store.
@@ -2313,7 +2314,7 @@ impl CertificateWorklist {
         }
 
         CertificateWorklist {
-            store,
+            certs: store.certs.into_iter().map(Some).collect(),
             indexes_for_goal,
         }
     }
@@ -2326,7 +2327,17 @@ impl CertificateWorklist {
 
     /// Get a certificate by its index
     pub fn get_cert(&self, index: usize) -> Option<&Certificate> {
-        self.store.certs.get(index)
+        self.certs.get(index)?.as_ref()
+    }
+
+    /// Move a checked certificate into the next cache. Failed candidates
+    /// stay available for later obligations that share the same name.
+    pub(crate) fn take_checked(&mut self, index: usize) -> Certificate {
+        let cert = self.certs[index]
+            .take()
+            .expect("checked an absent certificate");
+        self.remove(&cert.goal, index);
+        cert
     }
 
     /// Remove a specific index for a goal from the worklist
@@ -2349,8 +2360,27 @@ impl CertificateWorklist {
         self.indexes_for_goal
             .values()
             .flat_map(|indexes| indexes.iter())
-            .filter_map(move |&index| self.store.certs.get(index))
+            .filter_map(move |&index| self.get_cert(index))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn taking_a_checked_certificate_preserves_other_candidates() {
+    let make = |name: &str| Certificate {
+        goal: name.to_owned(),
+        proof: ProofTrace { steps: vec![] },
+    };
+    let mut work = CertificateWorklist::new(CertificateStore {
+        certs: vec![make("same"), make("other"), make("same")],
+    });
+    assert_eq!(work.take_checked(2), make("same"));
+    assert!(work.get_cert(2).is_none());
+    assert_eq!(work.get_indexes("same"), &[0]);
+    assert_eq!(work.get_indexes("other"), &[1]);
+    assert_eq!(work.unused(), 2);
+    assert_eq!(work.take_checked(0), make("same"));
+    assert_eq!(work.iter_unused().collect::<Vec<_>>(), vec![&make("other")]);
 }
 
 /// Emits named witness steps directly in the certificate stream.

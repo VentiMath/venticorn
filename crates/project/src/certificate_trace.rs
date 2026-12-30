@@ -28,6 +28,7 @@ pub struct ProofTrace {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct TraceStep {
     #[serde(rename = "r", default, skip_serializing_if = "TraceRule::is_claim")]
     pub rule: TraceRule,
