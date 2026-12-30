@@ -789,6 +789,23 @@ impl Prover {
             return true;
         }
 
+        // Keep cheap contractions eager. Once the opening search is over
+        // (or its queue runs dry), resume one broad rule at a time so the
+        // cancellation and time checks still run between patterns.
+        let defer = !shallow_only
+            && self.passive_set.uses_embedded_model()
+            && self.nonfactual_activations < 500
+            && !self.passive_set.is_empty();
+        self.active_set.defer_expansions(defer);
+        if !defer && self.active_set.has_deferred_expansions() {
+            let steps = self.active_set.resume_expansion(kernel_context);
+            self.search_stats.active_inference_time_secs +=
+                activation_start.elapsed().as_secs_f64();
+            let done = self.process_generated(steps, kernel_context, shallow_only);
+            self.search_stats.activation_time_secs += activation_start.elapsed().as_secs_f64();
+            return done;
+        }
+
         let next_step = if shallow_only {
             self.passive_set
                 .pop_shallow_entry()
@@ -905,9 +922,17 @@ impl Prover {
         );
         self.search_stats.active_inference_time_secs +=
             active_inference_start.elapsed().as_secs_f64();
-        self.search_stats.record_generated_batch(&generated_steps);
         assert_eq!(activated_id, alt_activated_id);
+        self.process_generated(generated_steps, kernel_context, shallow_only)
+    }
 
+    fn process_generated(
+        &mut self,
+        generated_steps: Vec<ProofStep>,
+        kernel_context: &mut KernelContext,
+        shallow_only: bool,
+    ) -> bool {
+        self.search_stats.record_generated_batch(&generated_steps);
         let mut new_steps = vec![];
         let active_simplification_start = std::time::Instant::now();
         for step in generated_steps {
@@ -1121,7 +1146,7 @@ impl Prover {
             if let Some(outcome) = self.check_shallow_frontier(shallow_only, kernel_context) {
                 return self.finish_search(outcome);
             }
-            if self.passive_set.is_empty() {
+            if self.passive_set.is_empty() && !self.active_set.has_deferred_expansions() {
                 return self.finish_search(Outcome::Exhausted);
             }
             if self.nonfactual_activations >= activation_limit {
@@ -1409,6 +1434,32 @@ mod tests {
         assert!(formatted.contains("by resolution:"));
         assert!(formatted.contains("using clause 0 as long resolver:\n        "));
         assert!(formatted.contains("using clause 1 as short resolver:\n        "));
+    }
+
+    #[test]
+    fn search_resumes_broad_patterns_before_exhaustion() {
+        let mut ctx = KernelContext::new();
+        ctx.parse_constant("g0", "Bool -> Bool");
+        let step = ProofStep::mock_from_clause(ctx.parse_clause("g0(x0) = x0", &["Bool"]));
+        let mut prover = Prover::new(vec![]);
+        prover.active_set.defer_expansions(true);
+        prover.active_set.activate(
+            step,
+            &mut ctx,
+            &mut prover.witness_registry,
+            ModuleId::default(),
+        );
+        assert!(prover.active_set.has_deferred_expansions());
+        assert!(prover.passive_set.is_empty());
+        let outcome = prover.search_with_context(
+            ProverMode::Interactive {
+                timeout_secs: 1.0,
+                activation_limit: 10,
+            },
+            &mut ctx,
+        );
+        assert_eq!(outcome, Outcome::Exhausted);
+        assert!(!prover.active_set.has_deferred_expansions());
     }
 
     #[test]

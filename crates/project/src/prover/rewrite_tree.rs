@@ -474,6 +474,16 @@ impl RewriteTree {
         literal: &Literal,
         local_context: &LocalContext,
     ) {
+        self.insert_forward(pattern_id, literal, local_context);
+        self.insert_reverse(pattern_id, literal, local_context);
+    }
+
+    pub(super) fn insert_forward(
+        &mut self,
+        pattern_id: usize,
+        literal: &Literal,
+        local_context: &LocalContext,
+    ) {
         // Already normalized
         self.insert_terms(
             pattern_id,
@@ -482,7 +492,14 @@ impl RewriteTree {
             true,
             local_context,
         );
+    }
 
+    pub(super) fn insert_reverse(
+        &mut self,
+        pattern_id: usize,
+        literal: &Literal,
+        local_context: &LocalContext,
+    ) {
         if !literal.right.is_true() {
             let (mut right, mut left, reversed_context) =
                 literal.normalized_reversed(local_context);

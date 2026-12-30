@@ -76,6 +76,12 @@ pub struct ActiveSet {
     // A data structure to do the mechanical rewriting of subterms.
     rewrite_tree: RewriteTree,
 
+    // A variable-headed reverse rule can match almost any term, including
+    // applications whose function is itself a substitution. Defer matching
+    // and indexing that direction together. The forward rule stays live.
+    defer_expansions: bool,
+    deferred_expansions: Vec<usize>,
+
     // Active proof steps that establish a type is inhabited. The key is the
     // normalized type term together with the context needed to typecheck it.
     inhabited_sources: HashMap<(Term, LocalContext), usize>,
@@ -254,6 +260,8 @@ impl ActiveSet {
             subterm_map: HashMap::new(),
             subterm_unifier: FingerprintUnifier::new(),
             rewrite_tree: RewriteTree::new(),
+            defer_expansions: false,
+            deferred_expansions: Vec::new(),
             inhabited_sources: HashMap::new(),
         }
     }
@@ -949,11 +957,55 @@ impl ActiveSet {
         output: &mut Vec<ProofStep>,
         kernel_context: &KernelContext,
     ) {
+        self.match_rewrite_pattern(
+            pattern_id,
+            pattern_step,
+            output,
+            kernel_context,
+            [true, false],
+        );
+    }
+
+    pub(super) fn defer_expansions(&mut self, enabled: bool) {
+        self.defer_expansions = enabled;
+    }
+
+    pub(super) fn has_deferred_expansions(&self) -> bool {
+        !self.deferred_expansions.is_empty()
+    }
+
+    pub(super) fn resume_expansion(&mut self, kernel_context: &KernelContext) -> Vec<ProofStep> {
+        let id = self.deferred_expansions.pop().expect("pending expansion");
+        let step = self.get_step(id).clone();
+        let mut output = Vec::new();
+        // Match targets already seen, then index the pattern for future targets.
+        self.match_rewrite_pattern(id, &step, &mut output, kernel_context, [false]);
+        self.rewrite_tree.insert_reverse(
+            id,
+            &step.clause.literals[0],
+            step.clause.get_local_context(),
+        );
+        output
+    }
+
+    fn match_rewrite_pattern(
+        &mut self,
+        pattern_id: usize,
+        pattern_step: &ProofStep,
+        output: &mut Vec<ProofStep>,
+        kernel_context: &KernelContext,
+        directions: impl IntoIterator<Item = bool>,
+    ) {
         assert!(pattern_step.clause.len() == 1);
         let pattern_literal = &pattern_step.clause.literals[0];
         assert!(pattern_literal.positive);
 
-        for (forwards, s, t) in pattern_literal.both_term_pairs() {
+        for forwards in directions {
+            let (s, t) = if forwards {
+                (&pattern_literal.left, &pattern_literal.right)
+            } else {
+                (&pattern_literal.right, &pattern_literal.left)
+            };
             if s.is_true() {
                 // Don't rewrite from "true"
                 continue;
@@ -1770,15 +1822,25 @@ impl ActiveSet {
 
         // Using the literal as a rewrite pattern.
         if literal.positive && !activated_step.rule.is_rewrite() {
-            // The activated step could be used as a rewrite pattern immediately.
-            self.activate_rewrite_pattern(activated_id, &activated_step, output, kernel_context);
-
-            // Index it so that it can be used as a rewrite pattern in the future.
-            self.rewrite_tree.insert_literal(
-                activated_id,
-                literal,
-                activated_step.clause.get_local_context(),
-            );
+            let context = activated_step.clause.get_local_context();
+            if self.defer_expansions
+                && matches!(literal.right.get_head_atom(), Atom::FreeVariable(_))
+            {
+                self.match_rewrite_pattern(
+                    activated_id,
+                    activated_step,
+                    output,
+                    kernel_context,
+                    [true],
+                );
+                self.rewrite_tree
+                    .insert_forward(activated_id, literal, context);
+                self.deferred_expansions.push(activated_id);
+            } else {
+                self.activate_rewrite_pattern(activated_id, activated_step, output, kernel_context);
+                self.rewrite_tree
+                    .insert_literal(activated_id, literal, context);
+            }
         }
 
         self.literal_set.insert(
@@ -1892,6 +1954,50 @@ mod tests {
             synthetic_witnesses,
             ModuleId::default(),
         )
+    }
+
+    #[test]
+    fn broad_reverse_rewrites_resume_once_in_either_activation_order() {
+        for pattern_first in [true, false] {
+            let mut kctx = KernelContext::new();
+            kctx.parse_constant("g0", "Bool -> Bool")
+                .parse_constants(&["c0", "c1", "c2", "c3"], "Bool");
+            let mut witnesses = WitnessRegistry::new();
+            let mut set = ActiveSet::new();
+            set.defer_expansions(true);
+            let pattern = ProofStep::mock_from_clause(kctx.parse_clause("g0(x0) = x0", &["Bool"]));
+            let mut target = ProofStep::mock("c0 = c1", &kctx);
+            target.truthiness = Truthiness::Hypothetical;
+            let steps = if pattern_first {
+                [pattern, target]
+            } else {
+                [target, pattern]
+            };
+            let backward = kctx.parse_clause("g0(c0) = c1", &[]);
+            for step in steps {
+                let (_, generated) = activate_test(&mut set, step, &mut kctx, &mut witnesses);
+                assert!(generated.iter().all(|s| s.clause != backward));
+            }
+            assert!(set.has_deferred_expansions());
+
+            // The contraction stays live during deferral.
+            let mut next = ProofStep::mock("g0(c2) = c1", &kctx);
+            next.truthiness = Truthiness::Hypothetical;
+            let (_, generated) = activate_test(&mut set, next, &mut kctx, &mut witnesses);
+            assert!(generated
+                .iter()
+                .any(|s| s.clause == kctx.parse_clause("c2 = c1", &[])));
+            let resumed = set.resume_expansion(&kctx);
+            assert_eq!(resumed.iter().filter(|s| s.clause == backward).count(), 1);
+            assert!(!set.has_deferred_expansions());
+
+            // A previously unseen subterm must use the restored index.
+            let mut later = ProofStep::mock("c0 = c3", &kctx);
+            later.truthiness = Truthiness::Hypothetical;
+            let (_, generated) = activate_test(&mut set, later, &mut kctx, &mut witnesses);
+            let expected = kctx.parse_clause("c0 = g0(c3)", &[]);
+            assert_eq!(generated.iter().filter(|s| s.clause == expected).count(), 1);
+        }
     }
 
     #[test]
