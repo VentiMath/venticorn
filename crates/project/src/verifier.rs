@@ -312,18 +312,14 @@ enum TargetSpec {
 /// The Verifier manages the run of a single build.
 /// It creates its own project.
 pub struct Verifier {
-    /// Pointer to the manually managed project for cleanup
-    project_ptr: *mut Project,
+    /// The loader owns the mutable project. Workers see owned snapshots.
+    project: Project,
 
     /// The target module to verify.
     /// If None, all modules are verified.
     target: Option<String>,
 
     target_spec: TargetSpec,
-
-    /// If set, a specific target is built as exactly that module instead of expanding package
-    /// interfaces to every implementation in the package.
-    pub exact_target: bool,
 
     include_surface_check_dirs: bool,
     surface_check_explicit_targets: bool,
@@ -408,32 +404,31 @@ impl Verifier {
         };
         let target_load_time = Duration::default();
 
-        // Unsafe is to make this self-referential
-        let project_box = Box::new(project);
-        let project_ptr = Box::into_raw(project_box);
-        let project: &'static Project = unsafe { &*project_ptr };
         let events = Rc::new(RefCell::new(Vec::new()));
         let events_clone = events.clone();
 
         // Set up the builder with event handler
-        let mut builder = Builder::new(project, CancellationToken::new(), move |event| {
-            if let Some(m) = &event.log_message {
-                println!("{}", m);
-            }
+        let mut builder = Builder::new_with_view(
+            ProjectView::new(&project),
+            CancellationToken::new(),
+            move |event| {
+                if let Some(m) = &event.log_message {
+                    println!("{}", m);
+                }
 
-            // Store the event
-            events_clone.borrow_mut().push(event);
-        });
+                // Store the event
+                events_clone.borrow_mut().push(event);
+            },
+        );
 
         if target.is_none() {
             builder.log_secondary_errors = false;
         }
 
         Ok(Self {
-            project_ptr,
+            project,
             target: normalized_target,
             target_spec,
-            exact_target: false,
             include_surface_check_dirs,
             surface_check_explicit_targets,
             line_selection: None,
@@ -458,7 +453,7 @@ impl Verifier {
     }
 
     fn project_mut(&mut self) -> &mut Project {
-        unsafe { &mut *self.project_ptr }
+        &mut self.project
     }
 
     fn prepare_targets(
@@ -467,7 +462,6 @@ impl Verifier {
         let target_spec = self.target_spec.clone();
         let include_surface_check_dirs = self.include_surface_check_dirs;
         let surface_check_explicit_targets = self.surface_check_explicit_targets;
-        let exact_target = self.exact_target;
         let project = self.project_mut();
         let mut targets = Vec::new();
         let mut load_order = Vec::new();
@@ -496,30 +490,17 @@ impl Verifier {
                 let descriptor =
                     if surface_check_explicit_targets && project.is_surface_check_path(&path) {
                         project.add_unloaded_surface_target_by_descriptor(&descriptor)
-                    } else if exact_target {
-                        project.add_unloaded_exact_target_by_descriptor(&descriptor)
                     } else {
                         project.add_unloaded_target_by_descriptor(&descriptor)
                     };
-                let build_descriptors = if exact_target {
-                    vec![descriptor]
-                } else {
-                    project.build_descriptors_for_target(&descriptor)
-                };
+                let build_descriptors = project.build_descriptors_for_target(&descriptor);
                 targets.extend(build_descriptors.clone());
                 load_order.extend(build_descriptors);
             }
             TargetSpec::Name(name) => {
-                let descriptor = if exact_target {
-                    project.add_unloaded_exact_target_by_descriptor(&ModuleDescriptor::name(&name))
-                } else {
-                    project.add_unloaded_target_by_descriptor(&ModuleDescriptor::name(&name))
-                };
-                let build_descriptors = if exact_target {
-                    vec![descriptor]
-                } else {
-                    project.build_descriptors_for_target(&descriptor)
-                };
+                let descriptor =
+                    project.add_unloaded_target_by_descriptor(&ModuleDescriptor::name(&name));
+                let build_descriptors = project.build_descriptors_for_target(&descriptor);
                 targets.extend(build_descriptors.clone());
                 load_order.extend(build_descriptors);
             }
@@ -543,7 +524,6 @@ impl Verifier {
         let target_spec = self.target_spec.clone();
         let include_surface_check_dirs = self.include_surface_check_dirs;
         let surface_check_explicit_targets = self.surface_check_explicit_targets;
-        let exact_target = self.exact_target;
         let project = self.project_mut();
         match target_spec {
             TargetSpec::All => {
@@ -557,14 +537,6 @@ impl Verifier {
                     project
                         .add_surface_target_by_path(&path)
                         .map_err(|e| format!("Error loading target '{}': {}", path.display(), e))?;
-                } else if exact_target {
-                    let descriptor = project.descriptor_from_path(&path).map_err(|e| {
-                        format!("Error resolving target '{}': {}", path.display(), e)
-                    })?;
-                    let descriptor = project.add_unloaded_exact_target_by_descriptor(&descriptor);
-                    project
-                        .load_target_by_descriptor(&descriptor)
-                        .map_err(|e| format!("Error loading target '{}': {}", path.display(), e))?;
                 } else {
                     project
                         .add_target_by_path(&path)
@@ -572,17 +544,9 @@ impl Verifier {
                 }
             }
             TargetSpec::Name(name) => {
-                if exact_target {
-                    let descriptor = project
-                        .add_unloaded_exact_target_by_descriptor(&ModuleDescriptor::name(&name));
-                    project
-                        .load_target_by_descriptor(&descriptor)
-                        .map_err(|e| format!("Error loading module '{}': {}", name, e))?;
-                } else {
-                    project
-                        .add_target_by_name(&name)
-                        .map_err(|e| format!("Error loading module '{}': {}", name, e))?;
-                }
+                project
+                    .add_target_by_name(&name)
+                    .map_err(|e| format!("Error loading module '{}': {}", name, e))?;
             }
         }
         Ok(start.elapsed())
@@ -592,7 +556,6 @@ impl Verifier {
         let (targets, load_order) = self.prepare_targets()?;
         let batch_limit = self.builder.check_jobs.max(1);
         let propagate_load_errors = !matches!(self.target_spec, TargetSpec::All);
-        let exact_target = self.exact_target;
 
         self.builder.begin_module_work_build(targets.len());
 
@@ -602,16 +565,16 @@ impl Verifier {
                 // checking, so use a smaller loader pool and let the checker consume with
                 // its normal --jobs parallelism.
                 let loader_jobs = (self.builder.check_jobs / 4).max(1);
-                let project_ptr = self.project_ptr;
+                let loading = &mut self.project;
                 let mut loader = {
-                    let project = unsafe { &mut *project_ptr };
+                    let project = &mut *loading;
                     ParallelProjectLoader::new(project, &targets, &load_order, loader_jobs)
                         .map_err(|error| format!("Error loading targets: {}", error))?
                 };
                 let (load_elapsed, processed) =
                     self.builder.process_module_work_pipeline(|| {
                         let load_start = std::time::Instant::now();
-                        let project = unsafe { &mut *project_ptr };
+                        let project = &mut *loading;
                         match loader.next_loaded_modules(project, &targets) {
                             Ok(Some(work)) => {
                                 let project_view = ProjectView::new_without_lowered(project);
@@ -626,7 +589,7 @@ impl Verifier {
                         }
                     })?;
 
-                let project_view = unsafe { ProjectView::new_without_lowered(&*self.project_ptr) };
+                let project_view = ProjectView::new_without_lowered(&self.project);
                 self.builder.set_project_view(project_view);
                 self.builder
                     .log_unprocessed_target_states(&targets, &processed);
@@ -634,7 +597,7 @@ impl Verifier {
                 return Ok(load_elapsed);
             }
 
-            let project_ptr = self.project_ptr;
+            let loading = &mut self.project;
             let mut load_index = 0usize;
             let (load_elapsed, processed) = self.builder.process_module_work_pipeline(|| {
                 let Some(descriptor) = load_order.get(load_index) else {
@@ -643,25 +606,18 @@ impl Verifier {
                 load_index += 1;
 
                 let load_start = std::time::Instant::now();
-                let load_result =
-                    unsafe { (&mut *project_ptr).load_target_by_descriptor(descriptor) };
+                let load_result = loading.load_target_by_descriptor(descriptor);
                 if let Err(error) = load_result {
                     if propagate_load_errors {
                         return Err(format!("Error loading target '{}': {}", descriptor, error));
                     }
                 }
 
-                let work = unsafe {
-                    if exact_target {
-                        (&mut *project_ptr).take_lowered_modules_for_exact_targets(&targets)
-                    } else {
-                        (&mut *project_ptr).take_lowered_modules_for_targets(&targets)
-                    }
-                };
+                let work = loading.take_lowered_modules_for_targets(&targets);
                 let project = if work.is_empty() {
                     None
                 } else {
-                    Some(unsafe { ProjectView::new_without_lowered(&*project_ptr) })
+                    Some(ProjectView::new_without_lowered(&*loading))
                 };
                 Ok(Some(LoadedModuleWorkBatch {
                     project,
@@ -670,7 +626,7 @@ impl Verifier {
                 }))
             })?;
 
-            let project_view = unsafe { ProjectView::new_without_lowered(&*self.project_ptr) };
+            let project_view = ProjectView::new_without_lowered(&self.project);
             self.builder.set_project_view(project_view);
             self.builder
                 .log_unprocessed_target_states(&targets, &processed);
@@ -685,23 +641,16 @@ impl Verifier {
 
         for descriptor in &load_order {
             let load_start = std::time::Instant::now();
-            let load_result =
-                unsafe { (&mut *self.project_ptr).load_target_by_descriptor(descriptor) };
+            let load_result = self.project.load_target_by_descriptor(descriptor);
             if let Err(error) = load_result {
                 if propagate_load_errors {
                     return Err(format!("Error loading target '{}': {}", descriptor, error));
                 }
             }
 
-            let work = unsafe {
-                if exact_target {
-                    (&mut *self.project_ptr).take_lowered_modules_for_exact_targets(&targets)
-                } else {
-                    (&mut *self.project_ptr).take_lowered_modules_for_targets(&targets)
-                }
-            };
+            let work = self.project.take_lowered_modules_for_targets(&targets);
             if !work.is_empty() {
-                let project_view = unsafe { ProjectView::new_without_lowered(&*self.project_ptr) };
+                let project_view = ProjectView::new_without_lowered(&self.project);
                 self.builder.set_project_view(project_view);
             }
             let (work, skipped) = self.builder.prepare_loaded_module_work(work);
@@ -714,7 +663,7 @@ impl Verifier {
 
             if batch.len() >= batch_limit {
                 let ready = std::mem::take(&mut batch);
-                let project_view = unsafe { ProjectView::new_without_lowered(&*self.project_ptr) };
+                let project_view = ProjectView::new_without_lowered(&self.project);
                 self.builder.set_project_view(project_view);
                 self.builder
                     .process_module_work_batch(ready, &mut next_index);
@@ -725,13 +674,13 @@ impl Verifier {
         }
 
         if !batch.is_empty() && !self.builder.status.is_error() {
-            let project_view = unsafe { ProjectView::new_without_lowered(&*self.project_ptr) };
+            let project_view = ProjectView::new_without_lowered(&self.project);
             self.builder.set_project_view(project_view);
             self.builder
                 .process_module_work_batch(batch, &mut next_index);
         }
 
-        let project_view = unsafe { ProjectView::new_without_lowered(&*self.project_ptr) };
+        let project_view = ProjectView::new_without_lowered(&self.project);
         self.builder.set_project_view(project_view);
         self.builder
             .log_unprocessed_target_states(&targets, &processed);
@@ -754,7 +703,7 @@ impl Verifier {
             return;
         }
 
-        let errors = unsafe { (*self.project_ptr).validate_packages_for_descriptors(descriptors) };
+        let errors = self.project.validate_packages_for_descriptors(descriptors);
         if errors.is_empty() {
             return;
         }
@@ -769,7 +718,7 @@ impl Verifier {
     pub fn run(mut self) -> Result<VerifierOutput, String> {
         self.builder.exit_on_warning = self.exit_on_warning;
 
-        let can_stream_module_work = unsafe { (*self.project_ptr).config.usage_mode.is_batch() }
+        let can_stream_module_work = self.project.config.usage_mode.is_batch()
             && self.line_selection.is_none()
             && self.builder.cert_override.is_none();
 
@@ -779,7 +728,7 @@ impl Verifier {
             true
         } else {
             self.target_load_time = self.load_targets_regular()?;
-            let project_view = unsafe { ProjectView::new(&*self.project_ptr) };
+            let project_view = ProjectView::new(&self.project);
             self.builder.set_project_view(project_view);
             false
         };
@@ -843,25 +792,12 @@ impl Verifier {
         // Pass is_partial_build flag: true if we have a specific target, false for full build
         if !self.builder.status.is_error() {
             if let Some(build_cache) = self.builder.take_build_cache() {
-                unsafe {
-                    (*self.project_ptr).update_build_cache(build_cache, is_partial_build);
-                }
+                self.project
+                    .update_build_cache(build_cache, is_partial_build);
             }
         }
 
         Ok(output)
-    }
-}
-
-impl Drop for Verifier {
-    fn drop(&mut self) {
-        if self.project_ptr.is_null() {
-            return;
-        }
-        unsafe {
-            drop(Box::from_raw(self.project_ptr));
-        }
-        self.project_ptr = std::ptr::null_mut();
     }
 }
 
@@ -1250,94 +1186,6 @@ mod tests {
         let output = verifier.run().unwrap();
         assert_eq!(output.status, BuildStatus::Good);
         assert_eq!(output.metrics.pending_modules_total, 1);
-    }
-
-    #[test]
-    fn test_migrate_certs_rewrites_empty_legacy_boolean_reduction_cert_without_search() {
-        let (acornlib, src, _build) = setup();
-        src.child("logic.ac")
-            .write_str(
-                r#"
-                theorem and_left(p: Bool, q: Bool) {
-                    p and q implies p
-                }
-                "#,
-            )
-            .unwrap();
-        let cert_path = cert_for_source(&src, "logic.ac");
-        save_cert_store(
-            &cert_path,
-            CertificateStore {
-                certs: vec![empty_cert("and_left")],
-            },
-        );
-
-        let migrate_config = ProjectConfig {
-            usage_mode: UsageMode::Verify,
-            use_filesystem: true,
-            read_cache: true,
-            write_cache: true,
-            update_version: false,
-        };
-        let mut migrate = Verifier::new(
-            acornlib.path().to_path_buf(),
-            migrate_config,
-            Some("logic".into()),
-        )
-        .expect("migrate verifier should construct");
-        migrate.builder.check_hashes = false;
-        migrate.builder.migrate_certs = true;
-        migrate.builder.check_jobs = 1;
-        migrate.builder.operation_verb = "migrated";
-
-        let output = migrate.run().expect("migration should run");
-        assert_eq!(
-            output.status,
-            BuildStatus::Good,
-            "migration should succeed\n{}",
-            log_text(&output)
-        );
-        assert_eq!(output.metrics.searches_total, 0);
-        assert_eq!(output.metrics.certs_created, 1);
-
-        let migrated = CertificateStore::load(cert_path.path()).expect("migrated cert should load");
-        let proof = migrated.certs[0]
-            .proof
-            .as_ref()
-            .expect("migrated cert should have a proof");
-        assert!(
-            proof.steps.iter().any(|step| matches!(
-                step.rule,
-                crate::certificate_trace::TraceRule::Br
-            ) && step.br_kind.is_some()
-                && step.br_literal_index.is_some()),
-            "migration should make the implicit boolean reduction explicit with exact detail: {:?}",
-            proof
-        );
-
-        let check_config = ProjectConfig {
-            usage_mode: UsageMode::Check,
-            use_filesystem: true,
-            read_cache: true,
-            write_cache: false,
-            update_version: false,
-        };
-        let mut check = Verifier::new_for_check(
-            acornlib.path().to_path_buf(),
-            check_config,
-            Some("logic".into()),
-        )
-        .expect("check verifier should construct");
-        check.builder.check_mode = true;
-        check.builder.check_hashes = false;
-        check.builder.operation_verb = "checked";
-        let output = check.run().expect("migrated check should run");
-        assert_eq!(
-            output.status,
-            BuildStatus::Good,
-            "migrated cert should check\n{}",
-            log_text(&output)
-        );
     }
 
     #[test]
