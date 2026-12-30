@@ -50,3 +50,11 @@ skips and cache writes. Use `--reverify` for strict replay and record
 search counts separately.
 
 Measure editor initialization and two saves with `python3 -B scripts/profile-ide-save.py target/release/venticornserver path/to/src/example.ac`. The source must be in a manifest workspace. The profiler copies sources into a temporary workspace, skips saved proofs and changes only the copy. Each save reports elapsed time and completed goals, including failed goals.
+
+## Project replay timing
+
+Run venticorn check --timing on the same project with one worker and
+again with a fixed parallel worker count. Require identical certificate
+totals and zero searches. Target loading can overlap checking, so adding
+these phases overstates elapsed time. Summed checker time measures
+work across workers. Record wall time separately.
