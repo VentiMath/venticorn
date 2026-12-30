@@ -1733,6 +1733,26 @@ impl Project {
         Project::new(src_dir, build_dir, config)
     }
 
+    /// Finish cache setup after resolving the explicit check target. Resolve
+    /// package siblings exactly as the builder does, including the interface.
+    pub(crate) fn load_check_cache(
+        &mut self,
+        target: &ModuleDescriptor,
+    ) -> Result<(), ProjectError> {
+        let start = std::time::Instant::now();
+        let targets = self
+            .build_descriptors_for_target(target)
+            .into_iter()
+            .collect();
+        self.build_cache = Arc::new(BuildCache::load_selected(
+            self.src_dir.clone(),
+            Some(&targets),
+        )?);
+        self.config.read_cache = true;
+        self.cache_load_time = start.elapsed();
+        Ok(())
+    }
+
     // Create a Project where nothing can be imported.
     pub fn new_mock() -> Project {
         Self::new_mock_with_usage_mode(UsageMode::Verify)

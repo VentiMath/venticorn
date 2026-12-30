@@ -1,5 +1,5 @@
 // Modified for Venticorn.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
@@ -53,6 +53,15 @@ impl BuildCache {
     /// Load a build cache from package-local certificate and manifest files.
     /// Project checks the project format version before loading the cache.
     pub fn load(src_dir: PathBuf, _build_dir: PathBuf) -> Result<Self, ManifestError> {
+        Self::load_selected(src_dir, None)
+    }
+
+    /// A targeted check still needs the entire manifest graph, but only the
+    /// selected package's proof bodies. Other callers keep the full cache.
+    pub(crate) fn load_selected(
+        src_dir: PathBuf,
+        targets: Option<&HashSet<ModuleDescriptor>>,
+    ) -> Result<Self, ManifestError> {
         let mut cache = HashMap::new();
         let mut manifests = HashMap::new();
 
@@ -92,6 +101,9 @@ impl BuildCache {
                     else {
                         continue;
                     };
+                    if targets.is_some_and(|selected| !selected.contains(&descriptor)) {
+                        continue;
+                    }
                     if let Ok(cert_store) = CertificateStore::load(path) {
                         cache.insert(descriptor, cert_store);
                     }
