@@ -714,7 +714,7 @@ pub struct VerificationArgs {
     #[clap(long, value_name = "SECONDS")]
     timeout: Option<f32>,
 
-    /// Search afresh without loading or saving proofs.
+    /// Search afresh and check certificates without loading or saving proofs.
     #[clap(long, visible_alias = "full")]
     no_cache: bool,
 
@@ -880,7 +880,10 @@ impl VerificationArgs {
         } else {
             ProjectConfig::default()
         };
-        config.use_certs |= self.force_search || self.certs || replay;
+        // Disabling storage should preserve the default proof check. Line
+        // inspection and dataset collection need the raw search output.
+        config.use_certs |=
+            self.force_search || self.certs || replay || (self.no_cache && !search_output);
         if self.save_results {
             config.cache_policy = CachePolicy::ReadWrite;
         }
