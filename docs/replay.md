@@ -58,3 +58,11 @@ again with a fixed parallel worker count. Require identical certificate
 totals and zero searches. Target loading can overlap checking, so adding
 these phases overstates elapsed time. Summed checker time measures
 work across workers. Record wall time separately.
+
+### Boolean reductions
+
+Count exact duplicates before normalization separately from duplicates
+discovered after normalization. A reduction may introduce new witnesses.
+Only reuse evidence in the same checker context. Compare the remaining
+checker cost with clause insertion and equality processing on the same
+source and certificate files.
