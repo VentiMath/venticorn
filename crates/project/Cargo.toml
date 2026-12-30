@@ -13,6 +13,7 @@ doctest = false
 [features]
 default = ["onnx"]
 onnx = ["dep:ort"]
+ebr = []
 validate = []
 
 [dependencies]
