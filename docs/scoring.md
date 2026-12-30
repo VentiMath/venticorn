@@ -78,3 +78,11 @@ searches. The v2 trace stores the ordered feature names once in
 participated in the final proof. Choose a fresh name for each run.
 
 A .jsonl.gz suffix enables gzip compression and keeps the same metadata filename. The evaluation suite uses compression by default.
+
+## Interpreting training examples
+
+A positive label means the activated step occurs in the final proof's
+dependency closure. A negative label means it was activated but unused.
+A candidate that was never selected has no label. The numeric vector
+describes the selected clause. It cannot reconstruct the full search
+or the other candidates that were available at selection time.
