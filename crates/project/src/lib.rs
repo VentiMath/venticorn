@@ -22,6 +22,7 @@ pub mod ort_utils;
 pub mod processor;
 pub mod project;
 pub mod proof_display;
+mod proof_order;
 pub mod prover;
 pub mod simplifier;
 pub mod syntax;
