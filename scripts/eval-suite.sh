@@ -56,7 +56,9 @@ case_names=()
 case_policies=()
 case_models=()
 case_specs=()
-standard_model="tmp/models/model-20260610a.onnx"
+model_20260610a="tmp/models/model-20260610a.onnx"
+model_20260611_e20_h256_l3="tmp/models/model-20260611-e20-h256-l3.onnx"
+model_20260611_e50_h512_l3="tmp/models/model-20260611-e50-h512-l3.onnx"
 
 add_case() {
     local name="$1"
@@ -98,8 +100,10 @@ add_standard_cases() {
     add_case "legacy" "legacy"
     add_case "depth-first" "depth-first"
     add_case "legacy-no-shallow" "legacy-no-shallow"
-    if [[ -f "$standard_model" ]]; then add_case "model-20260610a" "model" "$standard_model"; fi
-    if [[ -f "$standard_model" ]]; then add_case "model-20260610a-no-shallow" "model-no-shallow" "$standard_model"; fi
+    if [[ -f "$model_20260610a" ]]; then add_case "model-20260610a" "model" "$model_20260610a"; fi
+    if [[ -f "$model_20260610a" ]]; then add_case "model-20260610a-no-shallow" "model-no-shallow" "$model_20260610a"; fi
+    if [[ -f "$model_20260611_e20_h256_l3" ]]; then add_case "model-20260611-e20-h256-l3" "model" "$model_20260611_e20_h256_l3"; fi
+    if [[ -f "$model_20260611_e50_h512_l3" ]]; then add_case "model-20260611-e50-h512-l3" "model" "$model_20260611_e50_h512_l3"; fi
 }
 
 while [[ $# -gt 0 ]]; do
@@ -204,7 +208,9 @@ write_run_metadata() {
         printf "cases="
         printf "%s " "${case_specs[@]}"
         printf "\n"
-        printf "standard_model=%s\n" "$standard_model"
+        printf "model_20260610a=%s\n" "$model_20260610a"
+        printf "model_20260611_e20_h256_l3=%s\n" "$model_20260611_e20_h256_l3"
+        printf "model_20260611_e50_h512_l3=%s\n" "$model_20260611_e50_h512_l3"
         printf "venticorn_bin=%s\n" "$venticorn_bin"
         printf "skip_build=%s\n" "${skip_build:-0}"
         printf "trace_shard_rows=%s\n" "$trace_shard_rows"
