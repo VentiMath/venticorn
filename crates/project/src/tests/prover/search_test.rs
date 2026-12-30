@@ -341,6 +341,16 @@ fn test_proving_removes_duplicates() {
 
     let c = prove(&mut p, "main", "goal");
     let proof = c.proof.unwrap();
+    // Both paths have already run the proof checker in prove().
+    #[cfg(not(feature = "onnx"))]
+    assert_proof_lines(
+        proof,
+        &[
+            "function(x0: Foo) { f(x0) }(y)",
+            "function(x0: Foo) { not f(x0) or g(x0) }(y)",
+        ],
+    );
+    #[cfg(feature = "onnx")]
     assert_proof_lines(
         proof,
         &[
@@ -392,6 +402,7 @@ fn test_proving_with_passive_resolution() {
         &[
             "function(x0: Foo) { not h(x0) or f(x0) }(y)",
             "function(x0: Foo) { g(x0) }(y)",
+            #[cfg(feature = "onnx")]
             "f(y)",
             "function(x0: Foo) { not g(x0) or not f(x0) }(y)",
         ],
@@ -561,6 +572,7 @@ fn test_proving_with_equality_factoring_basic() {
             "function(x0: Foo) { h(x0) = g(x0) }(y)",
             "h(y) != g(y) or g(y) = f(y)",
             "g(y) = f(y)",
+            #[cfg(feature = "onnx")]
             "h = g",
             "function(x0: Foo) { h(x0) != f(x0) }(y)",
         ],
@@ -606,6 +618,7 @@ fn test_proving_with_equality_factoring_mixed_forwards() {
             "function(x0: Foo) { h(x0) = g(x0) }(y)",
             "h(y) != g(y) or g(y) = f(y)",
             "g(y) = f(y)",
+            #[cfg(feature = "onnx")]
             "h = g",
             "function(x0: Foo) { h(x0) != f(x0) }(y)",
         ],
