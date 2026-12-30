@@ -32,3 +32,5 @@ Keep all positive steps when downsampling negatives. Record the sampling seed an
 ## Repeating a run
 
 Select one suite directory explicitly before conversion. Save its manifest, feature order, seed and sampling rate. Use a new destination when changing those settings. Compare validation loss and fresh search results before changing the default weights.
+
+Different queue policies and skip counts for one module and goal now stay on the same side of the training split.
