@@ -1,0 +1,582 @@
+// Modified for Venticorn.
+//! Kernel term normalization is only one part of the surface/kernel contract.
+//!
+//! Layer transitions and quote/lower roundtrip contracts are documented in `docs/lowering.md`.
+//! Normalized-form invariants are documented in `docs/normalization.md`.
+//!
+//! This file owns only the recursive, structure-preserving normalization of [`Term`]s.
+//! It must normalize every subterm of a normalized term.
+//!
+//! It does not own:
+//!
+//! - theorem lowering
+//! - proposition lowering
+//! - clause lowering
+//! - clause normalization
+//! - surface quoting or code generation
+use crate::kernel::atom::Atom;
+use crate::kernel::clause::Clause;
+use crate::kernel::literal::Literal;
+use crate::kernel::symbol::Symbol;
+use crate::kernel::term::{Decomposition, Term};
+
+fn split_symbol_application(term: &Term, symbol: Symbol, arity: usize) -> Option<Vec<Term>> {
+    let (head, args) = term.as_ref().split_application_multi()?;
+    if args.len() != arity {
+        return None;
+    }
+    match head.get_head_atom() {
+        Atom::Symbol(s) if *s == symbol => Some(args),
+        _ => None,
+    }
+}
+
+fn normalize_term_children(term: &Term) -> Term {
+    match term.as_ref().decompose() {
+        Decomposition::Atom(_) => term.clone(),
+        Decomposition::Application(function, argument) => {
+            let function = normalize_term(&function.to_owned());
+            let argument = normalize_term(&argument.to_owned());
+            function.apply(&[argument])
+        }
+        Decomposition::Pi(input, output) => {
+            let input = normalize_term(&input.to_owned());
+            let output = normalize_term(&output.to_owned());
+            Term::pi(input, output)
+        }
+        Decomposition::Lambda(input, body) => {
+            let input = normalize_term(&input.to_owned());
+            let body = normalize_term(&body.to_owned());
+            Term::lambda(input, body)
+        }
+        Decomposition::ForAll(binder_type, body) => {
+            let binder_type = normalize_term(&binder_type.to_owned());
+            let body = normalize_term(&body.to_owned());
+            Term::forall(binder_type, body)
+        }
+        Decomposition::Exists(binder_type, body) => {
+            let binder_type = normalize_term(&binder_type.to_owned());
+            let body = normalize_term(&body.to_owned());
+            Term::exists(binder_type, body)
+        }
+    }
+}
+
+fn beta_reduce_term_children(term: &Term) -> Term {
+    match term.as_ref().decompose() {
+        Decomposition::Atom(_) => term.clone(),
+        Decomposition::Application(function, argument) => {
+            let function = beta_reduce_subterms(&function.to_owned());
+            let argument = beta_reduce_subterms(&argument.to_owned());
+            function.apply(&[argument])
+        }
+        Decomposition::Pi(input, output) => {
+            let input = beta_reduce_subterms(&input.to_owned());
+            let output = beta_reduce_subterms(&output.to_owned());
+            Term::pi(input, output)
+        }
+        Decomposition::Lambda(input, body) => {
+            let input = beta_reduce_subterms(&input.to_owned());
+            let body = beta_reduce_subterms(&body.to_owned());
+            Term::lambda(input, body)
+        }
+        Decomposition::ForAll(binder_type, body) => {
+            let binder_type = beta_reduce_subterms(&binder_type.to_owned());
+            let body = beta_reduce_subterms(&body.to_owned());
+            Term::forall(binder_type, body)
+        }
+        Decomposition::Exists(binder_type, body) => {
+            let binder_type = beta_reduce_subterms(&binder_type.to_owned());
+            let body = beta_reduce_subterms(&body.to_owned());
+            Term::exists(binder_type, body)
+        }
+    }
+}
+
+fn beta_reduce_head_lambda_application(term: &Term) -> Option<Term> {
+    let Decomposition::Application(function, argument) = term.as_ref().decompose() else {
+        return None;
+    };
+    let Decomposition::Lambda(_, body) = function.decompose() else {
+        return None;
+    };
+
+    Some(body.to_owned().open_bound(&argument.to_owned()))
+}
+
+fn eta_reduce_single_lambda(term: &Term) -> Option<Term> {
+    let (_input_type, body) = term.as_ref().split_lambda()?;
+    let (function, args) = body.split_application_multi()?;
+    let (last_arg, prefix_args) = args.split_last()?;
+    if *last_arg != Term::atom(Atom::BoundVariable(0)) {
+        return None;
+    }
+    if function.references_bound(0) {
+        return None;
+    }
+    if prefix_args.iter().any(|arg| arg.references_bound(0)) {
+        return None;
+    }
+
+    Some(function.apply(prefix_args).shift_bound(1, -1))
+}
+
+fn cancel_double_negation(term: &Term) -> Option<Term> {
+    let args = split_symbol_application(term, Symbol::Not, 1)?;
+    let inner_args = split_symbol_application(&args[0], Symbol::Not, 1)?;
+    Some(inner_args[0].clone())
+}
+
+fn normalize_fully_applied_eq(term: &Term) -> Option<Term> {
+    let args = split_symbol_application(term, Symbol::Eq, 3)?;
+    let eq_type = args[0].clone();
+    let left = args[1].clone();
+    let right = args[2].clone();
+    let already_ordered = match (left.atomic_variable(), right.atomic_variable()) {
+        (Some(left_var), Some(right_var)) => left_var <= right_var,
+        _ => left <= right,
+    };
+    if already_ordered {
+        return None;
+    }
+    Some(Term::eq(eq_type, right, left))
+}
+
+/// Recursively beta-reduces head lambda applications within an arbitrary term.
+pub fn beta_reduce_subterms(term: &Term) -> Term {
+    let normalized = beta_reduce_term_children(term);
+    if let Some(reduced) = beta_reduce_head_lambda_application(&normalized) {
+        return beta_reduce_subterms(&reduced);
+    }
+    normalized
+}
+
+/// Recursively beta-reduces head lambda applications within every literal of a clause.
+pub fn beta_reduce_clause_subterms(clause: &Clause) -> Clause {
+    let literals = clause
+        .literals
+        .iter()
+        .map(|literal| Literal {
+            positive: literal.positive,
+            left: beta_reduce_subterms(&literal.left),
+            right: beta_reduce_subterms(&literal.right),
+        })
+        .collect();
+    Clause::from_literals_unnormalized(literals, clause.get_local_context())
+}
+
+/// Recursively term-normalizes every literal subterm of a clause.
+///
+/// This applies the standard kernel term normalizer to each side of each literal, without doing
+/// any clause-level cleanup such as literal deduplication or variable renumbering.
+pub fn normalize_clause_subterms(clause: &Clause) -> Clause {
+    let literals = clause
+        .literals
+        .iter()
+        .map(|literal| Literal {
+            positive: literal.positive,
+            left: normalize_term(&literal.left),
+            right: normalize_term(&literal.right),
+        })
+        .collect();
+    Clause::from_literals_unnormalized(literals, clause.get_local_context())
+}
+
+/// Recursively normalizes a kernel term.
+///
+/// This:
+/// - beta-reduces head lambda applications
+/// - eta-reduces lambdas that only forward their bound variable
+/// - cancels `not not`
+/// - orders fully applied equality terms
+/// - recurses under quantifier bodies
+/// - preserves `not`, `and`, `or`, `forall`, and `exists` structure
+///
+/// Polarity-sensitive top-level decomposition still belongs in clausification,
+/// so theorem normalization can flatten shapes like `not (a and b)` into a clause
+/// without pushing `not` through connectives everywhere.
+pub fn normalize_term(term: &Term) -> Term {
+    let normalized = normalize_term_children(term);
+    if let Some(reduced) = beta_reduce_head_lambda_application(&normalized) {
+        return normalize_term(&reduced);
+    }
+    if let Some(reduced) = eta_reduce_single_lambda(&normalized) {
+        return normalize_term(&reduced);
+    }
+    let normalized = cancel_double_negation(&normalized).unwrap_or(normalized);
+    normalize_fully_applied_eq(&normalized).unwrap_or(normalized)
+}
+
+/// Normalize a term for clause normalization while interpreting it under a target boolean polarity.
+///
+/// This is the shared polarity-aware term rewriting used by clause normalization.
+/// It pushes `not` through the built-in boolean connectives and quantifiers, while
+/// preserving the historical clause-normalization behavior.
+pub(crate) fn normalize_clause_term_with_polarity(term: &Term, positive: bool) -> Term {
+    if let Some(args) = split_symbol_application(term, Symbol::Not, 1) {
+        return normalize_clause_term_with_polarity(&args[0], !positive);
+    }
+
+    if let Some(args) = split_symbol_application(term, Symbol::And, 2) {
+        let left = normalize_clause_term_with_polarity(&args[0], positive);
+        let right = normalize_clause_term_with_polarity(&args[1], positive);
+        return if positive {
+            Term::and(left, right)
+        } else {
+            Term::or(left, right)
+        };
+    }
+
+    if let Some(args) = split_symbol_application(term, Symbol::Or, 2) {
+        let left = normalize_clause_term_with_polarity(&args[0], positive);
+        let right = normalize_clause_term_with_polarity(&args[1], positive);
+        return if positive {
+            Term::or(left, right)
+        } else {
+            Term::and(left, right)
+        };
+    }
+
+    match term.as_ref().decompose() {
+        Decomposition::ForAll(binder_type, body) => {
+            let binder_type = normalize_clause_term(&binder_type.to_owned());
+            let body = normalize_clause_term_with_polarity(&body.to_owned(), positive);
+            if positive {
+                Term::forall(binder_type, body)
+            } else {
+                Term::exists(binder_type, body)
+            }
+        }
+        Decomposition::Exists(binder_type, body) => {
+            let binder_type = normalize_clause_term(&binder_type.to_owned());
+            let body = normalize_clause_term_with_polarity(&body.to_owned(), positive);
+            if positive {
+                Term::exists(binder_type, body)
+            } else {
+                Term::forall(binder_type, body)
+            }
+        }
+        Decomposition::Atom(_) => {
+            if positive {
+                term.clone()
+            } else {
+                Term::not(term.clone())
+            }
+        }
+        Decomposition::Application(function, argument) => {
+            let function = normalize_clause_term(&function.to_owned());
+            let argument = normalize_clause_term(&argument.to_owned());
+            let rebuilt = function.apply(&[argument]);
+            let rebuilt = normalize_fully_applied_eq(&rebuilt).unwrap_or(rebuilt);
+            if positive {
+                rebuilt
+            } else {
+                Term::not(rebuilt)
+            }
+        }
+        Decomposition::Pi(input, output) => {
+            let input = normalize_clause_term(&input.to_owned());
+            let output = normalize_clause_term(&output.to_owned());
+            let rebuilt = Term::pi(input, output);
+            if positive {
+                rebuilt
+            } else {
+                Term::not(rebuilt)
+            }
+        }
+        Decomposition::Lambda(input, body) => {
+            let input = normalize_clause_term(&input.to_owned());
+            let body = normalize_clause_term(&body.to_owned());
+            let rebuilt = Term::lambda(input, body);
+            if positive {
+                rebuilt
+            } else {
+                Term::not(rebuilt)
+            }
+        }
+    }
+}
+
+/// Normalize a term for clause normalization under positive polarity.
+pub(crate) fn normalize_clause_term(term: &Term) -> Term {
+    normalize_clause_term_with_polarity(term, true)
+}
+
+/// Normalize a signed boolean term for clause normalization, possibly changing both the term
+/// and its sign.
+pub(crate) fn normalize_signed_clause_term(term: &Term, positive: bool) -> (Term, bool) {
+    if let Some(args) = split_symbol_application(term, Symbol::Not, 1) {
+        return normalize_signed_clause_term(&args[0], !positive);
+    }
+
+    if let Some(args) = split_symbol_application(term, Symbol::Or, 2) {
+        let left = normalize_clause_term_with_polarity(&args[0], false);
+        let right = normalize_clause_term_with_polarity(&args[1], false);
+        return (Term::and(left, right), !positive);
+    }
+
+    (normalize_clause_term(term), positive)
+}
+
+/// Compatibility wrapper while callers migrate to `normalize_term`.
+pub fn normalize_boolean_subterms(term: &Term) -> Term {
+    normalize_term(term)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        beta_reduce_clause_subterms, normalize_boolean_subterms, normalize_clause_subterms,
+        normalize_clause_term_with_polarity, normalize_signed_clause_term, normalize_term,
+    };
+    use crate::kernel::atom::Atom;
+    use crate::kernel::clause::Clause;
+    use crate::kernel::literal::Literal;
+    use crate::kernel::local_context::LocalContext;
+    use crate::kernel::symbol::Symbol;
+    use crate::kernel::term::Term;
+
+    #[test]
+    fn test_normalize_boolean_subterms_cancels_double_negation() {
+        let atom = Term::parse("c0");
+        let term = Term::not(Term::not(atom.clone()));
+        assert_eq!(normalize_term(&term), atom);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_beta_reduces_head_lambda_application() {
+        let body = Term::not(Term::not(Term::atom(Atom::BoundVariable(0))));
+        let term = Term::lambda(Term::bool_type(), body).apply(&[Term::parse("c0")]);
+        assert_eq!(normalize_term(&term), Term::parse("c0"));
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_beta_reduces_capture_avoiding() {
+        let term = Term::lambda(
+            Term::bool_type(),
+            Term::lambda(Term::bool_type(), Term::atom(Atom::BoundVariable(1))),
+        )
+        .apply(&[Term::parse("c0")]);
+        let expected = Term::lambda(Term::bool_type(), Term::parse("c0"));
+        assert_eq!(normalize_term(&term), expected);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_eta_reduces_simple_lambda() {
+        let term = Term::lambda(
+            Term::bool_type(),
+            Term::parse("c0").apply(&[Term::atom(Atom::BoundVariable(0))]),
+        );
+        assert_eq!(normalize_term(&term), Term::parse("c0"));
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_eta_reduces_nested_lambdas() {
+        let term = Term::lambda(
+            Term::bool_type(),
+            Term::lambda(
+                Term::bool_type(),
+                Term::parse("c0").apply(&[
+                    Term::atom(Atom::BoundVariable(1)),
+                    Term::atom(Atom::BoundVariable(0)),
+                ]),
+            ),
+        );
+        assert_eq!(normalize_term(&term), Term::parse("c0"));
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_eta_reduction_preserves_outer_binders() {
+        let term = Term::lambda(
+            Term::bool_type(),
+            Term::lambda(
+                Term::bool_type(),
+                Term::lambda(
+                    Term::bool_type(),
+                    Term::parse("c0").apply(&[
+                        Term::parse("c1").apply(&[Term::atom(Atom::BoundVariable(2))]),
+                        Term::atom(Atom::BoundVariable(1)),
+                        Term::atom(Atom::BoundVariable(0)),
+                    ]),
+                ),
+            ),
+        );
+        let expected = Term::lambda(
+            Term::bool_type(),
+            Term::parse("c0")
+                .apply(&[Term::parse("c1").apply(&[Term::atom(Atom::BoundVariable(0))])]),
+        );
+        assert_eq!(normalize_term(&term), expected);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_eta_reduction_requires_forwarding_shape() {
+        let term = Term::lambda(
+            Term::bool_type(),
+            Term::parse("c0").apply(&[
+                Term::atom(Atom::BoundVariable(0)),
+                Term::atom(Atom::BoundVariable(0)),
+            ]),
+        );
+        assert_eq!(normalize_term(&term), term);
+    }
+
+    #[test]
+    fn test_beta_reduce_clause_subterms_reduces_literal_terms() {
+        let clause = Clause::from_literals_unnormalized(
+            vec![Literal::positive(
+                Term::lambda(
+                    Term::bool_type(),
+                    Term::not(Term::not(Term::atom(Atom::BoundVariable(0)))),
+                )
+                .apply(&[Term::parse("c0")]),
+            )],
+            &LocalContext::empty(),
+        );
+
+        let reduced = beta_reduce_clause_subterms(&clause);
+
+        assert_eq!(
+            reduced,
+            Clause::from_literals_unnormalized(
+                vec![Literal::positive(Term::not(Term::not(Term::parse("c0"))))],
+                &LocalContext::empty(),
+            )
+        );
+    }
+
+    #[test]
+    fn test_normalize_clause_subterms_applies_full_term_normalization() {
+        let clause = Clause::from_literals_unnormalized(
+            vec![Literal::positive(
+                Term::lambda(
+                    Term::bool_type(),
+                    Term::not(Term::not(Term::atom(Atom::BoundVariable(0)))),
+                )
+                .apply(&[Term::parse("c0")]),
+            )],
+            &LocalContext::empty(),
+        );
+
+        let normalized = normalize_clause_subterms(&clause);
+
+        assert_eq!(
+            normalized,
+            Clause::from_literals_unnormalized(
+                vec![Literal::positive(Term::parse("c0"))],
+                &LocalContext::empty(),
+            )
+        );
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_preserves_connective_shape() {
+        let c0 = Term::parse("c0");
+        let c1 = Term::parse("c1");
+        let term = Term::not(Term::and(c0.clone(), Term::not(Term::not(c1.clone()))));
+        let expected = Term::not(Term::and(c0, c1));
+        assert_eq!(normalize_term(&term), expected);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_preserves_quantifier_heads() {
+        let bound = Term::atom(Atom::BoundVariable(0));
+        let predicate = Term::parse("c0").apply(&[bound.clone()]);
+        let term = Term::not(Term::exists(
+            Term::bool_type(),
+            Term::not(Term::not(Term::and(bound.clone(), predicate.clone()))),
+        ));
+        let expected = Term::not(Term::exists(Term::bool_type(), Term::and(bound, predicate)));
+        assert_eq!(normalize_term(&term), expected);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_recurses_under_quantifier_bodies() {
+        let bound = Term::atom(Atom::BoundVariable(0));
+        let predicate = Term::parse("c0").apply(&[bound.clone()]);
+        let term = Term::forall(
+            Term::bool_type(),
+            Term::not(Term::not(Term::and(bound.clone(), predicate.clone()))),
+        );
+        let expected = Term::forall(Term::bool_type(), Term::and(bound, predicate));
+        assert_eq!(normalize_term(&term), expected);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_recurses_inside_non_formula_terms() {
+        let term = Term::parse("c0").apply(&[Term::not(Term::not(Term::and(
+            Term::parse("c1"),
+            Term::parse("c2"),
+        )))]);
+        let expected = Term::parse("c0").apply(&[Term::and(Term::parse("c1"), Term::parse("c2"))]);
+        assert_eq!(normalize_term(&term), expected);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_leaves_other_builtins_alone() {
+        let term = Term::atom(Atom::Symbol(Symbol::Eq)).apply(&[
+            Term::bool_type(),
+            Term::not(Term::not(Term::and(Term::parse("c0"), Term::parse("c1")))),
+            Term::parse("c2"),
+        ]);
+        let expected = Term::atom(Atom::Symbol(Symbol::Eq)).apply(&[
+            Term::bool_type(),
+            Term::and(Term::parse("c0"), Term::parse("c1")),
+            Term::parse("c2"),
+        ]);
+        assert_eq!(normalize_term(&term), expected);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_orders_fully_applied_eq() {
+        let term = Term::eq(Term::bool_type(), Term::parse("c1"), Term::parse("c0"));
+        let expected = Term::eq(Term::bool_type(), Term::parse("c0"), Term::parse("c1"));
+        assert_eq!(normalize_term(&term), expected);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_orders_fully_applied_eq_free_variables() {
+        let term = Term::eq(
+            Term::bool_type(),
+            Term::new_variable(2),
+            Term::new_variable(1),
+        );
+        let expected = Term::eq(
+            Term::bool_type(),
+            Term::new_variable(1),
+            Term::new_variable(2),
+        );
+        assert_eq!(normalize_term(&term), expected);
+    }
+
+    #[test]
+    fn test_normalize_term_with_polarity_pushes_negation_through_or() {
+        let term = Term::or(Term::parse("c0"), Term::parse("c1"));
+        let expected = Term::and(Term::not(Term::parse("c0")), Term::not(Term::parse("c1")));
+        assert_eq!(normalize_clause_term_with_polarity(&term, false), expected);
+    }
+
+    #[test]
+    fn test_normalize_signed_term_rewrites_signed_or() {
+        let term = Term::or(Term::parse("c0"), Term::parse("c1"));
+        let expected = Term::and(Term::not(Term::parse("c0")), Term::not(Term::parse("c1")));
+        assert_eq!(normalize_signed_clause_term(&term, true), (expected, false));
+    }
+
+    #[test]
+    fn test_normalize_term_with_polarity_orders_fully_applied_eq() {
+        let term = Term::eq(Term::bool_type(), Term::parse("c1"), Term::parse("c0"));
+        let expected = Term::eq(Term::bool_type(), Term::parse("c0"), Term::parse("c1"));
+        assert_eq!(normalize_clause_term_with_polarity(&term, true), expected);
+    }
+
+    #[test]
+    fn test_normalize_boolean_subterms_wrapper_matches_normalize_term() {
+        let term = Term::not(Term::not(Term::eq(
+            Term::bool_type(),
+            Term::parse("c1"),
+            Term::parse("c0"),
+        )));
+        assert_eq!(normalize_boolean_subterms(&term), normalize_term(&term));
+    }
+}

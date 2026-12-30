@@ -3,3 +3,5 @@ Venticorn includes software from the Acorn project, distributed under the Apache
 Modified files carry Venticorn modification notices. Existing source attribution and component license declarations are retained.
 
 The vscode/extension/images/venticorn-assistant-* image assets are unchanged Acorn artwork, renamed for this distribution.
+
+The project engine in crates/project adapts Acorn source code and test fixtures for use inside Venticorn. The Apache License, Version 2.0 applies.

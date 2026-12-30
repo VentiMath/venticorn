@@ -94,3 +94,7 @@ required-features = ["onnx"]
 [profile.fastdev]
 inherits = "release"
 debug = true
+
+[workspace]
+members = ["crates/project"]
+resolver = "2"

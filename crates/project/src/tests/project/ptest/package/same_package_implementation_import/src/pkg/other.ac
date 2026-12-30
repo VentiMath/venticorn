@@ -1,0 +1,4 @@
+from pkg.internal import private
+
+let used: Bool = private
+let other: Bool = true

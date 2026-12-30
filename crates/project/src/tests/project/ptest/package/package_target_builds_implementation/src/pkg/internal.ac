@@ -1,0 +1,5 @@
+let public: Bool = true
+
+theorem implementation_goal {
+    false
+}
