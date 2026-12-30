@@ -3654,6 +3654,12 @@ impl<'a> TraceWriter<'a> {
         generic: bool,
         aliases: Vec<Clause>,
     ) -> Result<usize, CodeGenError> {
+        // Specializing a generic claim can simplify an if-expression
+        // before serialization. In that case the serialized premise is
+        // already the requested clause and has no remaining reduction.
+        if self.step_clauses[source_index].primary == clause {
+            return Ok(source_index);
+        }
         let br_detail = self
             .boolean_reduction_detail_for_step(source_index, &clause)
             .ok_or_else(|| {
