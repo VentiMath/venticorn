@@ -122,3 +122,67 @@ fn check_enforces_goal_names_and_trace_schema_for_files_and_overrides() {
         }
     }
 }
+
+#[test]
+fn replay_conjunction_reduced_before_unit_resolution() {
+    let project = Project::new("quantified_conjunction");
+    let source = r#"
+theorem split_forall[T](p: T -> Bool, q: T -> Bool) {
+    (forall(x: T) { p(x) and q(x) }) =
+    ((forall(x: T) { p(x) }) and (forall(x: T) { q(x) }))
+} by {
+    if forall(x: T) { p(x) and q(x) } {
+        forall(x: T) { p(x) }
+        forall(x: T) { q(x) }
+    }
+    if (forall(x: T) { p(x) }) and (forall(x: T) { q(x) }) {
+        forall(x: T) { p(x) and q(x) }
+    }
+}
+"#;
+    fs::write(project.0.join("src/example.ac"), source).unwrap();
+    let out = project.run(&["verify", "--force-search", "--save-results", "example"]);
+    assert!(out.status.success(), "{}", report(&out));
+    assert!(report(&out).contains("4/4 OK"), "{}", report(&out));
+
+    let check = ["check", "--strict", "example"];
+    let out = project.run(&check);
+    assert!(out.status.success(), "{}", report(&out));
+    assert!(
+        report(&out).contains("0 searches performed"),
+        "{}",
+        report(&out)
+    );
+
+    // A reduction cannot cite itself. Check the serialized trace in a fresh
+    // process, without trusting the generator's in-memory checker.
+    let saved = fs::read_to_string(project.0.join("src/certs/example.jsonl")).unwrap();
+    let mut certs: Vec<serde_json::Value> = saved
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    let goal = certs
+        .iter_mut()
+        .find(|c| c["goal"] == "split_forall")
+        .unwrap();
+    let steps = goal["p"].as_array_mut().unwrap();
+    let index = steps
+        .iter()
+        .position(|s| s["r"] == "br" && s["k"] == "neg_and")
+        .expect("negated conjunction reduction");
+    steps[index]["f"] = serde_json::json!([index]);
+    project.certificate(
+        &certs
+            .iter()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+    let out = project.run(&check);
+    assert_eq!(out.status.code(), Some(1), "{}", report(&out));
+    assert!(
+        report(&out).contains("0 searches performed"),
+        "{}",
+        report(&out)
+    );
+}

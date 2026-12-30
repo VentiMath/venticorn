@@ -2103,6 +2103,9 @@ impl<'a> TraceWriter<'a> {
         {
             return Ok(index);
         }
+        if let Some(index) = self.emit_reduced_resolution(&code, &clause, generic)? {
+            return Ok(index);
+        }
         // Last resort: the same reduction-witness engine that backs claim emission.
         // Boolean-reduction sources and dependency clauses can need it for the same
         // reason claims do: the clause is justified by reduction reasoning without
@@ -2177,6 +2180,59 @@ impl<'a> TraceWriter<'a> {
             "could not emit inserted clause to certificate trace: {} ({:?}){}{}",
             clause, reason, dependency_context, equality_graph_context
         )))
+    }
+
+    /// A reduction can expose a disjunct whose complement is already in the
+    /// trace. Record the reduction before resolving it, so replay sees both
+    /// premises even when the eager checker simplified them in one pass.
+    fn emit_reduced_resolution(
+        &mut self,
+        code: &str,
+        target: &Clause,
+        generic: bool,
+    ) -> Result<Option<usize>, CodeGenError> {
+        for index in (0..self.step_clauses.len()).rev() {
+            let sources = self.step_clauses[index].clone();
+            for source in sources.all() {
+                let reductions = self
+                    .shadow_checker
+                    .checker_boolean_reduction_sets(source, &self.kernel_context);
+                for reduced in reductions.into_iter().flatten() {
+                    if reduced.len() != target.len() + 1 {
+                        continue;
+                    }
+                    let Some(extras) = Self::extra_source_literals(&reduced, target) else {
+                        continue;
+                    };
+                    let complement =
+                        Clause::new(vec![extras[0].negate()], reduced.get_local_context());
+                    let Some(&unit) = self.available.get(&complement) else {
+                        continue;
+                    };
+                    let Ok((text, is_generic)) = self.serialize_clause_step(&reduced) else {
+                        continue;
+                    };
+                    let checkpoint = self.checkpoint();
+                    let step = self.push_br_step(text, index, reduced, is_generic, vec![])?;
+                    let mut premises = vec![step, unit];
+                    if self.eq_step_replays(&premises, target) {
+                        self.sort_eq_premises_for_replay(&mut premises);
+                        return self
+                            .push_step(
+                                TraceRule::Eq,
+                                code.to_owned(),
+                                premises,
+                                target.clone(),
+                                generic,
+                                vec![],
+                            )
+                            .map(Some);
+                    }
+                    self.restore(checkpoint);
+                }
+            }
+        }
+        Ok(None)
     }
 
     fn emit_multi_premise_eq_step(
