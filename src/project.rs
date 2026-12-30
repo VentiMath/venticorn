@@ -556,6 +556,14 @@ impl Project {
     }
 
     fn try_add_target(&mut self, module: &ModuleRef) -> Result<(), ImportError> {
+        self.try_add_target_in_scan(module, &mut HashSet::new())
+    }
+
+    fn try_add_target_in_scan(
+        &mut self,
+        module: &ModuleRef,
+        packages: &mut HashSet<PathBuf>,
+    ) -> Result<(), ImportError> {
         let result = self.load_module_by_ref(module);
         // Keep failed targets visible to every caller, even a build
         // started later through the boolean registration API.
@@ -564,7 +572,7 @@ impl Project {
             if matches!(self.get_module_by_id(*id), Module::Error(_)) {
                 return Ok(());
             }
-            if let Err(error) = self.add_package_targets(module) {
+            if let Err(error) = self.add_package_targets(module, packages) {
                 use crate::elaboration::ErrorSource;
                 let record = &mut self.modules[id.index()];
                 record.module_hash = None;

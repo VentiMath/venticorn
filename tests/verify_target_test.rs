@@ -7299,3 +7299,39 @@ fn export_evaluation_trace_and_keep_existing_files() {
         fs::read(f.0.join("run.meta.json")).unwrap()
     );
 }
+
+#[test]
+fn scanning_packages_checks_each_contract_and_every_member() {
+    let f = Fixture::new("scan_packages");
+    let lib = f.0.join("library");
+    fs::remove_file(lib.join("broken.ac")).unwrap();
+    for name in ["left", "right"] {
+        let dir = lib.join(name);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("interface.ac"), "theorem public { true }").unwrap();
+        fs::write(dir.join("a.ac"), "theorem public { true }").unwrap();
+        fs::write(dir.join("b.ac"), "theorem local { true }").unwrap();
+    }
+    for mode in ["--certs", "--reverify"] {
+        let out = f.run(&[mode]);
+        assert!(
+            out.status.success() && text(&out).contains("5/5 OK"),
+            "{}",
+            text(&out)
+        );
+    }
+    fs::write(lib.join("right/b.ac"), "theorem local { false }").unwrap();
+    let out = f.run(&["--no-cache"]);
+    assert!(
+        !out.status.success() && text(&out).contains("local could not be verified"),
+        "{}",
+        text(&out)
+    );
+    fs::write(lib.join("right/b.ac"), "theorem public { true }").unwrap();
+    let out = f.run(&["--no-cache"]);
+    assert!(
+        !out.status.success() && text(&out).contains("multiple implementations"),
+        "{}",
+        text(&out)
+    );
+}

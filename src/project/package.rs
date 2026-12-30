@@ -215,7 +215,11 @@ impl Project {
         Ok(paths.into_iter().collect())
     }
 
-    pub(super) fn add_package_targets(&mut self, module: &ModuleRef) -> Result<(), LoadError> {
+    pub(super) fn add_package_targets(
+        &mut self,
+        module: &ModuleRef,
+        packages: &mut HashSet<PathBuf>,
+    ) -> Result<(), LoadError> {
         if !matches!(module, ModuleRef::Name(_)) {
             return Ok(());
         }
@@ -225,6 +229,9 @@ impl Project {
         let Some(root) = self.package_root(&path) else {
             return Ok(());
         };
+        if packages.contains(root) {
+            return Ok(());
+        }
         let path = root.join("interface.ac");
         // When a member is selected, validate the public contract too.
         let root = path.parent().unwrap();
@@ -284,6 +291,7 @@ impl Project {
                 )));
             }
         }
+        packages.insert(root.to_owned());
         Ok(())
     }
 }
