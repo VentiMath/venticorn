@@ -1659,7 +1659,7 @@ pub fn run(current_dir: PathBuf, arguments: Vec<std::ffi::OsString>) {
                 ProjectConfig {
                     usage_mode: UsageMode::Ide,
                     use_filesystem: true,
-                    read_cache: false,
+                    read_cache: true,
                     write_cache: false,
                     update_version: false,
                 },
