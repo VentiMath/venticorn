@@ -818,15 +818,19 @@ fn fresh_certificate_check_writes_no_cache() {
         "theorem trivial { true }",
     )
     .unwrap();
-    let output = fixture.run(&["--certs", "--no-cache", "main"]);
-    assert_eq!(
-        text(&output).matches("reproving: main").count(),
-        1,
-        "{}",
-        text(&output)
-    );
-    assert!(output.status.success(), "{}", text(&output));
-    assert!(!fixture.0.join("library/.venticorn-cache").exists());
+    for args in [
+        &["--certs", "--no-cache", "main"][..],
+        &["--no-cache", "main"],
+        &["--full", "main"],
+    ] {
+        let output = fixture.run(args);
+        let report = text(&output);
+        assert!(output.status.success(), "{report}");
+        assert_eq!(report.matches("reproving: main").count(), 1, "{report}");
+        assert!(report.contains("1 searches performed"), "{report}");
+        assert!(report.contains("1 certificates created"), "{report}");
+        assert!(!fixture.0.join("library/.venticorn-cache").exists());
+    }
 }
 
 #[test]
