@@ -22,3 +22,7 @@ profile.json*
 !/files/models/model-20260611-e50-h512-l3.features.json
 
 !/files/models/model-20260611-e50-h512-l3.onnx
+
+!/files/models/model-20260705-consistent-h128-l3.features.json
+
+!/files/models/model-20260705-consistent-h128-l3.onnx
