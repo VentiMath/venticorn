@@ -94,3 +94,31 @@ fn bad_certificates_and_changed_goals_do_not_trigger_search() {
         report(&out)
     );
 }
+
+#[test]
+fn check_enforces_goal_names_and_trace_schema_for_files_and_overrides() {
+    let p = Project::new("strict");
+    let valid = r#"{"goal":"identity","p":[]}"#;
+    let wrong = r#"{"goal":"other","p":[]}"#;
+    let unknown = r#"{"goal":"identity","p":[{"c":"true","bogus":0}]}"#;
+    for (cert, ok) in [(valid, true), (wrong, false), (unknown, false)] {
+        p.certificate(cert);
+        for args in [
+            &["check", "--strict", "example:1"][..],
+            &["check", "--strict", "example:1", "--cert", cert],
+        ] {
+            let out = p.run(args);
+            assert_eq!(
+                out.status.code(),
+                Some(if ok { 0 } else { 1 }),
+                "{}",
+                report(&out)
+            );
+            assert!(!report(&out).contains("panicked"), "{}", report(&out));
+            assert_eq!(
+                fs::read_to_string(p.0.join("src/certs/example.jsonl")).unwrap(),
+                cert
+            );
+        }
+    }
+}

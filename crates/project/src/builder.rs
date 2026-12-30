@@ -2270,103 +2270,68 @@ impl<'a> Builder<'a> {
             return Err(BuildError::goal(goal, "was interrupted"));
         }
 
-        // If there's a cert override for single-goal verification, use it instead of the worklist
         if let Some(ref cert) = self.cert_override {
+            if cert.goal != goal.name {
+                return Err(BuildError::goal(goal, "certificate names a different goal"));
+            }
             let normalized_goal =
                 lowered_goal.ok_or_else(|| BuildError::goal(goal, "missing lowered goal"))?;
-            let goal_kernel_context = &normalized_goal.kernel_context;
             let check_start = std::time::Instant::now();
-            let result = processor.check_cert(
+            let result = processor.check_cert_with_usage(
                 cert,
                 Some(normalized_goal),
-                goal_kernel_context,
+                &normalized_goal.kernel_context,
                 self.project(),
                 bindings,
             );
-            let check_elapsed = check_start.elapsed();
-            let check_succeeded = result.is_ok();
-            self.record_cert_check(check_elapsed, check_succeeded);
-            match result {
-                Ok(_steps) => {
-                    self.metrics.goals_done += 1;
-                    self.metrics.goals_success += 1;
-                    self.log_verified(goal.first_line, goal.last_line);
-                    return Ok(());
-                }
-                Err(e) => {
-                    return Err(BuildError::goal(
-                        goal,
-                        format!("certificate override failed to verify: {}", e),
-                    ));
-                }
-            }
+            self.record_cert_check(check_start.elapsed(), result.is_ok());
+            result.map_err(|e| {
+                BuildError::goal(
+                    goal,
+                    format!("certificate override failed to verify: {}", e),
+                )
+            })?;
+            self.metrics.goals_done += 1;
+            self.metrics.goals_success += 1;
+            self.log_verified(goal.first_line, goal.last_line);
+            return Ok(());
         }
 
         if !self.print_found_proof && !self.force_search {
-            // Check for a cached cert
-            let indexes = worklist.get_indexes(&goal.name);
-            for i in indexes {
+            for &index in worklist.get_indexes(&goal.name) {
                 let normalized_goal =
                     lowered_goal.ok_or_else(|| BuildError::goal(goal, "missing lowered goal"))?;
-                let goal_kernel_context = &normalized_goal.kernel_context;
-
-                let cert = worklist.get_cert(*i).unwrap().clone();
+                let cert = worklist.get_cert(index).unwrap();
                 let check_start = std::time::Instant::now();
                 let result = processor.check_cert_with_usage(
-                    &cert,
+                    cert,
                     Some(normalized_goal),
-                    goal_kernel_context,
+                    &normalized_goal.kernel_context,
                     self.project(),
                     bindings,
                 );
-                let (cert_to_use, check_result) = match result {
-                    Ok(checked_cert) => {
-                        let cert_to_use =
-                            cert.trim_to_consumed_prefix(checked_cert.consumed_proof_steps);
-                        (cert_to_use, Ok(checked_cert.lines))
-                    }
-                    Err(e) => (cert, Err(e)),
-                };
-                let check_elapsed = check_start.elapsed();
-                let check_succeeded = check_result.is_ok();
-                self.record_cert_check(check_elapsed, check_succeeded);
-
-                match check_result {
-                    Ok(_steps) => {
+                self.record_cert_check(check_start.elapsed(), result.is_ok());
+                match result {
+                    Ok(checked) => {
                         self.metrics.certs_cached += 1;
                         self.metrics.goals_done += 1;
                         self.metrics.goals_success += 1;
                         self.log_verified(goal.first_line, goal.last_line);
-                        new_certs.push(cert_to_use);
-                        worklist.remove(&goal.name, *i);
-
+                        new_certs.push(
+                            worklist
+                                .take_checked(index)
+                                .trim_to_consumed_prefix(checked.consumed_proof_steps),
+                        );
                         return Ok(());
                     }
                     Err(e) if self.check_mode => {
-                        // In check mode, a bad cert is an error.
-                        if false {
-                            // Print a command to reproduce this failure
-                            let module_name = self
-                                .current_module
-                                .as_ref()
-                                .map(|m| m.to_string())
-                                .unwrap_or_else(|| "unknown".to_string());
-                            let external_line = goal.first_line + 1;
-                            let cert_json = serde_json::to_string(&cert_to_use).unwrap_or_default();
-                            self.log_global(format!(
-                                "To reproduce: acorn check {} --line {} --cert '{}'",
-                                module_name, external_line, cert_json
-                            ));
-                        }
                         return Err(BuildError::goal(
                             goal,
                             format!("certificate failed to verify: {}", e),
-                        ));
+                        ))
                     }
-                    Err(_) => {
-                        // The cert is bad, but maybe another one is good.
-                        // That can happen with code edits.
-                    }
+                    // After edits a later candidate for this name may still apply.
+                    Err(_) => {}
                 }
             }
         }
