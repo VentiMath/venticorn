@@ -16,3 +16,5 @@ profile.json*
 .venticorn-cache/
 
 /export/
+
+/tmp/venticorn-eval-*

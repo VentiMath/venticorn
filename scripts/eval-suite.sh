@@ -1,23 +1,30 @@
 #!/bin/bash
 # Modified for Venticorn.
 #
-# Runs the traced scoring eval suite sequentially and writes .jsonl.gz traces.
+# Runs the traced scoring eval suite sequentially.
 #
 # Examples:
 #   ./scripts/eval-suite.sh
 #   ./scripts/eval-suite.sh --out tmp/my-eval --skip-build
 #   ./scripts/eval-suite.sh --policy depth-first --policy onnx
 
-set -euo pipefail
+set -uo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project_root="$(cd "$script_dir/.." && pwd)"
 current_dir="$(pwd)"
 [[ $current_dir == $project_root ]] || { echo "Run this script from the repository root."; exit 1; }
+original_args=("$@")
 
 usage() {
     cat <<EOF
 Usage: ./scripts/eval-suite.sh [options]
+
+Runs traced evals sequentially and writes gzip-compressed JSONL traces
+under OUT/traces/*.jsonl.gz.
+
+Each run also writes OUT/manifest.txt, git state files, and updates
+tmp/venticorn-eval-latest to point at the newest run directory.
 
 Options:
   --out DIR        Output directory. Default: tmp/venticorn-eval-YYYYMMDD-HHMMSS
@@ -34,7 +41,8 @@ EOF
 }
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
-out_dir="tmp/venticorn-eval-$timestamp"
+default_out_dir="tmp/venticorn-eval-$timestamp"
+out_dir=""
 min_free_gb=20
 skip_build=""
 policies=()
@@ -48,10 +56,6 @@ while [[ $# -gt 0 ]]; do
             ;;
         --policy)
             [[ $# -ge 2 ]] || { echo "Error: --policy requires a policy name"; exit 1; }
-            case "$2" in
-                onnx|depth-first|handcrafted|onnx-no-shallow) ;;
-                *) echo "Unknown policy: $2" >&2; exit 1 ;;
-            esac
             policies+=("$2")
             shift 2
             ;;
@@ -81,16 +85,95 @@ if [[ ${#policies[@]} -eq 0 ]]; then
     policies=(onnx depth-first handcrafted onnx-no-shallow)
 fi
 
-venticorn_bin="${VENTICORN_BIN:-target/release/venticorn}"
-
-if [[ -z "$skip_build" ]]; then
-    cargo build --locked --release --bin venticorn || exit 1
+if [[ -z "$out_dir" ]]; then
+    out_dir="$default_out_dir"
+    suffix=1
+    while [[ -e "$out_dir" ]]; do
+        out_dir="$default_out_dir-$suffix"
+        suffix=$((suffix + 1))
+    done
+elif [[ -e "$out_dir" ]] && [[ -n "$(find "$out_dir" -mindepth 1 -print -quit)" ]]; then
+    echo "Error: output directory already exists and is not empty: $out_dir"
+    exit 1
 fi
 
-[[ -x "$venticorn_bin" ]] || { echo "Error: missing executable: $venticorn_bin"; exit 1; }
+venticorn_bin="${VENTICORN_BIN:-target/release/venticorn}"
 
-mkdir -p "$out_dir"
-mkdir "$out_dir/logs" "$out_dir/status" "$out_dir/traces"
+mkdir -p "$out_dir/logs" "$out_dir/status" "$out_dir/traces"
+
+out_abs="$out_dir"
+if [[ "$out_abs" != /* ]]; then
+    out_abs="$project_root/$out_abs"
+fi
+
+latest_link="$project_root/tmp/venticorn-eval-latest"
+mkdir -p "$project_root/tmp"
+if [[ -e "$latest_link" && ! -L "$latest_link" ]]; then
+    echo "Not updating latest link because it exists and is not a symlink: $latest_link"
+else
+    ln -sfn "$out_abs" "$latest_link"
+fi
+
+write_run_metadata() {
+    local phase="$1"
+    local manifest_file="$out_dir/manifest.txt"
+
+    {
+        printf "phase=%s\n" "$phase"
+        printf "created_at=%s\n" "$(date -Is)"
+        printf "project_root=%s\n" "$project_root"
+        printf "output_directory=%s\n" "$out_abs"
+        printf "latest_link=%s\n" "$latest_link"
+        printf "command="
+        printf "%q " "$0" "${original_args[@]}"
+        printf "\n"
+        printf "policies="
+        printf "%s " "${policies[@]}"
+        printf "\n"
+        printf "venticorn_bin=%s\n" "$venticorn_bin"
+        printf "skip_build=%s\n" "${skip_build:-0}"
+        printf "min_free_gb=%s\n" "$min_free_gb"
+        printf "hostname=%s\n" "$(hostname 2>/dev/null || true)"
+        printf "uname=%s\n" "$(uname -a 2>/dev/null || true)"
+        printf "cargo_version=%s\n" "$(cargo --version 2>/dev/null || true)"
+        printf "rustc_version=%s\n" "$(rustc --version 2>/dev/null || true)"
+        printf "VENTICORN_BIN_ENV=%s\n" "${VENTICORN_BIN-}"
+        printf "VENTICORN_LIBRARY_ENV=%s\n" "${VENTICORN_LIBRARY-}"
+        printf "RUST_LOG_ENV=%s\n" "${RUST_LOG-}"
+        if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            printf "git_branch=%s\n" "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+            printf "git_commit=%s\n" "$(git rev-parse HEAD 2>/dev/null || true)"
+            if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
+                printf "git_dirty=1\n"
+            else
+                printf "git_dirty=0\n"
+            fi
+        fi
+        if [[ -x "$venticorn_bin" ]]; then
+            printf "venticorn_binary_sha256=%s\n" "$(shasum -a 256 "$venticorn_bin" 2>/dev/null | awk '{ print $1 }')"
+        fi
+    } > "$manifest_file"
+
+    git status --short > "$out_dir/git-status.txt" 2>&1 || true
+    git diff > "$out_dir/git-diff.patch" 2>/dev/null || true
+    git diff --cached > "$out_dir/git-diff-staged.patch" 2>/dev/null || true
+    git submodule status > "$out_dir/git-submodule-status.txt" 2>&1 || true
+}
+
+write_run_metadata "starting"
+
+if [[ -z "$skip_build" ]]; then
+    build_log="$out_dir/logs/build.log"
+    echo "Building release binary..."
+    if ! cargo build --locked --release --bin venticorn > "$build_log" 2>&1; then
+        write_run_metadata "build-failed"
+        echo "Build failed. See $build_log"
+        exit 1
+    fi
+fi
+
+[[ -x "$venticorn_bin" ]] || { write_run_metadata "missing-binary"; echo "Error: missing executable: $venticorn_bin"; exit 1; }
+write_run_metadata "running"
 
 free_gb() {
     df -Pk "$out_dir" | awk 'NR == 2 { print int($4 / 1024 / 1024) }'
@@ -121,15 +204,15 @@ for policy in "${policies[@]}"; do
     status_file="$out_dir/status/trace-$policy.status"
     trace_file="$out_dir/traces/$policy.jsonl.gz"
 
-    echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Starting policy: $policy"
-    start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    status=0
-    "$venticorn_bin" eval --policy "$policy" --trace-out "$trace_file" --timing > "$log_file" 2>&1 || status=$?
-    end="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "[$(date -Is)] Starting policy: $policy"
+    start="$(date -Is)"
+    "$venticorn_bin" eval --policy "$policy" --trace-out "$trace_file" --timing > "$log_file" 2>&1
+    status=$?
+    end="$(date -Is)"
 
     trace_bytes=0
     if [[ -f "$trace_file" ]]; then
-        trace_bytes="$(wc -c < "$trace_file" | tr -d ' ')"
+        trace_bytes="$(stat -c '%s' "$trace_file")"
     fi
 
     {
@@ -149,7 +232,7 @@ for policy in "${policies[@]}"; do
 
     if [[ "$status" -ne 0 ]]; then
         any_failed=1
-        if grep -Eiq "No space left on device|ENOSPC|cannot (flush|create|write) trace" "$log_file"; then
+        if grep -Eiq "No space left on device|ENOSPC|could not flush trace file|could not create trace file" "$log_file"; then
             echo "Stopping after $policy because the log indicates a trace/disk write failure."
             stopped_early=1
             break
@@ -161,7 +244,7 @@ echo "Run directory:"
 du -sh "$out_dir"
 echo
 echo "Trace files:"
-du -h "$out_dir"/traces/*.jsonl.gz 2>/dev/null || true
+du -h "$out_dir"/traces/*.jsonl "$out_dir"/traces/*.jsonl.gz 2>/dev/null || true
 echo
 echo "Status files:"
 for status_file in "$out_dir"/status/*.status; do
@@ -171,11 +254,14 @@ for status_file in "$out_dir"/status/*.status; do
 done
 
 if [[ "$stopped_early" -ne 0 ]]; then
+    write_run_metadata "stopped-early"
     exit 2
 fi
 
 if [[ "$any_failed" -ne 0 ]]; then
+    write_run_metadata "completed-with-failures"
     exit 1
 fi
 
+write_run_metadata "completed"
 exit 0
