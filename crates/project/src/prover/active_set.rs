@@ -974,6 +974,83 @@ impl ActiveSet {
         !self.deferred_expansions.is_empty()
     }
 
+    /// A reverse identity such as x -> f(0, x) can close a goal in one
+    /// step even though applying it everywhere would swamp the queue.
+    /// Probe only the original concrete goal, leaving the rule deferred
+    /// for all other targets. A hit is an ordinary typed rewrite.
+    pub(super) fn closing_goal_rewrite(
+        &self,
+        id: usize,
+        kernel_context: &KernelContext,
+        has_opposite: impl Fn(&Literal) -> bool,
+    ) -> Option<ProofStep> {
+        if self.deferred_expansions.last() != Some(&id) {
+            return None;
+        }
+        let pattern = self.get_step(id);
+        let rule = &pattern.clause.literals[0];
+        let context = pattern.clause.get_local_context();
+        if !rule.right.is_variable() || context.len() != 1 {
+            return None;
+        }
+        let (target_id, target) = self.iter_steps().take(64).find(|(_, step)| {
+            step.truthiness == Truthiness::Counterfactual && step.rule.is_underlying_negated_goal()
+        })?;
+        let [goal] = target.clause.literals.as_slice() else {
+            return None;
+        };
+        if goal.has_any_variable() {
+            return None;
+        }
+        for (left, side, _) in goal.both_term_pairs() {
+            for (path, term) in side.rewritable_subterms_with_paths() {
+                if !term.is_atomic() || term.is_true() {
+                    continue;
+                }
+                let mut u = Unifier::new(3, kernel_context);
+                u.set_input_context(Scope::LEFT, context);
+                u.set_input_context(Scope::RIGHT, LocalContext::empty_ref());
+                if !u.unify(Scope::LEFT, &rule.right, Scope::RIGHT, &term) {
+                    continue;
+                }
+                let expanded = u.apply(Scope::LEFT, &rule.left);
+                if expanded.has_any_variable()
+                    || !Self::rewrite_preserves_subterm_type(
+                        &term,
+                        &expanded,
+                        LocalContext::empty_ref(),
+                        kernel_context,
+                    )
+                {
+                    continue;
+                }
+                let (candidate, _) = goal.replace_at_path(left, &path, expanded.clone());
+                if !has_opposite(&candidate) {
+                    continue;
+                }
+                let (maps, ctx) = u.into_maps_with_context();
+                let (_, map) = maps.into_iter().find(|(scope, _)| *scope == Scope::LEFT)?;
+                let step = ProofStep::rewrite(
+                    id,
+                    pattern,
+                    target_id,
+                    target,
+                    false,
+                    left,
+                    &path,
+                    &expanded,
+                    &ctx,
+                    map,
+                    kernel_context,
+                );
+                if Self::rewrite_step_is_well_typed(&step, kernel_context) {
+                    return Some(step);
+                }
+            }
+        }
+        None
+    }
+
     pub(super) fn resume_expansion(&mut self, kernel_context: &KernelContext) -> Vec<ProofStep> {
         let id = self.deferred_expansions.pop().expect("pending expansion");
         let step = self.get_step(id).clone();
@@ -2087,6 +2164,44 @@ mod tests {
             activate_test(&mut set, instance, &mut kctx, &mut witnesses);
             assert_eq!(set.graph.has_contradiction(), equal);
         }
+    }
+
+    #[test]
+    fn deferred_identity_closes_only_against_a_live_opposite() {
+        use crate::elaborator::source::{Source, SourceType};
+        use crate::prover::passive_set::PassiveSet;
+        let mut kctx = KernelContext::new();
+        kctx.parse_datatype("Value")
+            .parse_constant("g0", "Value -> Value")
+            .parse_constant("g1", "Value -> Value")
+            .parse_constants(&["c0", "c1"], "Value");
+        let mut witnesses = WitnessRegistry::new();
+        let mut set = ActiveSet::new();
+        set.defer_expansions(true);
+        let mut source = Source::mock();
+        source.source_type = SourceType::NegatedGoal;
+        let goal = ProofStep::assumption(&source, kctx.parse_clause("g1(c0) != c1", &[]));
+        let (target_id, _) = activate_test(&mut set, goal, &mut kctx, &mut witnesses);
+        let identity = ProofStep::mock_with_types("g0(x0) = x0", &["Value"], &kctx);
+        let (id, _) = activate_test(&mut set, identity, &mut kctx, &mut witnesses);
+        let probe =
+            |queue: &PassiveSet| set.closing_goal_rewrite(id, &kctx, |lit| queue.has_opposite(lit));
+        let mut queue = PassiveSet::new();
+        assert!(probe(&queue).is_none());
+        let evidence = ProofStep::mock("g1(g0(c0)) = c1", &kctx);
+        queue.push_batch(vec![evidence], &kctx);
+        let step = probe(&queue).unwrap();
+        assert_eq!(step.clause, kctx.parse_clause("g1(g0(c0)) != c1", &[]));
+        assert_eq!(
+            step.rule.premises(),
+            vec![ProofStepId::Active(id), ProofStepId::Active(target_id)]
+        );
+        assert!(set.has_deferred_expansions());
+        let mut stale = queue.clone();
+        stale.pop().unwrap();
+        assert!(probe(&stale).is_none());
+        queue.push_batch(vec![step], &kctx);
+        assert!(queue.get_contradiction().is_some());
     }
 
     #[test]
