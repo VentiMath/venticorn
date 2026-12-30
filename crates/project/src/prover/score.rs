@@ -103,6 +103,12 @@ impl Score {
         }
     }
 
+    /// Only affects full-search queue ordering. A deep proof remains deep.
+    pub(super) fn promote(&mut self, bonus: f32) {
+        self.key.score.0 += bonus;
+        self.key.shallow_status = ShallowStatus::Unspent;
+    }
+
     pub fn raw_score(&self) -> f32 {
         self.key.score.0
     }
@@ -182,6 +188,18 @@ mod tests {
         assert!(shallow > deep);
         assert!(!deep.is_shallow());
         assert!(shallow.is_shallow());
+    }
+
+    #[test]
+    fn promoting_a_deep_step_preserves_its_proof_depth_and_contradiction_order() {
+        let policy = ScoringPolicy::Model20260705ConsistentH128L3;
+        let mut deep = Score::new(policy, &ConstantScorer, &features(ShallowStatus::Deep));
+        let mut contradiction = features(ShallowStatus::Contradiction);
+        contradiction.is_contradiction = true;
+        deep.promote(100.0);
+        assert!(!deep.is_shallow());
+        assert!(deep > Score::new(policy, &ConstantScorer, &features(ShallowStatus::Unspent)));
+        assert!(deep < Score::new(policy, &ConstantScorer, &contradiction));
     }
 
     #[test]
