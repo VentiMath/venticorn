@@ -379,8 +379,21 @@ impl Verifier {
         surface_check_explicit_targets: bool,
     ) -> Result<Self, VerifierSetupError> {
         let setup_start = std::time::Instant::now();
-        let mut project = Project::new_local(&start_path, config.clone())?;
-        let cache_load_time = project.cache_load_time;
+        // For explicit, read-only checks resolve the package before decoding
+        // certificates. Stdin overlays and writers need the ordinary project.
+        let targeted = matches!(config.usage_mode, UsageMode::Check)
+            && config.read_cache
+            && !config.write_cache
+            && target
+                .as_deref()
+                .is_some_and(|s| s != "-" && !s.starts_with("-:"));
+        let mut project = Project::new_local(
+            &start_path,
+            ProjectConfig {
+                read_cache: config.read_cache && !targeted,
+                ..config
+            },
+        )?;
         let mut normalized_target = target.clone();
 
         let target_spec = if let Some(ref target) = target {
@@ -402,6 +415,15 @@ impl Verifier {
         } else {
             TargetSpec::All
         };
+        if targeted {
+            let descriptor = match &target_spec {
+                TargetSpec::Name(name) => ModuleDescriptor::name(name),
+                TargetSpec::Path(path) => project.descriptor_from_path(path)?,
+                TargetSpec::All => unreachable!("explicit check target required"),
+            };
+            project.load_check_cache(&descriptor)?;
+        }
+        let cache_load_time = project.cache_load_time;
         let target_load_time = Duration::default();
 
         let events = Rc::new(RefCell::new(Vec::new()));
@@ -791,9 +813,9 @@ impl Verifier {
             events,
         };
 
-        // Update the build cache if the build was successful
-        // Pass is_partial_build flag: true if we have a specific target, false for full build
-        if !self.builder.status.is_error() {
+        // run consumes the verifier. Merging a read-only cache here would copy
+        // unrelated proofs just before dropping the only owner of the project.
+        if self.project.config.write_cache && !self.builder.status.is_error() {
             if let Some(build_cache) = self.builder.take_build_cache() {
                 self.project
                     .update_build_cache(build_cache, is_partial_build);
@@ -1273,6 +1295,80 @@ mod tests {
     }
 
     #[test]
+    fn targeted_check_reads_package_siblings_and_rejects_a_broken_one() {
+        let (root, src, _) = setup();
+        src.child("pkg").create_dir_all().unwrap();
+        src.child("pkg/interface.ac")
+            .write_str("theorem public { true }\n")
+            .unwrap();
+        for (path, name) in [
+            ("pkg/first.ac", "public"),
+            ("pkg/second.ac", "sibling"),
+            ("other.ac", "unrelated"),
+        ] {
+            src.child(path)
+                .write_str(&format!("theorem {name} {{ true }} by {{ true }}\n"))
+                .unwrap();
+        }
+
+        let mut seed =
+            Verifier::new(root.path().to_path_buf(), ProjectConfig::default(), None).unwrap();
+        seed.builder.check_hashes = false;
+        let output = seed.run().unwrap();
+        assert_eq!(output.status, BuildStatus::Good, "{}", log_text(&output));
+        let check = |target: Option<&str>| {
+            let mut verifier = Verifier::new_for_check(
+                root.path().to_path_buf(),
+                ProjectConfig {
+                    read_cache: true,
+                    write_cache: false,
+                    ..ProjectConfig::default()
+                },
+                target.map(str::to_string),
+            )
+            .unwrap();
+            verifier.builder.check_mode = true;
+            verifier.builder.check_hashes = false;
+            verifier.builder.strict = true;
+            verifier
+        };
+        let other = ModuleDescriptor::name("other");
+        assert!(check(None)
+            .project
+            .build_cache
+            .get_certificates(&other)
+            .is_some());
+        for target in ["pkg", "pkg.first", "src/pkg/first.ac", "pkg.interface"] {
+            let verifier = check(Some(target));
+            let cache = &verifier.project.build_cache;
+            assert!(cache.get_certificates(&other).is_none());
+            for name in ["pkg.first", "pkg.second"] {
+                assert!(
+                    cache
+                        .get_certificates(&ModuleDescriptor::name(name))
+                        .is_some(),
+                    "{target} must include {name}"
+                );
+            }
+            let output = verifier.run().unwrap();
+            assert_eq!(output.status, BuildStatus::Good, "{}", log_text(&output));
+            assert_eq!(output.metrics.searches_total, 0);
+            // Each theorem has an explicit proof step and a final claim.
+            assert_eq!(output.metrics.certs_cached, 4);
+        }
+
+        let sibling = cert_for_source(&src, "pkg/second.ac");
+        sibling.write_str("invalid json\n").unwrap();
+        let output = check(Some("pkg.first")).run().unwrap();
+        assert_eq!(output.status, BuildStatus::Error);
+        assert_eq!(output.metrics.searches_total, 0);
+        assert_eq!(
+            std::fs::read_to_string(sibling.path()).unwrap(),
+            "invalid json\n"
+        );
+    }
+
+    #[test]
     fn test_strict_check_rejects_stale_dependency_hashes() {
         let (acornlib, src, _build) = setup();
         src.child("pkg").create_dir_all().unwrap();
@@ -1350,6 +1446,21 @@ mod tests {
             write_cache: false,
             update_version: false,
         };
+        let mut targeted = Verifier::new_for_check(
+            acornlib.path().to_path_buf(),
+            check_config.clone(),
+            Some("use_public".to_string()),
+        )
+        .unwrap();
+        targeted.builder.check_mode = true;
+        targeted.builder.check_hashes = false;
+        targeted.builder.strict = true;
+        let result = targeted.run().unwrap();
+        assert_eq!(result.status, BuildStatus::Error);
+        assert!(
+            log_text(&result).contains("dependency hashes in package manifests are out of date")
+        );
+
         let mut check =
             Verifier::new_for_check(acornlib.path().to_path_buf(), check_config, None).unwrap();
         check.builder.check_mode = true;

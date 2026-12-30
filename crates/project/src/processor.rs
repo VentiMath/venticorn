@@ -347,7 +347,7 @@ impl Processor {
     }
 
     /// Checks a certificate.
-    /// Clones the checker and kernel_context, because the checking process despoils them.
+    /// Isolates checker mutations and copies the kernel context only on mutation.
     /// If the goal is provided, it is added to the checker before checking the certificate.
     /// Returns a list of CertificateLines showing how each line was verified.
     pub fn check_cert(
@@ -421,7 +421,7 @@ impl Processor {
             effective_kernel_context = kernel_context;
         }
 
-        let kernel_context = Cow::Owned(effective_kernel_context.clone());
+        let kernel_context = Cow::Borrowed(effective_kernel_context);
         if collect_lines {
             cert.check_with_usage(checker, &project, cert_bindings, kernel_context)
         } else {
