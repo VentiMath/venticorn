@@ -100,3 +100,5 @@ pub mod kernel;
 pub mod syntax;
 
 pub mod elaborator;
+
+pub mod trace_project;

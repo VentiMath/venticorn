@@ -19,6 +19,9 @@ struct Args {
 
 fn main() -> std::process::ExitCode {
     venticorn::verifier::init_tracing();
+    if venticorn::trace_project::run_if_selected(true) {
+        return std::process::ExitCode::SUCCESS;
+    }
     let mut args = Args::parse();
     let (line, end) = args.verification.take_location(args.line);
     let verifier = args
