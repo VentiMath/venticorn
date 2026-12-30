@@ -21,7 +21,9 @@ python3 tests/release_scripts_test.py
 
 cargo fmt --all -- --check
 cargo test --locked --all-targets
+cargo test --locked -p venticorn-project --lib
 cargo test --locked --all-targets --no-default-features
+cargo test --locked -p venticorn-project --lib --no-default-features
 cargo build --locked --bins
 python3 tests/language_server_test.py
 python3 tests/language_server_documents_test.py

@@ -1,7 +1,7 @@
 # Measuring proof search
 
 Use a fixed source tree, certificate store and scorer for each comparison.
-Run these commands from a library with checked certificates.
+Run these commands from the root of a format 27 project with checked certificates.
 
     venticorn check --timing -j 1
     venticorn eval --timing --skip 0 -j 1
@@ -47,13 +47,15 @@ Keep the input certificates, skip count, activation limit and worker count fixed
 
     venticorn eval --policy handcrafted --skip 0 --timing -j 1
     venticorn eval --policy depth-first --skip 0 --timing -j 1
-    venticorn eval --policy onnx --skip 0 --timing -j 1
-    venticorn eval --policy onnx-no-shallow --skip 0 --timing -j 1
+    venticorn eval --policy model-20260705-consistent-h128-l3 --skip 0 --timing -j 1
+    venticorn eval --policy model --model candidate.onnx --skip 0 --timing -j 1
+    venticorn eval --policy model-no-shallow --model candidate.onnx --skip 0 --timing -j 1
 
 Depth-first gives steps the same score within each priority bucket. Newer
 insertions win ties. The last command removes the depth preference from
-the model ordering while preserving the contradiction priority. Both
-model options require an ONNX build. Omitting the option uses the
+the model ordering while preserving the contradiction priority. The
+model policies require an ONNX build. The last two commands use the same
+external model and its adjacent `candidate.features.json` file. Omitting the option uses the
 ordinary scorer selected by the build.
 
 ## Checking a new policy
@@ -72,12 +74,12 @@ and prints their count separately. Subtract that count from the solved
 total to compare successful proofs alone. Ordinary verification continues
 to flag unexpected inconsistencies.
 
-Use `--trace-out run.jsonl` to record the activated clauses of successful
+Use `--trace-out run.jsonl.zst` to record the activated clauses of successful
 searches. The v2 trace stores the ordered feature names once in
 `run.meta.json`. Each row records a numeric vector and whether the step
 participated in the final proof. Choose a fresh name for each run.
 
-The project suite uses .jsonl.zst traces. Earlier .jsonl.gz traces keep their original metadata filename.
+Keep the compressed trace and its metadata together when moving a run.
 
 ## Interpreting training examples
 

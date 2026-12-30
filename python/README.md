@@ -9,19 +9,13 @@ The trace trainer works on CPU. It splits entire searches between training
 and validation to keep steps of the same search together.
 
 ~~~sh
-PYTHONPATH=python/src python -m venticorn_training.cli run.jsonl --inspect-only
-PYTHONPATH=python/src python -m venticorn_training.cli run.jsonl --out candidate.onnx
+PYTHONPATH=python/src python -m venticorn_training.cli run.jsonl.zst --inspect-only
+PYTHONPATH=python/src python -m venticorn_training.cli run.jsonl.zst --out candidate.onnx
 ~~~
 
 The exporter checks the ONNX model and leaves the bundled scorer unchanged.
 
-Select columns from the accompanying .meta.json file by name.
-Use --features legacy to restrict training to the nine original inputs.
-The adjacent .features.json file records the order expected by a trained model.
-
-Pass .jsonl.gz files directly to the trainer for compressed traces.
-
-The project suite writes .jsonl.zst. Pass compressed files directly to the trainer and keep their .meta.json files alongside them.
+Create a trace with `venticorn eval --trace-out run.jsonl.zst` from a format 27 project. Keep `run.meta.json` beside it. Pass the compressed file directly to the trainer. Repeat `--feature NAME` to select columns by name. The exported `.features.json` file records the input order expected by the model.
 
 Use python -m venticorn_training.shard_cli with trace paths and --out to write a new shard directory. Pass the directory to the trainer in place of the individual traces.
 

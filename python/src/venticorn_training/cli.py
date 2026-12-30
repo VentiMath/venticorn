@@ -16,7 +16,7 @@ def _parser() -> argparse.ArgumentParser:
         "input",
         nargs="+",
         type=Path,
-        help="Shard directory, or trace JSONL/JSONL.ZST/JSONL.GZ file.",
+        help="Shard directory or .jsonl.zst trace file.",
     )
     parser.add_argument(
         "--out",

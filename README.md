@@ -1,7 +1,7 @@
 <!-- Modified for Venticorn: local development and usage instructions. -->
 # Venticorn
 
-Venticorn is an automated theorem prover with `.ac` source files, command-line verification, and a VS Code development extension.
+Venticorn is a full automated theorem prover for the Acorn language. It reads `.ac` files, searches for proofs, and checks saved proof certificates. It includes command-line tools and a VS Code extension.
 
 Use this repository to develop the prover or editor integration, or to build them locally. Mathematical projects can live in their own library directories. The [extension guide](vscode/extension/README.md) describes editor setup; published server assets are not required when you configure a local build with `SERVER_PATH`.
 
@@ -13,7 +13,7 @@ Install Rust with Cargo, Node.js with npm, and Python 3.11 or newer for local to
 git clone https://github.com/johnclyde/venticorn.git
 cd venticorn
 cargo build --locked
-cargo test --locked
+cargo test --workspace --locked
 npm --prefix vscode/extension ci
 npm --prefix vscode/assistant ci
 bash scripts/check.sh
@@ -25,10 +25,25 @@ ONNX proof scoring is enabled by default. The pinned native runtime and the incl
 
 ```sh
 cargo build --locked --no-default-features
-cargo test --locked --no-default-features
+cargo test --workspace --locked --no-default-features
 ```
 
 The heuristic uses the same proof machinery with a different search order. Its speed and ability to finish a search within the limits can differ from ONNX scoring. The `profile_scorer` binary requires the default `onnx` feature.
+
+## Check an Acorn project
+
+For a format 27 project, keep `acorn.toml`, `src/`, and the saved certificates together. Run these commands with the built executables on your path. Replace the example path with the directory containing the manifest.
+
+```sh
+venticorn check --lib /path/to/project --strict -j 4 --timing
+venticorn check --lib /path/to/project prelude
+```
+
+The command reads the project format from the manifest. `check` replays the original certificates without searching or rewriting the library. A missing proof or a failed step ends the check with an error. Strict mode also checks dependency manifests and restricts axioms. A successful run reports zero searches.
+
+To search for missing proofs and save the results, use `venticorn verify --lib /path/to/project`. Add `--read-only` to leave the project unchanged. Use `venticorn verify --lib /path/to/project --force-search` to evaluate fresh proof search. Run `venticorn --lib /path/to/project verify --help` for project options.
+
+You can also run these commands from the project root or set `VENTICORN_LIBRARY` to its path. The command-line tools select the [project engine](crates/project/README.md) for format 27. The editor and the standalone library example below use the original library engine.
 
 ## Verify a first theorem
 
