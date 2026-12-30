@@ -16,3 +16,5 @@ PYTHONPATH=python/src python -m venticorn_training.cli run.jsonl --out candidate
 The exporter checks the ONNX model and leaves the bundled scorer unchanged.
 
 Use v2 traces with the nine features listed in the accompanying .meta.json file.
+
+Pass .jsonl.gz files directly to the trainer for compressed traces.

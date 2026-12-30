@@ -7286,4 +7286,16 @@ fn export_evaluation_trace_and_keep_existing_files() {
     fs::remove_file(&path).unwrap();
     assert!(!f.cli(&args).status.success());
     assert!(!path.exists());
+    let mut zipped = args;
+    *zipped.last_mut().unwrap() = "compressed.jsonl.gz";
+    let r = f.cli(&zipped);
+    assert!(r.status.success(), "{}", text(&r));
+    let file = fs::File::open(f.0.join("compressed.jsonl.gz")).unwrap();
+    let mut decoded = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(file), &mut decoded).unwrap();
+    assert_eq!(decoded, raw);
+    assert_eq!(
+        fs::read(f.0.join("compressed.meta.json")).unwrap(),
+        fs::read(f.0.join("run.meta.json")).unwrap()
+    );
 }

@@ -76,3 +76,5 @@ Use `--trace-out run.jsonl` to record the activated clauses of successful
 searches. The v2 trace stores the ordered feature names once in
 `run.meta.json`. Each row records a numeric vector and whether the step
 participated in the final proof. Choose a fresh name for each run.
+
+A .jsonl.gz suffix enables gzip compression and keeps the same metadata filename. The evaluation suite uses compression by default.
