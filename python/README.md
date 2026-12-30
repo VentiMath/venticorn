@@ -28,3 +28,7 @@ Use python -m venticorn_training.shard_cli with trace paths and --out to write a
 Set --trace-shard-rows to bound each trace part. Keep all parts from the same run together.
 
 Keep all positive steps when downsampling negatives. Record the sampling seed and compare widths on the same held-out searches.
+
+## Repeating a run
+
+Select one suite directory explicitly before conversion. Save its manifest, feature order, seed and sampling rate. Use a new destination when changing those settings. Compare validation loss and fresh search results before changing the default weights.
