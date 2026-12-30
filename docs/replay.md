@@ -66,3 +66,11 @@ discovered after normalization. A reduction may introduce new witnesses.
 Only reuse evidence in the same checker context. Compare the remaining
 checker cost with clause insertion and equality processing on the same
 source and certificate files.
+
+### Measuring the cost of proof display
+
+Run a full check with timing enabled before selecting an individual
+proof for inspection. Keep construction of display lines out of the
+throughput measurement. Check peak memory alongside elapsed time
+because each worker can retain a lowered module while the next one
+loads.
