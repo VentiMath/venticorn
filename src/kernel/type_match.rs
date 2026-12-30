@@ -597,3 +597,19 @@ fn unification_keeps_the_stronger_class_in_either_order() {
     );
     assert!(!TypeMatch::new(&k).specializes(strong.view(), weak.view()));
 }
+
+#[test]
+fn matching_cannot_specialize_a_query_variable() {
+    use super::type_expression::TypeExpression as T;
+    let store = TypeStore::new();
+    let boolean = T::boolean();
+    let x = T::variable(0);
+    let y = T::variable(1);
+    let matches = |p: &T, q: &T| TypeMatch::new(&store).specializes(p.view(), q.view());
+    assert!(!matches(&boolean, &x));
+    assert!(matches(&x, &boolean));
+    let repeated = x.clone().pi(x.clone()).unwrap();
+    assert!(!matches(&repeated, &x.clone().pi(y).unwrap()));
+    assert!(matches(&repeated, &repeated));
+    assert!(!matches(&boolean, &T::empty()));
+}
