@@ -47,6 +47,12 @@ The [project engine](crates/project/README.md) handles format 27 on the command 
 The editor uses the original library engine and ships with a [smaller library](vscode/extension/acornlib).
 Its core comes from a [pinned revision of VentiCornLib](venticornlib.lock.json).
 
+## Run a private proof service
+
+The optional [Cloud Run service](cloud/README.md) loads a pinned Acorn library
+from Firestore. It can search for proofs and replay the saved certificates.
+The local CLI works offline without the service.
+
 ## Run the VS Code extension from source
 
 Install Node.js with npm and VS Code 1.82 or later. From the repository root, run
