@@ -1,4 +1,4 @@
-"""A checked project bound to a single request."""
+"""A signed library shared across requests, with private proof workspaces."""
 
 import hashlib
 import io
@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory, TemporaryFile
+from threading import Lock
 import time
 import zipfile
 
@@ -169,6 +170,10 @@ class Library:
         self.checker = str(Path(checker).resolve(strict=True))
         self._catalog = catalog
         self.digest = catalog["sha256"]
+        # LiveCatalog constructs a new Library whenever the signed index changes.
+        # Only a successful full replay of these exact bytes can set this flag.
+        self._check_lock = Lock()
+        self._verified = False
         self.theorems = {t["number"]: t for t in catalog["theorems"]}
         if len(self.theorems) != len(catalog["theorems"]) or any(
             type(n) is not int
@@ -193,28 +198,40 @@ class Library:
             source = z.read("src/top100/" + t["module"] + ".ac").decode()
         return {**t, "sha256": self.digest, "source": source}
 
-    def _replay(self, root, extra_checks=0):
-        n = self._catalog["checks"] + extra_checks
-        modules = self._catalog["implementations"] + int(extra_checks > 0)
+    def _replay(self, root, target=None, checks=None):
+        n = self._catalog["checks"] if target is None else checks
+        modules = self._catalog["implementations"] if target is None else 1
+        args = ["check"]
+        if target is not None:
+            args.append(target)
         _run(
             self.checker,
             root,
-            ["check", "--strict", "--jobs", "4"],
+            [*args, "--strict", "--jobs", "4"],
             {
                 f"{n}/{n} OK",
                 f"{n} certificates cached",
                 "0 searches performed",
                 f"rebuilt modules: {modules}",
             },
-            submitted=extra_checks > 0,
+            submitted=target == "submission",
         )
+
+    def _ensure_verified(self, *, force=False):
+        with self._check_lock:
+            if self._verified and not force:
+                return True
+            self._verified = False
+            with TemporaryDirectory() as work:
+                root = Path(work)
+                self.unpack(root)
+                self._replay(root)
+            self._verified = True
+            return False
 
     def check(self):
         start = time.monotonic()
-        with TemporaryDirectory() as work:
-            root = Path(work)
-            self.unpack(root)
-            self._replay(root)
+        self._ensure_verified(force=True)
         return {
             "sha256": self.digest,
             "checked": self._catalog["checks"],
@@ -230,8 +247,8 @@ class Library:
         with TemporaryDirectory() as work:
             root = Path(work)
             self.unpack(root)
-            # Delete the module's prior evidence. Recheck all dependencies and the
-            # new certificates together before returning anything to the caller.
+            # Force fresh search. Only the new certificate file can leave this
+            # workspace. Use the original signed sources for strict replay.
             cert = root / "src/top100/certs" / (module + ".jsonl")
             cert.unlink()
             _run(
@@ -249,14 +266,32 @@ class Library:
                     "--activations",
                     "2000",
                 ],
-                {f"{n}/{n} OK", f"{n} searches performed", f"{n} certificates created"},
+                {
+                    f"force-searching: top100.{module}",
+                    "rebuilt modules: 1",
+                    f"{n}/{n} OK",
+                    f"{n} searches performed",
+                    f"{n} certificates created",
+                },
             )
-            self._replay(root)
-            proofs = [json.loads(s) for s in cert.read_text().splitlines()]
+            replacement = cert.read_bytes()
+        proofs = [json.loads(s) for s in replacement.splitlines()]
+        if len(proofs) != n or proofs[-1]["goal"] != module.replace(
+            "theorem_", "top100_", 1
+        ):
+            raise ProofError("Unexpected proof target.")
+        reused = self._ensure_verified()
+        with TemporaryDirectory() as clean:
+            replay = Path(clean)
+            self.unpack(replay)
+            (replay / "src/top100/certs" / cert.name).write_bytes(replacement)
+            self._replay(replay, "top100." + module, n)
         return {
             "number": number,
             "module": module,
             "base_sha256": self.digest,
+            "base_reused": reused,
+            "module_checked": n,
             "searches": n,
             "checked": self._catalog["checks"],
             "certificates": proofs,

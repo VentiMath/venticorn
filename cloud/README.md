@@ -26,9 +26,13 @@ curl --fail -X POST http://127.0.0.1:8080/v1/check
 | GET /v1/library.zip | Exact project, including sources, certificates and license |
 | GET /v1/theorems/63 | Cantor's theorem and its Acorn source |
 | POST /v1/check | Strict replay of every implementation in a fresh directory |
-| POST /v1/theorems/63/prove | New certificates for the selected module and a full strict replay |
+| POST /v1/theorems/63/prove | Fresh search and strict replay of the selected module |
 
-Use the theorem numbers returned by `GET /v1/library` to select a theorem on the deployed service. Catalog requests take no body or query string. A proof request deletes the selected module's existing certificates in a private temporary copy. VentiCorn searches using the existing proof outline and prerequisite theorems. It then replays the entire library with the replacement certificates before returning them. For example, #23 searches the three goals of the final theorem module and replays the 258 steps of the half-angle construction as prerequisites. Returned proofs are temporary. The service never writes them back.
+Use the theorem numbers returned by `GET /v1/library` to select a theorem on the deployed service. Catalog requests take no body or query string. The prover removes the selected module’s certificates from a temporary copy. It searches from the original proof outline, then strictly checks the new certificates against a separate, pristine copy of the signed sources. No request changes the saved proofs.
+
+The first successful proof request on a worker requires a strict check of the entire library. Later requests on that worker reuse the result for the exact same signed catalog. For example, the half-angle construction for #23 has 258 steps. Once the worker has verified those steps, it only needs to regenerate and check the three goals in the final module. A new index or worker starts with no verified result. `POST /v1/check` always checks the full library and clears the previous result before starting.
+
+Proof responses report `checked` for the resulting project, including previously checked prerequisites. `base_reused` tells you whether a prior full check was reused. `module_checked` counts the certificates replayed for this request’s new or replacement module. A replacement keeps the project total unchanged. A student submission increases it by the number of new obligations.
 
 A missing theorem returns 404. A failed check returns 422. Unknown server errors return 500. User-supplied archives, checker options, paths and database IDs are never accepted.
 
@@ -56,7 +60,7 @@ curl --fail-with-body http://127.0.0.1:8080/v1/review \
 
 - `/v1/prove` runs fresh proof search for the submitted module. Each goal gets up to 2 seconds and 2,000 activations. The search process has a 15-second deadline.
 - `/v1/review` runs shallow search only. It stops at the first warning and never retries with deeper search. Even shallow search can supply missing reasoning. A pass says that VentiCorn could prove the obligations under the given hypotheses. It cannot grade a student's reasoning or detect that the statement differs from an assigned problem.
-- On success, the service copies only the submitted source and new certificates into a second clean copy of the library. Strict replay checks the whole project, including the submitted module. The response includes the checked source, its digest, the library digest, proof certificates, counts and elapsed time. Nothing from the request is added to Firestore.
+- On success, the service copies only the submitted source and new certificates into a second clean copy of the library. Strict replay checks every new obligation against the verified library. The response includes the checked source, its digest, the library digest, proof certificates, counts and elapsed time. Nothing from the request is added to Firestore.
 - An unverified attempt returns 422. Where available, `line` is the one-based source line and `goal` names the failed obligation. A timeout or exhausted search leaves the claim open. No partial certificates are returned. Malformed requests return 400, oversized bodies 413 and unsupported media types 415.
 - Send at most 8,192 bytes of UTF-8 plain text. Use ASCII identifiers, up to 16 modules from the current library, one import per line, optional `numerals`, and exactly one named theorem with an optional `by` block. Local `let` bindings are supported. Axioms, nested theorems and extra top-level declarations are forbidden. The server removes line comments, normalizes CRLF and preserves line numbers. The theorem has a limit of 1,800 tokens and 48 nested delimiters. The service returns at most 64 certificates totaling 512 KiB in JSON Lines. A citation that generates zero obligations does not count as a new proof.
 
@@ -89,7 +93,7 @@ Each request that needs proofs reads the current index and verifies its Ed25519 
 
 Keep the private signing key backed up securely. Use distinct keys for production and testing. The signature authenticates content. Restrict writes to trusted publishers to prevent restoration of an older signed index. The runtime service account uses only `datastore.entities.get` on the default database. This role permits individual document reads throughout that database. The publisher needs get, create and update permissions. Only the public verification key goes to Cloud Run. See [Firestore IAM permissions](https://cloud.google.com/firestore/docs/security/iam) and [Cloud Run developer authentication](https://cloud.google.com/run/docs/authenticating/developers).
 
-The service accepts format 27, up to 512 ZIP entries, 8 MiB uncompressed, 4 MiB compressed and 900 KiB per part. The service caches the current bytes locally. Every proof request still replays the complete library. User submissions remain temporary.
+The service accepts format 27, up to 512 ZIP entries, 8 MiB uncompressed, 4 MiB compressed and 900 KiB per part. The worker keeps the current library bytes and the outcome of its last successful full check in memory. User submissions remain temporary.
 
 ## Local checks
 

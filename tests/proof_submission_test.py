@@ -124,8 +124,8 @@ class SubmissionTest(unittest.TestCase):
         def unpack(root):
             (root / "src/certs").mkdir(parents=True)
 
-        def reject(root, extra_checks):
-            self.assertEqual(extra_checks, 1)
+        def reject(root, target, checks):
+            self.assertEqual((target, checks), ("submission", 1))
             self.assertFalse((root / "src/fake.ac").exists())
             self.assertEqual((root / "src/submission.ac").read_text(), CLAIM)
             self.assertEqual(
@@ -188,6 +188,8 @@ class LiveCheckerTest(unittest.TestCase):
             self.assertEqual(
                 r.json["checked"], self.catalog["checks"] + r.json["searches"]
             )
+            self.assertEqual(r.json["module_checked"], r.json["searches"])
+            self.assertEqual(r.json["base_reused"], text != src)
             self.assertEqual(r.json["source_sha256"], sha256(text.encode()).hexdigest())
         self.assertEqual(self.lib.check()["checked"], self.catalog["checks"])
         self.assertEqual(self.lib.archive(), self.data)
