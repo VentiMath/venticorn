@@ -1,0 +1,406 @@
+[
+  {
+    "slug": "adding-zero",
+    "name": "Adding zero",
+    "section": "Arithmetic",
+    "statement": "0 + a = a = a + 0",
+    "assumptions": "a is a natural number, an integer or an element of an additive monoid.",
+    "description": "Adding zero on either side leaves the value unchanged. For natural numbers, the proof of 0 + a = a uses induction on a.",
+    "symbols": [
+      "algebra/add_monoid.ac:AddMonoid.add_identity_left",
+      "algebra/add_monoid.ac:AddMonoid.add_identity_right",
+      "int/int_base.ac:add_zero_left",
+      "int/int_base.ac:add_zero_right",
+      "nat/nat_base.ac:add_zero_left",
+      "nat/nat_base.ac:add_zero_right"
+    ],
+    "relatedTopics": [1, 3, 4, 10, 11, 15, 17, 20, 22, 23, 27, 28, 30, 31, 34, 35, 37, 38, 42, 44, 49, 51, 52, 54, 55, 57, 58, 60, 61, 65, 66, 68, 69, 70, 71, 73, 75, 77, 78, 79, 80, 85, 87, 89, 91, 94, 95, 96, 97]
+  },
+  {
+    "slug": "multiplying-by-zero",
+    "name": "Multiplying by zero",
+    "section": "Arithmetic",
+    "statement": "0 × a = 0 = a × 0",
+    "assumptions": "a is a natural number, an integer or an element of a semiring.",
+    "description": "For natural numbers, 0 × 0 is zero and each increase of the second factor adds another zero. The definition of a semiring requires both orders of this law.",
+    "symbols": [
+      "algebra/ring_base.ac:Semiring.mul_zero_left",
+      "algebra/ring_base.ac:Semiring.mul_zero_right",
+      "int/int_base.ac:mul_zero_left",
+      "int/int_base.ac:mul_zero_right",
+      "nat/nat_base.ac:mul_zero_left",
+      "nat/nat_base.ac:mul_zero_right"
+    ],
+    "relatedTopics": [1, 4, 10, 11, 15, 17, 20, 22, 23, 27, 28, 30, 34, 35, 37, 38, 42, 44, 49, 51, 52, 55, 57, 60, 61, 65, 66, 68, 69, 70, 71, 73, 75, 77, 78, 79, 80, 85, 87, 89, 91, 94, 95, 97]
+  },
+  {
+    "slug": "multiplying-by-one",
+    "name": "Multiplying by one",
+    "section": "Arithmetic",
+    "statement": "1 × a = a = a × 1",
+    "assumptions": "a is a natural number, an integer or an element of a multiplicative monoid.",
+    "description": "One is the multiplicative identity. A factor of one can be dropped from either end of a product.",
+    "symbols": [
+      "algebra/ring_base.ac:Monoid.mul_identity_left",
+      "algebra/ring_base.ac:Monoid.mul_identity_right",
+      "int/int_base.ac:mul_one_left",
+      "int/int_base.ac:mul_one_right",
+      "nat/nat_base.ac:mul_one_right"
+    ],
+    "relatedTopics": [1, 10, 11, 15, 17, 20, 22, 23, 28, 30, 34, 35, 37, 38, 42, 44, 49, 51, 55, 57, 60, 61, 65, 66, 68, 69, 70, 71, 75, 77, 79, 80, 85, 87, 94, 95, 97]
+  },
+  {
+    "slug": "commutativity-of-addition",
+    "name": "Commutativity of addition",
+    "section": "Arithmetic",
+    "statement": "a + b = b + a",
+    "assumptions": "a and b are natural numbers, integers or elements of a commutative additive semigroup.",
+    "description": "Swapping two summands leaves the sum unchanged.",
+    "symbols": [
+      "algebra/add_comm_semigroup.ac:AddCommSemigroup.add_commutative",
+      "int/int_base.ac:add_comm",
+      "nat/nat_base.ac:add_comm"
+    ],
+    "relatedTopics": [1, 3, 4, 10, 11, 15, 17, 20, 22, 23, 27, 28, 30, 31, 34, 35, 37, 38, 42, 44, 49, 51, 52, 54, 55, 57, 58, 60, 61, 65, 66, 68, 69, 70, 71, 73, 75, 77, 78, 79, 80, 85, 87, 89, 91, 94, 95, 96, 97]
+  },
+  {
+    "slug": "associativity-of-addition",
+    "name": "Associativity of addition",
+    "section": "Arithmetic",
+    "statement": "(a + b) + c = a + (b + c)",
+    "assumptions": "a, b and c belong to the same additive semigroup, for example the natural numbers or integers.",
+    "description": "Either pair of neighboring terms can be added first. The three terms stay in the same order.",
+    "symbols": [
+      "algebra/add_semigroup.ac:AddSemigroup.add_associative",
+      "int/int_base.ac:add_assoc",
+      "nat/nat_base.ac:add_assoc"
+    ],
+    "relatedTopics": [1, 3, 4, 10, 11, 15, 17, 20, 22, 23, 27, 28, 30, 31, 34, 35, 37, 38, 42, 44, 49, 51, 54, 55, 57, 60, 61, 65, 66, 68, 69, 70, 71, 73, 75, 77, 78, 79, 80, 85, 87, 89, 91, 94, 95, 96, 97]
+  },
+  {
+    "slug": "commutativity-of-multiplication",
+    "name": "Commutativity of multiplication",
+    "section": "Arithmetic",
+    "statement": "ab = ba",
+    "assumptions": "a and b are natural numbers, integers or elements of a commutative ring.",
+    "description": "Swapping two factors leaves the product unchanged. For square matrices the products AB and BA can differ.",
+    "symbols": [
+      "int/int_base.ac:mul_comm",
+      "nat/nat_base.ac:mul_comm",
+      "top100/theorem_004_pythagorean_theorem.ac:CommRing.mul_commutative"
+    ],
+    "relatedTopics": [1, 4, 10, 11, 15, 17, 20, 22, 23, 27, 28, 30, 34, 35, 37, 38, 42, 44, 49, 51, 55, 57, 60, 61, 65, 69, 70, 71, 73, 75, 77, 78, 79, 80, 85, 87, 89, 91, 94, 95, 97]
+  },
+  {
+    "slug": "associativity-of-multiplication",
+    "name": "Associativity of multiplication",
+    "section": "Arithmetic",
+    "statement": "(ab)c = a(bc)",
+    "assumptions": "a, b and c belong to the same multiplicative semigroup, for example the natural numbers or integers.",
+    "description": "The order of the factors stays fixed while the parentheses move. Even square matrices obey this rule.",
+    "symbols": [
+      "algebra/ring_base.ac:Semigroup.mul_associative",
+      "int/lattice.ac:mul_assoc",
+      "nat/nat_base.ac:mul_assoc"
+    ],
+    "relatedTopics": [1, 10, 11, 15, 17, 20, 23, 27, 28, 30, 34, 35, 37, 38, 42, 44, 49, 51, 55, 57, 60, 61, 65, 69, 70, 75, 77, 78, 80, 85, 87, 89, 91, 94, 95, 97]
+  },
+  {
+    "slug": "distributivity",
+    "name": "Distributivity",
+    "section": "Arithmetic",
+    "statement": "a(b + c) = ab + ac and (a + b)c = ac + bc",
+    "assumptions": "a, b and c are natural numbers, integers or elements of a semiring.",
+    "description": "A factor multiplying a sum multiplies each summand on the same side. Reading the identities backwards lets you factor out a common term.",
+    "symbols": [
+      "algebra/ring_base.ac:Semiring.distrib_left",
+      "algebra/ring_base.ac:Semiring.distrib_right",
+      "int/int_base.ac:mul_distrib_left",
+      "int/int_base.ac:mul_distrib_right",
+      "nat/nat_base.ac:distrib_left",
+      "nat/nat_base.ac:distrib_right"
+    ],
+    "relatedTopics": [1, 4, 10, 11, 15, 17, 20, 22, 23, 27, 28, 30, 34, 35, 37, 38, 42, 44, 49, 51, 55, 57, 60, 61, 65, 66, 68, 69, 70, 71, 73, 75, 77, 78, 79, 80, 85, 87, 89, 91, 94, 95, 97]
+  },
+  {
+    "slug": "additive-inverses",
+    "name": "Additive inverses",
+    "section": "Algebra",
+    "statement": "a + (−a) = 0 = (−a) + a",
+    "assumptions": "a belongs to an additive group.",
+    "description": "Every element has an opposite. The group definition assumes the first equality, and the proof derives the second.",
+    "symbols": [
+      "algebra/add_group.ac:AddGroup.inverse_right",
+      "algebra/add_group.ac:inverse_left"
+    ],
+    "relatedTopics": [1, 4, 15, 17, 22, 23, 27, 28, 34, 35, 37, 38, 42, 49, 55, 57, 60, 61, 65, 66, 71, 75, 77, 78, 79, 85, 87, 89, 91, 94, 95, 97]
+  },
+  {
+    "slug": "cancelling-a-summand",
+    "name": "Cancelling a summand",
+    "section": "Algebra",
+    "statement": "a + b = a + c ⇒ b = c",
+    "assumptions": "a, b and c are natural numbers or elements of an additive group.",
+    "description": "In a group, add −a to both sides. For natural numbers, induction proves the same cancellation law without introducing negative numbers.",
+    "symbols": [
+      "algebra/add_group.ac:left_cancel",
+      "nat/nat_base.ac:add_cancels_left",
+      "nat/nat_base.ac:add_cancels_right"
+    ],
+    "relatedTopics": [1, 3, 4, 10, 11, 15, 17, 20, 22, 23, 27, 28, 30, 31, 34, 35, 37, 38, 42, 44, 49, 51, 54, 55, 57, 58, 60, 61, 65, 66, 69, 70, 71, 73, 75, 77, 78, 79, 80, 85, 87, 91, 94, 95, 96, 97]
+  },
+  {
+    "slug": "cancelling-a-nonzero-factor",
+    "name": "Cancelling a nonzero factor",
+    "section": "Algebra",
+    "statement": "a ≠ 0 and ab = ac ⇒ b = c",
+    "assumptions": "a, b and c are natural numbers or integers.",
+    "description": "A common nonzero factor can be cancelled. If a were zero, both products would be zero no matter what b and c were.",
+    "symbols": [
+      "int/lattice.ac:mul_cancel_left",
+      "int/lattice.ac:mul_cancel_right",
+      "nat/nat_base.ac:mul_cancel_left"
+    ],
+    "relatedTopics": [1, 10, 20, 23, 30, 44, 51, 70, 77, 80]
+  },
+  {
+    "slug": "zero-product-property",
+    "name": "Zero-product property",
+    "section": "Algebra",
+    "statement": "ab = 0 ⇒ a = 0 or b = 0",
+    "assumptions": "a and b are natural numbers, integers or elements of an ordered field.",
+    "description": "Two nonzero factors have a nonzero product. The number system matters because 2 × 3 is zero modulo 6 although neither factor is zero there.",
+    "symbols": [
+      "algebra/ordered_field.ac:nonzero_product",
+      "int/lattice.ac:mul_zero_imp_factor_zero",
+      "nat/nat_base.ac:mul_to_zero"
+    ],
+    "relatedTopics": [1, 10, 11, 20, 23, 28, 30, 34, 35, 44, 51, 60, 69, 70, 77, 80, 87, 94, 95]
+  },
+  {
+    "slug": "minus-sign-in-a-product",
+    "name": "A minus sign in a product",
+    "section": "Algebra",
+    "statement": "(−a)b = −(ab)",
+    "assumptions": "a and b belong to the same ring, for example the integers.",
+    "description": "Distributivity gives (−a)b + ab = (−a + a)b = 0. Thus (−a)b is the additive inverse of ab.",
+    "symbols": [
+      "algebra/ring_base.ac:mul_neg_left",
+      "int/int_base.ac:mul_neg_left"
+    ],
+    "relatedTopics": [1, 4, 15, 17, 22, 23, 27, 28, 34, 35, 37, 38, 42, 49, 55, 57, 60, 61, 65, 66, 75, 77, 78, 79, 85, 87, 91, 94, 95]
+  },
+  {
+    "slug": "transitivity-of-order",
+    "name": "Transitivity of ≤",
+    "section": "Order",
+    "statement": "a ≤ b and b ≤ c ⇒ a ≤ c",
+    "assumptions": "a, b and c belong to the same partially ordered set.",
+    "description": "Two bounds can be chained through their common middle term. This also works for sets ordered by inclusion.",
+    "symbols": [
+      "int/lattice.ac:lte_trans",
+      "nat/nat_base.ac:lte_trans",
+      "order/base.ac:PartialOrder.transitive",
+      "order/base.ac:lte_trans"
+    ],
+    "relatedTopics": [1, 3, 10, 11, 15, 20, 22, 23, 27, 30, 31, 34, 35, 38, 42, 44, 51, 54, 55, 60, 69, 70, 73, 75, 77, 78, 79, 80, 85, 91, 95]
+  },
+  {
+    "slug": "equality-by-two-bounds",
+    "name": "Equality by two bounds",
+    "section": "Order",
+    "statement": "a ≤ b and b ≤ a ⇒ a = b",
+    "assumptions": "a and b belong to the same partially ordered set.",
+    "description": "This is antisymmetry. To prove two quantities equal, it suffices to bound each one by the other.",
+    "symbols": [
+      "nat/nat_base.ac:lte_antisymm",
+      "order/base.ac:PartialOrder.antisymmetric",
+      "order/base.ac:lte_antisymm"
+    ],
+    "relatedTopics": [1, 3, 10, 11, 15, 20, 22, 23, 27, 30, 31, 34, 35, 38, 42, 44, 51, 54, 55, 60, 65, 69, 70, 73, 75, 77, 79, 80, 85, 91, 94, 95]
+  },
+  {
+    "slug": "successor-is-larger",
+    "name": "Each successor is larger",
+    "section": "Order",
+    "statement": "n < n + 1",
+    "assumptions": "n is a natural number.",
+    "description": "Every natural number has a strictly larger successor. In particular, there is no largest natural number.",
+    "symbols": [
+      "nat/nat_base.ac:lt_suc"
+    ],
+    "relatedTopics": [1, 3, 10, 11, 20, 22, 23, 30, 31, 34, 38, 44, 51, 54, 60, 69, 70, 73, 77, 80, 85]
+  },
+  {
+    "slug": "gap-of-at-least-one",
+    "name": "A gap of at least one",
+    "section": "Order",
+    "statement": "m < n ⇒ m + 1 ≤ n",
+    "assumptions": "m and n are natural numbers.",
+    "description": "The next natural number after m is m + 1. For real numbers the gap can be smaller, as with 0 and ½.",
+    "symbols": [
+      "nat/nat_base.ac:lt_imp_lte_suc"
+    ],
+    "relatedTopics": [1, 3, 10, 11, 20, 23, 30, 44, 51, 60, 70, 73, 77, 80, 85]
+  },
+  {
+    "slug": "undoing-subtraction",
+    "name": "Undoing subtraction",
+    "section": "Order",
+    "statement": "b ≤ a ⇒ (a − b) + b = a",
+    "assumptions": "a and b are natural numbers.",
+    "description": "Natural number subtraction stops at zero. When b is at most a, adding b back recovers a.",
+    "symbols": [
+      "nat/nat_base.ac:add_sub"
+    ],
+    "relatedTopics": [1, 3, 10, 20, 23, 30, 44, 51, 58, 60, 69, 70, 71, 77, 80, 85, 96]
+  },
+  {
+    "slug": "mathematical-induction",
+    "name": "Mathematical induction",
+    "section": "Methods",
+    "statement": "[P(0) and (∀n, P(n) ⇒ P(n + 1))] ⇒ ∀n, P(n)",
+    "assumptions": "P is a statement about natural numbers, starting at zero.",
+    "description": "Prove the case n = 0. Then show that each case implies the next. Together these steps establish every case.",
+    "symbols": [
+      "nat/nat_base.ac:Nat.induction",
+      "nat/nat_base.ac:alt_induction"
+    ],
+    "relatedTopics": [1, 3, 10, 11, 15, 17, 20, 22, 23, 30, 31, 34, 35, 38, 42, 44, 51, 52, 54, 58, 60, 66, 68, 69, 70, 71, 73, 75, 77, 78, 79, 80, 85, 89, 96]
+  },
+  {
+    "slug": "induction-on-lists",
+    "name": "Induction on lists",
+    "section": "Methods",
+    "statement": "[P([]) and (∀x xs, P(xs) ⇒ P(x ∷ xs))] ⇒ ∀xs, P(xs)",
+    "assumptions": "P is a statement about finite lists of elements of one type.",
+    "description": "Start with the empty list. Show that adding any element x to the front of a list xs preserves the claim. Every finite list can be built this way.",
+    "symbols": [
+      "list.ac:List.induction",
+      "foundations/lists.ac:list_induction"
+    ],
+    "relatedTopics": [10, 20, 30, 34, 38, 42, 44, 49, 51, 52, 54, 66, 68, 70, 71, 77, 80, 85, 96, 97]
+  },
+  {
+    "slug": "splitting-off-the-last-term",
+    "name": "Splitting off the last term",
+    "section": "Methods",
+    "statement": "S(n + 1) = S(n) + f(n)",
+    "assumptions": "n is a natural number and f takes values in a commutative additive monoid. S(n) sums f(k) over 0 ≤ k < n.",
+    "description": "The first n + 1 terms contain exactly one more term than the first n. The formula also covers n = 0 because the empty sum is zero.",
+    "symbols": [
+      "finite_sum.ac:partial_split_last"
+    ],
+    "relatedTopics": [34, 38, 42, 44, 66, 68, 77]
+  },
+  {
+    "slug": "equality-of-functions",
+    "name": "Equality of functions",
+    "section": "Equality",
+    "statement": "(∀x, f(x) = g(x)) ⇒ f = g",
+    "assumptions": "f and g have the same domain and codomain.",
+    "description": "Function extensionality lets you prove that two functions are equal by showing they give the same output for every input.",
+    "symbols": [
+      "top100/theorem_089_factor_and_remainder.ac:function_extensionality"
+    ],
+    "relatedTopics": [35, 75, 89]
+  },
+  {
+    "slug": "equality-of-sets",
+    "name": "Equality of sets",
+    "section": "Equality",
+    "statement": "(∀x, x ∈ A ⇔ x ∈ B) ⇒ A = B",
+    "assumptions": "A and B are sets of elements of the same type.",
+    "description": "Set extensionality says that membership determines a set. One way to prove equality is to show that each set contains every element of the other.",
+    "symbols": [
+      "subset_expand.ac:set_ext"
+    ],
+    "relatedTopics": [52]
+  },
+  {
+    "slug": "strict-to-weak-inequality",
+    "name": "From strict to weak inequality",
+    "section": "Order",
+    "statement": "a < b ⇒ a ≤ b",
+    "assumptions": "a and b belong to the same partially ordered set.",
+    "description": "The strict comparison means that a ≤ b and a ≠ b. Keeping the first fact gives the weak inequality.",
+    "symbols": [
+      "foundations/order.ac:lt_imp_lte"
+    ]
+  },
+  {
+    "slug": "expanding-a-square",
+    "name": "Expanding a square",
+    "section": "Further results",
+    "statement": "(a + b)² = a² + 2ab + b²",
+    "assumptions": "a and b belong to the same commutative ring.",
+    "description": "Expanding the product gives the cross terms ab and ba. Commutativity makes them equal, so their sum is 2ab.",
+    "symbols": [
+      "geometry/lagrange.ac:square_add"
+    ],
+    "relatedTopics": [17, 27, 37, 55, 57, 65, 78, 91, 94, 95]
+  },
+  {
+    "slug": "common-divisors-and-gcd",
+    "name": "Common divisors and the gcd",
+    "section": "Further results",
+    "statement": "d ∣ gcd(a, b) ⇔ d ∣ a and d ∣ b",
+    "assumptions": "a, b and d are natural numbers.",
+    "description": "The greatest common divisor divides both numbers, and every common divisor divides it. For example, 12 and 18 have exactly the divisors of 6 in common.",
+    "symbols": [
+      "nat/gcd.ac:divides_gcd",
+      "nat/gcd.ac:gcd_divides",
+      "nat/gcd.ac:gcd_divides_left",
+      "nat/gcd.ac:gcd_divides_right"
+    ],
+    "relatedTopics": [1, 10, 20, 23, 51, 60, 69, 70, 80]
+  },
+  {
+    "slug": "euclids-lemma",
+    "name": "Euclid’s lemma",
+    "section": "Further results",
+    "statement": "p ∣ ab ⇒ p ∣ a or p ∣ b",
+    "assumptions": "p is prime and a and b are natural numbers.",
+    "description": "Suppose p divides ab but does not divide a. Then gcd(p, a) = 1, so p divides gcd(pb, ab) = b. This is a key step in proving uniqueness of prime factorization.",
+    "symbols": [
+      "prime_removal.ac:prime_divides_product"
+    ],
+    "relatedTopics": [20, 51, 80]
+  },
+  {
+    "slug": "midpoint-lies-inside",
+    "name": "The midpoint lies inside",
+    "section": "Further results",
+    "statement": "a < b ⇒ a < (a + b)/2 < b",
+    "assumptions": "a and b belong to the same ordered field.",
+    "description": "The midpoint lies strictly between distinct endpoints. Each endpoint is exactly half the original distance from the midpoint.",
+    "symbols": [
+      "continuum/interval.ac:midpoint_inside"
+    ],
+    "relatedTopics": [15, 22, 35, 75, 79]
+  },
+  {
+    "slug": "lagrange-identity-in-the-plane",
+    "name": "Lagrange’s identity in the plane",
+    "section": "Further results",
+    "statement": "(ac + bd)² + (ad − bc)² = (a² + b²)(c² + d²)",
+    "assumptions": "a, b, c and d belong to the same commutative ring.",
+    "description": "For real vectors (a, b) and (c, d), the squared dot product plus the squared determinant equals the product of squared lengths.",
+    "symbols": [
+      "geometry/lagrange.ac:lagrange_identity"
+    ],
+    "relatedTopics": [17, 27, 57, 91, 95]
+  },
+  {
+    "slug": "strong-induction",
+    "name": "Strong induction",
+    "section": "Methods",
+    "statement": "(∀n, (∀k < n, P(k)) ⇒ P(n)) ⇒ ∀n, P(n)",
+    "assumptions": "P is a statement about natural numbers, starting at zero.",
+    "description": "To prove a case, you may assume all smaller cases. At zero there are no smaller cases, so the argument must establish that case directly.",
+    "symbols": [
+      "nat/nat_base.ac:strong_induction"
+    ],
+    "relatedTopics": [1, 11, 20, 23, 51, 70, 77, 80]
+  }
+]

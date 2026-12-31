@@ -1,0 +1,6 @@
+from order import PartialOrder
+
+/// A strict inequality includes the corresponding weak inequality.
+theorem lt_imp_lte[P: PartialOrder](a: P, b: P) {
+    a < b implies a <= b
+}
