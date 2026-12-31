@@ -1,6 +1,7 @@
 """Offline tests. Set VENTICORN_TEST_ZIP and VENTICORN_CHECKER for release checks."""
 
 import hashlib
+import io
 import os
 import json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -9,16 +10,65 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
+from zipfile import ZipFile, ZIP_DEFLATED
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cloud.proof_library import Library, ProofError, client, validate
-from cloud.catalog import LiveCatalog, encode, DOMAIN, DOCUMENT, split, assemble
+from cloud.proof_library import Library, ProofError, client, validate, MAX_EXPANDED
+from cloud.catalog import (
+    LiveCatalog,
+    encode,
+    DOMAIN,
+    DOCUMENT,
+    split,
+    assemble,
+    read_parts,
+    PART_LIMIT,
+    SHARED,
+)
 from cloud.publish import publish, describe, commit, ensure_extension
 from cloud.server import create_app
 
 
 class LibraryTest(unittest.TestCase):
+    def test_shared_pages_preserve_interleaved_zip_records(self):
+        buf = io.BytesIO()
+        with ZipFile(buf, "w") as z:
+            z.writestr("src/left.ac", b"a" * (PART_LIMIT + 1))
+            z.writestr("src/top100/theorem_023_example.ac", b"example")
+            z.writestr("src/right.ac", b"b" * PART_LIMIT)
+        data = buf.getvalue()
+        meta = dict(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        index, parts = split(data, meta)
+        self.assertEqual(set(parts), {"shared", "shared1", "shared2", "t023", "layout"})
+        self.assertEqual(len(parts["shared1"]), PART_LIMIT)
+        self.assertTrue(all(len(blob) <= PART_LIMIT for blob in parts.values()))
+        db = Mock()
+        db.get_all.return_value = documents(parts)
+        fetched = read_parts(Mock(), db, index, {})
+        self.assertEqual(assemble(index, fetched), data)
+        db.get_all.return_value = documents({**parts, "shared1": b"changed"})
+        with self.assertRaises(ProofError):
+            read_parts(Mock(), db, index, {})
+        with self.assertRaises(ProofError):
+            read_parts(Mock(), db, dict(parts={f"shared{len(SHARED)}": "invalid"}), {})
+        self.assertEqual(db.get_all.call_count, 2)
+
+    def test_expanded_size_is_bounded_before_extraction(self):
+        buf = io.BytesIO()
+        with ZipFile(buf, "w", compression=ZIP_DEFLATED) as z:
+            z.writestr("src/oversized.ac", b" " * (MAX_EXPANDED + 1))
+        data = buf.getvalue()
+        with self.assertRaisesRegex(ProofError, "Project too large"):
+            describe(data, {})
+        catalog = dict(
+            bytes=len(data), sha256=hashlib.sha256(data).hexdigest(), theorems=[]
+        )
+        with TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ProofError, "Invalid archive entry"):
+                Library(data, sys.executable, catalog).unpack(Path(tmp))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_only_successful_full_checks_are_reused(self):
         data = b"immutable"
         catalog = dict(

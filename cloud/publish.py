@@ -23,7 +23,7 @@ from cloud.catalog import (
     read_parts,
     split,
 )
-from cloud.proof_library import Library, MAX_BYTES, ProofError, client
+from cloud.proof_library import Library, MAX_BYTES, MAX_EXPANDED, ProofError, client
 from cloud.submission import TOKEN
 
 
@@ -38,7 +38,7 @@ def package(root):
             if path.is_dir():
                 continue
             size += path.stat().st_size
-            if not path.is_file() or size > 8 * 1024 * 1024:
+            if not path.is_file() or size > MAX_EXPANDED:
                 raise ProofError("Invalid project file or size.")
             # Use the same fixed timestamp as the original library export.
             entry = ZipInfo(path.relative_to(root).as_posix(), (2026, 12, 31, 0, 0, 0))
@@ -55,7 +55,7 @@ def describe(data, names):
     targets = []
     checks = implementations = 0
     with ZipFile(io.BytesIO(data)) as archive:
-        if sum(f.file_size for f in archive.infolist()) > 8 * 1024 * 1024:
+        if sum(f.file_size for f in archive.infolist()) > MAX_EXPANDED:
             raise ProofError("Project too large.")
         for path in archive.namelist():
             if path in (

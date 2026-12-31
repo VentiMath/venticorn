@@ -16,6 +16,8 @@ from cloud.proof_library import Library, MAX_BYTES, ProofError, client, validate
 
 DOCUMENT = "proofCatalog/live"
 PART_LIMIT = 900 * 1024
+MAX_SHARED = (MAX_BYTES + PART_LIMIT - 1) // PART_LIMIT
+SHARED = ("shared",) + tuple(f"shared{i}" for i in range(1, MAX_SHARED))
 DOMAIN = b"venticorn/proofCatalog/live\0"
 READ = {"timeout": 10, "retry": None}
 
@@ -32,6 +34,9 @@ def split(data, catalog):
     """
     parts = {}
     layout = []
+    shared_size = 0
+    if len(data) > MAX_BYTES:
+        raise ProofError("Catalog archive exceeds the size limit.")
 
     def append(group, record):
         out = parts.setdefault(group, bytearray())
@@ -58,7 +63,16 @@ def split(data, catalog):
             elif path == "src/certs/manifest.json":
                 group = "layout"
             else:
-                group = "shared"
+                # Split the stream of prerequisite bytes, even when a single
+                # ZIP record crosses a document boundary. The signed layout
+                # restores the original interleaving with theorem records.
+                while start < end:
+                    page, offset = divmod(shared_size, PART_LIMIT)
+                    stop = min(end, start + PART_LIMIT - offset)
+                    append(SHARED[page], data[start:stop])
+                    shared_size += stop - start
+                    start = stop
+                continue
             append(group, data[start:end])
         append("layout", data[archive.start_dir :])
     blobs = {k: bytes(v) for k, v in parts.items()}
@@ -102,8 +116,8 @@ def read_parts(ref, db, index, cache):
     # BatchGet may return documents in any order. Only reuse the bytes whose
     # hashes match this request's authenticated index.
     parts = index["parts"]
-    if not 0 < len(parts) <= 102 or any(
-        not re.fullmatch("shared|layout|t[0-9]{3}", k) for k in parts
+    if not 0 < len(parts) <= 101 + MAX_SHARED or any(
+        k not in SHARED and not re.fullmatch("layout|t[0-9]{3}", k) for k in parts
     ):
         raise ProofError("Invalid catalog parts.")
     result = {k: cache[h] for k, h in parts.items() if h in cache}

@@ -15,6 +15,7 @@ import zipfile
 
 
 MAX_BYTES = 4 * 1024 * 1024
+MAX_EXPANDED = 16 * 1024 * 1024
 
 
 class ProofError(Exception):
@@ -55,7 +56,7 @@ def _unpack(data, root, catalog):
             name = entry.filename
             size += entry.file_size
             if (
-                size > 8 * 1024 * 1024
+                size > MAX_EXPANDED
                 or len(paths) >= 512
                 or name in paths
                 or entry.is_dir()
