@@ -14,7 +14,14 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cloud.proof_library import Library, ProofError, client, validate, MAX_EXPANDED
+from cloud.proof_library import (
+    Library,
+    ProofError,
+    client,
+    validate,
+    MAX_EXPANDED,
+    MAX_FILES,
+)
 from cloud.catalog import (
     LiveCatalog,
     encode,
@@ -31,6 +38,40 @@ from cloud.server import create_app
 
 
 class LibraryTest(unittest.TestCase):
+    def test_only_full_replay_has_a_longer_deadline(self):
+        data = b"verified"
+        meta = dict(
+            bytes=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
+            theorems=[],
+            checks=10,
+            implementations=2,
+        )
+        library = Library(data, sys.executable, meta)
+        with patch("cloud.proof_library._execute") as execute, patch(
+            "cloud.proof_library._confirm"
+        ):
+            library._replay(Path("."))
+            library._replay(Path("."), "submission", 1)
+            library._replay(
+                Path("."), "top100.theorem_069_greatest_common_divisor_algorithm", 8
+            )
+            self.assertEqual(
+                [c.kwargs["timeout"] for c in execute.call_args_list], [45, 30, 30]
+            )
+            self.assertEqual(
+                [c.kwargs["submitted"] for c in execute.call_args_list],
+                [False, True, False],
+            )
+
+    def test_publisher_bounds_zip_entry_count(self):
+        buf = io.BytesIO()
+        with ZipFile(buf, "w") as z:
+            for i in range(MAX_FILES + 1):
+                z.writestr(f"src/m{i}.ac", b"")
+        with self.assertRaisesRegex(ProofError, "Too many project files"):
+            describe(buf.getvalue(), {})
+
     def test_shared_pages_preserve_interleaved_zip_records(self):
         buf = io.BytesIO()
         with ZipFile(buf, "w") as z:
