@@ -93,7 +93,7 @@ Each request that needs proofs reads the current index and verifies its Ed25519 
 
 Keep the private signing key backed up securely. Use distinct keys for production and testing. The signature authenticates content. Restrict writes to trusted publishers to prevent restoration of an older signed index. The runtime service account uses only `datastore.entities.get` on the default database. This role permits individual document reads throughout that database. The publisher needs get, create and update permissions. Only the public verification key goes to Cloud Run. See [Firestore IAM permissions](https://cloud.google.com/firestore/docs/security/iam) and [Cloud Run developer authentication](https://cloud.google.com/run/docs/authenticating/developers).
 
-The service accepts format 27, up to 512 ZIP entries, 8 MiB uncompressed, 4 MiB compressed and 900 KiB per part. The worker keeps the current library bytes and the outcome of its last successful full check in memory. User submissions remain temporary.
+The service accepts format 27, up to 512 ZIP entries, 16 MiB uncompressed, 4 MiB compressed and 900 KiB per part. Shared prerequisites use up to five documents, each at most 900 KiB. The signed layout preserves the original ZIP bytes even if a record spans two documents. The worker keeps the current library bytes and the outcome of its last successful full check in memory. User submissions remain temporary.
 
 ## Local checks
 
