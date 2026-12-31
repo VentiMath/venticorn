@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cloud.server import Library, ProofError, create_app
+from cloud.proof_library import Library, ProofError
+from cloud.server import LiveCatalog, create_app
 
 
 class ProofServerTest(unittest.TestCase):
@@ -17,7 +18,8 @@ class ProofServerTest(unittest.TestCase):
         self.client = create_app(self.library).test_client()
 
     def test_health_does_not_initialize_library(self):
-        with patch.object(Library, "from_env", return_value=self.library) as load:
+        with patch.object(LiveCatalog, "from_env") as load:
+            load.return_value.current.return_value = self.library
             client = create_app().test_client()
             self.assertEqual(client.get("/v1/health").json, {"ok": True})
             load.assert_not_called()

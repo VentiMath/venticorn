@@ -9,12 +9,10 @@ from tempfile import TemporaryDirectory
 import time
 
 from cloud.proof_library import (
-    PIN,
     ProofError,
     ProverTimeout,
     _confirm,
     _execute,
-    _unpack,
 )
 
 MAX_SOURCE = 8192
@@ -144,7 +142,7 @@ def run(library, submission, *, shallow=False):
     start = time.monotonic()
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        _unpack(library.archive(), root)
+        library.unpack(root)
         src = root / "src"
         available = {
             ".".join(p.relative_to(src).with_suffix("").parts).removesuffix(
@@ -154,7 +152,7 @@ def run(library, submission, *, shallow=False):
         }
         if not submission.imports <= available:
             raise InvalidSubmission(
-                "Only modules in the pinned library may be imported."
+                "Only modules in the current library may be imported."
             )
         cert = src / "certs/submission.jsonl"
         if "submission" in available or cert.exists():
@@ -208,7 +206,7 @@ def run(library, submission, *, shallow=False):
         # In particular, never accept an updated manifest or dependency from search.
         with TemporaryDirectory() as clean:
             replay = Path(clean)
-            _unpack(library.archive(), replay)
+            library.unpack(replay)
             (replay / "src/submission.ac").write_bytes(data)
             (replay / "src/certs/submission.jsonl").write_bytes(cert.read_bytes())
             library._replay(replay, extra_checks=n)
@@ -220,7 +218,7 @@ def run(library, submission, *, shallow=False):
         "source_sha256": sha256(data).hexdigest(),
         "source": submission.source,
         "certificates": proofs,
-        "checked": PIN["checks"] + n,
+        "checked": library.catalog()["checks"] + n,
         "searches": n,
         "elapsed_ms": round(1000 * (time.monotonic() - start), 1),
     }

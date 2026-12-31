@@ -21,7 +21,7 @@ def prepare(binary, out):
         "server.py",
         "submission.py",
         "proof_library.py",
-        "library.json",
+        "catalog.py",
         "__init__.py",
     ):
         shutil.copyfile(here / name, out / name)
