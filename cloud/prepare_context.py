@@ -19,6 +19,7 @@ def prepare(binary, out):
         "Dockerfile",
         "requirements.txt",
         "server.py",
+        "submission.py",
         "proof_library.py",
         "library.json",
         "__init__.py",

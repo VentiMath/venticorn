@@ -1,6 +1,6 @@
 # VentiCorn on Cloud Run
 
-This optional service reads one versioned proof library from Firestore. It can return the source of six Top 100 theorems, replay their shared library, and generate new certificates for an individual theorem module. The command-line prover has no cloud dependency.
+This optional service reads one versioned proof library from Firestore. It can return the source of nine Top 100 theorems, replay their shared library, and generate new certificates for an individual theorem module. The command-line prover has no cloud dependency.
 
 ## Use the private service
 
@@ -28,9 +28,37 @@ curl --fail -X POST http://127.0.0.1:8080/v1/check
 | POST /v1/check | Strict replay of every implementation in a fresh directory |
 | POST /v1/theorems/63/prove | New certificates for the selected module and a full strict replay |
 
-Supported theorem numbers are 11, 23, 60, 63, 69 and 74. Requests have no body or query string. A proof request deletes the selected module's existing certificates in a private temporary copy. VentiCorn searches using the existing proof outline and prerequisite theorems. It then replays the entire library with the replacement certificates before returning them. For example, #23 searches the three goals of the final theorem module and replays the 258 steps of the half-angle construction as prerequisites. Returned proofs are temporary. The service never writes them back.
+The catalog supports #11, #23, #25, #58, #60, #63, #69, #74 and #85. These catalog requests take no body or query string. A proof request deletes the selected module's existing certificates in a private temporary copy. VentiCorn searches using the existing proof outline and prerequisite theorems. It then replays the entire library with the replacement certificates before returning them. For example, #23 searches the three goals of the final theorem module and replays the 258 steps of the half-angle construction as prerequisites. Returned proofs are temporary. The service never writes them back.
 
-A missing theorem returns 404. A failed check returns 422. Unknown server errors return 500. There is no endpoint for user-supplied archives, source, checker options, paths or database IDs.
+A missing theorem returns 404. A failed check returns 422. Unknown server errors return 500. User-supplied archives, checker options, paths and database IDs are never accepted.
+
+## Submit a theorem
+
+Use the same authenticated connection to submit a new theorem in Acorn syntax. These endpoints are for trusted developers. A single request can supply the statement alone or include a proof outline.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8080/v1/prove \
+  -H 'Content-Type: text/plain' --data-binary @- <<'ACORN'
+from nat import Nat
+
+theorem swap(a: Nat, b: Nat) {
+    a + b = b + a
+}
+ACORN
+```
+
+To try a file and see the first unresolved step, use the following command.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8080/v1/review \
+  -H 'Content-Type: text/plain' --data-binary @submission.ac
+```
+
+- `/v1/prove` runs fresh proof search for the submitted module. Each goal gets up to 2 seconds and 2,000 activations. The search process has a 15-second deadline.
+- `/v1/review` runs shallow search only. It stops at the first warning and never retries with deeper search. Even shallow search can supply missing reasoning. A pass says that VentiCorn could prove the obligations under the given hypotheses. It cannot grade a student's reasoning or detect that the statement differs from an assigned problem.
+- On success, the service copies only the submitted source and new certificates into a second clean copy of the library. Strict replay checks the whole project, including the submitted module. The response includes the checked source, its digest, the library digest, proof certificates, counts and elapsed time. Nothing from the request is added to Firestore.
+- An unverified attempt returns 422. Where available, `line` is the one-based source line and `goal` names the failed obligation. A timeout or exhausted search leaves the claim open. No partial certificates are returned. Malformed requests return 400, oversized bodies 413 and unsupported media types 415.
+- Send at most 8,192 bytes of UTF-8 plain text. Use ASCII identifiers, up to 16 modules from the pinned library, one import per line, optional `numerals`, and exactly one named theorem with an optional `by` block. Local `let` bindings are supported. Axioms, nested theorems and extra top-level declarations are forbidden. The server removes line comments, normalizes CRLF and preserves line numbers. The theorem has a limit of 1,800 tokens and 48 nested delimiters. The service returns at most 64 certificates totaling 512 KiB in JSON Lines. A citation that generates zero obligations does not count as a new proof.
 
 ## Storage and trust
 
@@ -48,6 +76,7 @@ python3 -B tests/proof_server_test.py
 curl --fail http://127.0.0.1:8080/v1/library.zip -o library.zip
 export VENTICORN_TEST_ZIP="$PWD/library.zip"
 python3 -B tests/proof_library_test.py
+python3 -B tests/proof_submission_test.py
 ```
 
 For the emulator integration test, start a local Firestore emulator for demo-venticorn on a free loopback port and set FIRESTORE_EMULATOR_HOST to 127.0.0.1 followed by the port. The integration test uses only that emulator. The other tests use mocks or local files. The test suite skips archive tests without both file paths and skips the emulator test without its host.
@@ -66,7 +95,7 @@ For a live upload, omit the emulator variable and pass the explicit VentiMath pr
 
 ## Deploy the service
 
-The staged build uses the Linux x64 VentiCorn 0.3.0 executable. Both the preparation script and the container build check the release hash. The source context contains seven files and excludes credentials, local projects, the publisher and build products other than the checker. Use the existing service account and project. The commands below incur cloud build and hosting costs.
+The staged build uses the Linux x64 VentiCorn 0.3.0 executable. Both the preparation script and the container build check the release hash. The source context contains eight files and excludes credentials, local projects, the publisher and build products other than the checker. Use the existing service account and project. The commands below incur cloud build and hosting costs.
 
 ```sh
 context="$(mktemp -d)/runtime"

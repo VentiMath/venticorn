@@ -1,15 +1,18 @@
 {
-  "sha256": "4b367d680dd070ff2564cf92fccc4af0e6eeb1be8d02c68a4388680a9538dc77",
-  "bytes": 109050,
+  "sha256": "3ea4794e1fa04fbee914c6f0a7d9aac0391d00d0d3f740ed70c9ab69c4a2df92",
+  "bytes": 132912,
   "format": 27,
-  "checks": 1135,
-  "implementations": 32,
+  "checks": 1369,
+  "implementations": 40,
   "theorems": [
     {"number": 11, "name": "Infinitude of primes", "module": "theorem_011_infinitude_of_primes", "checks": 1},
     {"number": 23, "name": "Pythagorean triples", "module": "theorem_023_pythagorean_triples", "checks": 3},
+    {"number": 25, "name": "Schröder–Bernstein theorem", "module": "theorem_025_schroeder_bernstein", "checks": 109},
+    {"number": 58, "name": "Formula for the number of combinations", "module": "theorem_058_combinations_formula", "checks": 2},
     {"number": 60, "name": "Bézout’s identity", "module": "theorem_060_bezouts_theorem", "checks": 11},
     {"number": 63, "name": "Cantor’s theorem", "module": "theorem_063_cantor_theorem", "checks": 12},
     {"number": 69, "name": "Euclid’s algorithm", "module": "theorem_069_greatest_common_divisor_algorithm", "checks": 8},
-    {"number": 74, "name": "Mathematical induction", "module": "theorem_074_mathematical_induction", "checks": 1}
+    {"number": 74, "name": "Mathematical induction", "module": "theorem_074_mathematical_induction", "checks": 1},
+    {"number": 85, "name": "Divisibility by three", "module": "theorem_085_divisibility_by_3_rule", "checks": 1}
   ]
 }

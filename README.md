@@ -50,7 +50,8 @@ Its core comes from a [pinned revision of VentiCornLib](venticornlib.lock.json).
 ## Run a private proof service
 
 The optional [Cloud Run service](cloud/README.md) loads a pinned Acorn library
-from Firestore. It can search for proofs and replay the saved certificates.
+from Firestore. It accepts a new Acorn theorem, checks a proof outline with
+shallow search, or replays the saved certificates.
 The local CLI works offline without the service.
 
 ## Run the VS Code extension from source
