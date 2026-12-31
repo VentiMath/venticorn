@@ -19,6 +19,27 @@ from cloud.server import create_app
 
 
 class LibraryTest(unittest.TestCase):
+    def test_only_successful_full_checks_are_reused(self):
+        data = b"immutable"
+        catalog = dict(
+            bytes=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
+            theorems=[],
+            checks=1,
+        )
+        library = Library(data, sys.executable, catalog)
+        with patch.object(library, "unpack"), patch.object(
+            library, "_replay", side_effect=[ProofError(), None, ProofError(), None]
+        ) as replay:
+            with self.assertRaises(ProofError):
+                library._ensure_verified()
+            self.assertFalse(library._ensure_verified())
+            self.assertTrue(library._ensure_verified())
+            with self.assertRaises(ProofError):
+                library.check()
+            self.assertFalse(library._ensure_verified())
+            self.assertEqual(replay.call_count, 4)
+
     def test_configuration_fails_closed(self):
         with patch.dict(os.environ, {"FIRESTORE_EMULATOR_HOST": "other:8080"}):
             for project in ("ventimath", "demo-venticorn"):
@@ -165,7 +186,7 @@ class ArchiveTest(unittest.TestCase):
                 with self.assertRaises(ProofError):
                     self.library._replay(root)
 
-    def test_each_search_and_full_replay(self):
+    def test_each_search_rechecks_its_module_on_a_verified_library(self):
         api = create_app(self.library).test_client()
         self.assertEqual(api.get("/v1/library.zip").data, self.path.read_bytes())
         self.assertEqual(api.post("/v1/check").json["checked"], self.catalog["checks"])
@@ -175,13 +196,50 @@ class ArchiveTest(unittest.TestCase):
             r = api.post(url + "/prove")
             self.assertEqual(r.status_code, 200, t["module"])
             self.assertEqual(r.json["checked"], self.catalog["checks"])
+            self.assertTrue(r.json["base_reused"])
+            self.assertEqual(r.json["module_checked"], t["checks"])
             self.assertEqual(r.json["searches"], t["checks"])
             self.assertEqual(len(r.json["certificates"]), t["checks"])
             self.assertEqual(
                 r.json["certificates"][-1]["goal"],
-                t["module"].replace("theorem_", "top100_"),
+                t["module"].replace("theorem_", "top100_", 1),
             )
         self.assertEqual(self.library.archive(), self.path.read_bytes())
+
+    def test_warm_replay_rejects_a_corrupted_replacement(self):
+        from cloud import proof_library
+
+        self.library.check()
+        run = proof_library._run
+
+        def damage_search_output(exe, root, args, expected, **kwargs):
+            if args[0] == "verify":
+                run(exe, root, args, expected, **kwargs)
+                cert = (
+                    root
+                    / "src/top100/certs/theorem_069_greatest_common_divisor_algorithm.jsonl"
+                )
+                rows = [json.loads(row) for row in cert.read_bytes().splitlines()]
+                # The GCD goal needs this derivation. Direct citations can
+                # already be proved by the context and need no trace at all.
+                self.assertTrue(rows[-1]["p"])
+                rows[-1]["p"] = [{"c": "false"}]
+                cert.write_text("".join(json.dumps(r) + "\n" for r in rows))
+                (root / "src/prelude.ac").write_text("axiom bug { false }")
+            else:
+                self.assertEqual(
+                    args[:2],
+                    ["check", "top100.theorem_069_greatest_common_divisor_algorithm"],
+                )
+                self.assertNotIn("axiom bug", (root / "src/prelude.ac").read_text())
+                run(exe, root, args, expected, **kwargs)
+
+        with patch.object(
+            proof_library, "_run", side_effect=damage_search_output
+        ) as cmd:
+            with self.assertRaises(ProofError):
+                self.library.prove(69)
+            self.assertEqual(cmd.call_count, 2)
 
     def test_numeric_prefix_cannot_hide_an_axiom(self):
         from cloud.publish import package
@@ -257,7 +315,9 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual(
                 api.post("/v1/check").json["checked"], self.catalog["checks"]
             )
-            self.assertEqual(api.post("/v1/theorems/69/prove").json["searches"], 8)
+            warm = api.post("/v1/theorems/69/prove").json
+            self.assertEqual(warm["searches"], 8)
+            self.assertTrue(warm["base_reused"])
             ref = db.document(DOCUMENT)
             stale = ref.get()
             index, parts = split(self.path.read_bytes(), self.catalog)
@@ -330,9 +390,9 @@ class ArchiveTest(unittest.TestCase):
                 self.assertEqual(
                     api.get("/v1/library").json["checks"], first["checked"] + 1
                 )
-                self.assertEqual(
-                    api.post(f"/v1/theorems/{number}/prove").json["searches"], 1
-                )
+                cold = api.post(f"/v1/theorems/{number}/prove").json
+                self.assertEqual(cold["searches"], 1)
+                self.assertFalse(cold["base_reused"])
                 self.assertEqual(original.archive(), self.path.read_bytes())
                 with self.assertRaises(ProofError):
                     ensure_extension(reader.current().archive(), self.path.read_bytes())

@@ -204,17 +204,20 @@ def run(library, submission, *, shallow=False):
 
         # Only the new certificates travel to a second, pristine project.
         # In particular, never accept an updated manifest or dependency from search.
+        reused = library._ensure_verified()
         with TemporaryDirectory() as clean:
             replay = Path(clean)
             library.unpack(replay)
             (replay / "src/submission.ac").write_bytes(data)
             (replay / "src/certs/submission.jsonl").write_bytes(cert.read_bytes())
-            library._replay(replay, extra_checks=n)
+            library._replay(replay, "submission", n)
     return {
         "status": "verified",
         "theorem": submission.name,
         "mode": "shallow" if shallow else "search",
         "base_sha256": library.digest,
+        "base_reused": reused,
+        "module_checked": n,
         "source_sha256": sha256(data).hexdigest(),
         "source": submission.source,
         "certificates": proofs,
