@@ -80,7 +80,7 @@ class ArchiveTest(unittest.TestCase):
                 with self.assertRaises(ProofError):
                     self.library._replay(root)
 
-    def test_six_searches_and_full_replay(self):
+    def test_each_search_and_full_replay(self):
         api = create_app(self.library).test_client()
         self.assertEqual(api.get("/v1/library.zip").data, self.path.read_bytes())
         self.assertEqual(api.post("/v1/check").json["checked"], PIN["checks"])

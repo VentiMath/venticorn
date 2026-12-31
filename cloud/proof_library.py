@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from tempfile import TemporaryDirectory
+import sys
+from tempfile import TemporaryDirectory, TemporaryFile
 import threading
 import time
 import zipfile
@@ -106,20 +107,43 @@ def _unpack(data, root):
             raise ProofError("Top 100 target mismatch.")
 
 
-def _run(exe, root, args, expected):
+class ProverTimeout(ProofError):
+    """The whole process exceeded its wall-clock limit."""
+
+
+# Apply per-file limits in the child only. Avoid preexec_fn in a threaded
+# server. The launcher gets no source text, shell or caller-controlled flags.
+_LIMITS = """
+import os, resource, sys
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+resource.setrlimit(resource.RLIMIT_FSIZE, (1048576, 1048576))
+os.execv(sys.argv[1], sys.argv[1:])
+"""
+
+
+def _execute(exe, root, args, timeout=30, *, submitted=False):
+    command = [exe, *args, "--lib", str(root), "--timing"]
+    if submitted:
+        command = [sys.executable, "-I", "-S", "-c", _LIMITS, *command]
     try:
-        result = subprocess.run(
-            [exe, *args, "--lib", str(root), "--timing"],
-            cwd=root,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=30,
-            env={"HOME": str(root), "PATH": os.defpath},
-        )
+        with TemporaryFile(dir=root) as log:
+            result = subprocess.run(
+                command,
+                cwd=root,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                env={"HOME": str(root), "PATH": os.defpath},
+            )
+            log.seek(0)
+            result.stdout = log.read(1024 * 1024).decode("utf-8", errors="replace")
+            return result
     except subprocess.TimeoutExpired as exc:
-        raise ProofError("VentiCorn timed out.") from exc
+        raise ProverTimeout("VentiCorn timed out.") from exc
+
+
+def _confirm(result, expected):
     lines = {s.strip() for s in result.stdout.splitlines()}
     if (
         result.returncode
@@ -129,12 +153,16 @@ def _run(exe, root, args, expected):
         raise ProofError("VentiCorn did not confirm every requested obligation.")
 
 
+def _run(exe, root, args, expected, *, submitted=False):
+    _confirm(_execute(exe, root, args, submitted=submitted), expected)
+
+
 class Library:
     digest = PIN["sha256"]
 
     def __init__(self, loader, checker):
         self._loader = loader
-        self._checker = str(Path(checker).resolve(strict=True))
+        self.checker = str(Path(checker).resolve(strict=True))
         self._lock = threading.Lock()
         self._data = None
 
@@ -173,18 +201,20 @@ class Library:
             source = z.read("src/top100/" + t["module"] + ".ac").decode()
         return {**t, "sha256": self.digest, "source": source}
 
-    def _replay(self, root):
-        n = PIN["checks"]
+    def _replay(self, root, extra_checks=0):
+        n = PIN["checks"] + extra_checks
+        modules = PIN["implementations"] + int(extra_checks > 0)
         _run(
-            self._checker,
+            self.checker,
             root,
             ["check", "--strict", "--jobs", "4"],
             {
                 f"{n}/{n} OK",
                 f"{n} certificates cached",
                 "0 searches performed",
-                f"rebuilt modules: {PIN['implementations']}",
+                f"rebuilt modules: {modules}",
             },
+            submitted=extra_checks > 0,
         )
 
     def check(self):
@@ -213,7 +243,7 @@ class Library:
             cert = root / "src/top100/certs" / (module + ".jsonl")
             cert.unlink()
             _run(
-                self._checker,
+                self.checker,
                 root,
                 [
                     "verify",

@@ -5,11 +5,13 @@ from threading import Lock
 from flask import Flask, Response, request
 from werkzeug.exceptions import HTTPException
 
+from cloud import submission
 from cloud.proof_library import Library, ProofError
 
 
 def create_app(library=None):
     app = Flask(__name__, static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"] = submission.MAX_SOURCE + 1
     init_lock = Lock()
 
     def backend():
@@ -21,9 +23,37 @@ def create_app(library=None):
 
     @app.before_request
     def reject_inputs():
-        # Only the numeric theorem ID in the URL is caller-controlled.
-        if request.query_string or request.content_length or request.stream.read(1):
+        if request.query_string:
+            return {"error": "Query parameters are unsupported"}, 400
+        if request.endpoint in ("prove", "review"):
+            if request.mimetype != "text/plain" or request.content_encoding:
+                return {"error": "Send uncompressed text/plain Acorn source"}, 415
+            if (request.content_length or 0) > submission.MAX_SOURCE:
+                return too_large(None)
+            return None
+        if request.content_length or request.stream.read(1):
             return {"error": "Query parameters and request bodies are unsupported"}, 400
+
+    @app.errorhandler(submission.InvalidSubmission)
+    def invalid(error):
+        return {"error": str(error)}, 400
+
+    @app.errorhandler(submission.Unproved)
+    def unverified(error):
+        return error.details, 422
+
+    @app.errorhandler(413)
+    def too_large(error):
+        return {"error": "Source exceeds 8192 bytes"}, 413
+
+    @app.post("/v1/prove", endpoint="prove")
+    @app.post("/v1/review", endpoint="review")
+    def submit():
+        data = request.get_data()
+        if len(data) > submission.MAX_SOURCE:
+            return too_large(None)
+        claim = submission.parse(data)
+        return submission.run(backend(), claim, shallow=request.endpoint == "review")
 
     @app.errorhandler(ProofError)
     def proof_failure(error):
