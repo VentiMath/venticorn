@@ -16,6 +16,7 @@ import zipfile
 
 MAX_BYTES = 4 * 1024 * 1024
 MAX_EXPANDED = 16 * 1024 * 1024
+MAX_FILES = 768
 
 
 class ProofError(Exception):
@@ -57,7 +58,7 @@ def _unpack(data, root, catalog):
             size += entry.file_size
             if (
                 size > MAX_EXPANDED
-                or len(paths) >= 512
+                or len(paths) >= MAX_FILES
                 or name in paths
                 or entry.is_dir()
                 or entry.external_attr >> 28 != 8
@@ -161,8 +162,8 @@ def _confirm(result, expected):
         raise ProofError("VentiCorn did not confirm every requested obligation.")
 
 
-def _run(exe, root, args, expected, *, submitted=False):
-    _confirm(_execute(exe, root, args, submitted=submitted), expected)
+def _run(exe, root, args, expected, *, submitted=False, timeout=30):
+    _confirm(_execute(exe, root, args, submitted=submitted, timeout=timeout), expected)
 
 
 class Library:
@@ -216,6 +217,9 @@ class Library:
                 f"rebuilt modules: {modules}",
             },
             submitted=target == "submission",
+            # Only the trusted full library gets the longer budget. A supplied
+            # module never enters that workspace, even on a cold worker.
+            timeout=45 if target is None else 30,
         )
 
     def _ensure_verified(self, *, force=False):

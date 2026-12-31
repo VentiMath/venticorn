@@ -23,7 +23,14 @@ from cloud.catalog import (
     read_parts,
     split,
 )
-from cloud.proof_library import Library, MAX_BYTES, MAX_EXPANDED, ProofError, client
+from cloud.proof_library import (
+    Library,
+    MAX_BYTES,
+    MAX_EXPANDED,
+    MAX_FILES,
+    ProofError,
+    client,
+)
 from cloud.submission import TOKEN
 
 
@@ -55,6 +62,8 @@ def describe(data, names):
     targets = []
     checks = implementations = 0
     with ZipFile(io.BytesIO(data)) as archive:
+        if len(archive.infolist()) > MAX_FILES:
+            raise ProofError("Too many project files.")
         if sum(f.file_size for f in archive.infolist()) > MAX_EXPANDED:
             raise ProofError("Project too large.")
         for path in archive.namelist():
