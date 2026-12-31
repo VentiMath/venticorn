@@ -790,6 +790,27 @@ impl Verifier {
             .validate_strict_dependency_manifests(is_partial_build);
         let build_total = build_start.elapsed();
         self.builder.validate_goal_filter()?;
+        if self.builder.shorten_certificates && self.builder.status.is_good() {
+            if is_partial_build
+                || !self.builder.check_mode
+                || !self.builder.strict
+                || self.builder.check_hashes
+                || self.project.config.write_cache
+                || self.builder.metrics.certs_unused != 0
+            {
+                return Err(
+                    "Shortening requires a full strict replay with no unused certificates.".into(),
+                );
+            }
+            let cache = self
+                .builder
+                .take_build_cache()
+                .ok_or("Missing checked certificates.")?;
+            let removed = cache
+                .save_shortened(&self.project.build_cache)
+                .map_err(|e| format!("Could not save shortened certificates: {e}"))?;
+            println!("Removed {removed} proof steps.");
+        }
         self.builder.metrics.print(self.builder.status);
 
         // Create the output
@@ -1029,6 +1050,77 @@ mod tests {
             err.contains("you should not use real acornlib during the unit tests"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn shorten_certificates_requires_success_before_replacing_any_file() {
+        let (root, src, _) = setup();
+        src.child("foo.ac")
+            .write_str("theorem intro(a: Bool, b: Bool) { a implies ((a and b) = b) }\n")
+            .unwrap();
+        src.child("bar.ac")
+            .write_str("theorem truth { true }\n")
+            .unwrap();
+        let foo = cert_for_source(&src, "foo.ac");
+        let bar = cert_for_source(&src, "bar.ac");
+        let certificate: Certificate = serde_json::from_str(
+            r#"{"goal":"intro","p":[{"c":"a"},{"c":"(a and b) != b"},
+              {"r":"br","c":"a and b or b","f":[1],"k":"bool_neq_l_or_r","i":0},
+              {"r":"br","c":"b","f":[2],"k":"pos_and_right","i":0},
+              {"r":"contra","c":"false","f":[1]}]}"#,
+        )
+        .unwrap();
+        save_cert_store(
+            &foo,
+            CertificateStore {
+                certs: vec![certificate],
+            },
+        );
+        let original = std::fs::read(foo.path()).unwrap();
+        let check = |shorten| {
+            let config = ProjectConfig {
+                write_cache: false,
+                ..ProjectConfig::default()
+            };
+            let mut verifier =
+                Verifier::new_for_check(root.path().to_path_buf(), config, None).unwrap();
+            verifier.builder.check_mode = true;
+            verifier.builder.check_hashes = false;
+            verifier.builder.check_jobs = 2;
+            verifier.builder.strict = true;
+            verifier.builder.shorten_certificates = shorten;
+            verifier.run()
+        };
+
+        // Missing and surplus certificates both block all writes.
+        assert!(!check(true).unwrap().is_success());
+        assert_eq!(std::fs::read(foo.path()).unwrap(), original);
+        save_cert_store(
+            &bar,
+            CertificateStore {
+                certs: vec![empty_cert("truth"), empty_cert("spare")],
+            },
+        );
+        assert!(check(true).unwrap_err().contains("unused certificates"));
+        assert_eq!(std::fs::read(foo.path()).unwrap(), original);
+        save_cert_store(
+            &bar,
+            CertificateStore {
+                certs: vec![empty_cert("truth")],
+            },
+        );
+        assert!(check(false).unwrap().is_success());
+        assert_eq!(std::fs::read(foo.path()).unwrap(), original);
+        let shortened = check(true).unwrap();
+        assert!(shortened.is_success());
+        assert_eq!(shortened.metrics.searches_total, 0);
+        let saved = CertificateStore::load(foo.path()).unwrap();
+        assert_eq!(saved.certs.len(), 1);
+        assert_eq!(saved.certs[0].goal, "intro");
+        assert_eq!(saved.certs[0].proof_step_count(), 2);
+        assert_eq!(saved.certs[0].proof.steps[1].premises, vec![0]);
+        assert!(!manifest_for_package(&src, "").exists());
+        assert!(check(false).unwrap().is_success());
     }
 
     #[test]
