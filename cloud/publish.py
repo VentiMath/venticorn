@@ -31,6 +31,8 @@ from cloud.proof_library import (
     ProofError,
     client,
 )
+from cloud.foundation_catalog import from_export, resolve_foundations
+from cloud.shortening import removed_steps
 from cloud.submission import TOKEN
 
 
@@ -104,18 +106,49 @@ def describe(data, names):
     )
 
 
-def ensure_extension(old, data):
+def ensure_extension(old, data, *, shorten=False):
+    removed = 0
     with ZipFile(io.BytesIO(old)) as before, ZipFile(io.BytesIO(data)) as after:
         for path in before.namelist():
             if path.endswith("/certs/manifest.json"):
                 continue
-            if path not in after.namelist() or before.read(path) != after.read(path):
-                raise ProofError(f"Existing project file changed or missing: {path}")
+            if path in after.namelist():
+                original, updated = before.read(path), after.read(path)
+                if original == updated:
+                    continue
+                if shorten and path.endswith(".jsonl"):
+                    removed += removed_steps(original, updated)
+                    continue
+            raise ProofError(f"Existing project file changed or missing: {path}")
+    return removed
+
+
+def _new_entries(previous, index):
+    before = (previous or {}).get("catalog", {}).get("foundations", {})
+    after = index["catalog"].get("foundations", {})
+    if any(after.get(k) != v for k, v in before.items()):
+        raise ProofError("An existing foundation cannot be replaced.")
+    return {k: v for k, v in after.items() if k not in before}
+
+
+def _retired(previous, index):
+    return sorted((previous or {}).get("parts", {}).keys() - index["parts"].keys())
+
+
+def _check_entries(ref, db, entries):
+    if not entries:
+        return
+    docs = [ref.collection("foundations").document(slug) for slug in entries]
+    stored = {s.id: s.to_dict() for s in db.get_all(docs, **READ)}
+    if stored != entries:
+        raise ProofError("Foundation read-back differs from the signed catalog.")
 
 
 def commit(db, snapshot, key, previous, index, blobs):
     ref = db.document(DOCUMENT)
     payload = encode(index)
+    if len(payload) > 900 * 1024:
+        raise ProofError("Signed index exceeds the publisher limit.")
     signed = {"index": payload, "signature": key.sign(DOMAIN + payload)}
     batch = db.batch()
     if previous is None:
@@ -130,12 +163,26 @@ def commit(db, snapshot, key, previous, index, blobs):
             continue
         changed.append(group)
         batch.set(ref.collection("parts").document(group), {"data": blobs[group]})
+    for slug, entry in _new_entries(previous, index).items():
+        batch.create(ref.collection("foundations").document(slug), entry)
+    for group in _retired(previous, index):
+        batch.delete(ref.collection("parts").document(group))
     # Firestore rejects the whole write if another publisher won the race.
     batch.commit(**READ)
     return sorted(changed)
 
 
-def publish(db, checker, path, key, titles=None, *, initialize=None):
+def publish(
+    db,
+    checker,
+    path,
+    key,
+    titles=None,
+    *,
+    initialize=None,
+    foundations=None,
+    shorten=False,
+):
     ref = db.document(DOCUMENT)
     snapshot = ref.get(**READ)
     public = key.public_key()
@@ -160,37 +207,63 @@ def publish(db, checker, path, key, titles=None, *, initialize=None):
         with path.open("rb") as source:
             data = source.read(MAX_BYTES + 1)
     catalog = describe(data, names)
-    if initialize is not None and initialize != catalog:
+    # The signed catalog is authoritative. The additional documents are
+    # projections for browsing a single entry without reading proof data.
+    entries = dict(current.get("foundations", {})) if previous else {}
+    proposed = {}
+    if not previous and foundations is None and current.get("foundations"):
+        foundations = from_export(current["foundations"])
+    if foundations is not None:
+        proposed = resolve_foundations(data, names, foundations)
+        entries.update(proposed)
+    if entries:
+        catalog["foundations"] = entries
+    if initialize is not None and encode(initialize) != encode(catalog):
         raise ProofError("Bootstrap archive differs from the approved catalog.")
-    if previous:
-        ensure_extension(old, data)
+    removed = ensure_extension(old, data, shorten=shorten) if previous else 0
     library = Library(data, checker, catalog)
     library.check()
     index, blobs = split(data, catalog)
     if assemble(index, blobs) != data:
         raise ProofError("Library round trip failed.")
     changed = []
+    new_entries = _new_entries(previous, index)
+    retired = _retired(previous, index)
     if previous != index:
         if previous:
             added = library.theorems.keys() - {t["number"] for t in current["theorems"]}
-            if not added:
-                raise ProofError("An extension must add a theorem.")
+            if not added and not new_entries:
+                if not removed:
+                    raise ProofError("Publish an addition or shorten saved proofs.")
+                with ZipFile(io.BytesIO(old)) as a, ZipFile(io.BytesIO(data)) as b:
+                    if set(a.namelist()) != set(b.namelist()):
+                        raise ProofError(
+                            "A certificate-only update cannot change the file inventory."
+                        )
             for n in sorted(added):
                 library.prove(n)
         changed = commit(db, snapshot, key, previous, index, blobs)
     stored = LiveCatalog(db, checker, public).current()
     if stored.catalog() != catalog or stored.archive() != data:
         raise ProofError("The catalog changed before read-back.")
+    _check_entries(ref, db, proposed)
     return {
         **stored.check(),
-        "index_bytes_written": len(encode(index)) + 64 if changed else 0,
+        "foundations": len(entries),
+        "foundations_written": len(new_entries),
+        "steps_removed": removed,
+        "parts_retired": retired,
+        "index_bytes_written": len(encode(index)) + 64 if previous != index else 0,
         "project": db.project,
         "document": DOCUMENT,
         "theorems": len(stored.theorems),
         "bytes": len(data),
         "parts_written": changed,
         "payload_bytes_written": sum(len(blobs[k]) for k in changed),
-        "writes": len(changed) + int(bool(changed)),
+        "writes": len(changed)
+        + len(new_entries)
+        + len(retired)
+        + int(previous != index),
     }
 
 
@@ -205,6 +278,14 @@ def main():
     parser.add_argument("--key", type=Path, required=True)
     parser.add_argument(
         "--initialize", type=Path, help="Approved catalog for first publication only"
+    )
+    parser.add_argument(
+        "--foundations", type=Path, help="Reviewed foundation entries in JSON"
+    )
+    parser.add_argument(
+        "--shorten",
+        action="store_true",
+        help="Permit replay-verified step deletions in existing proofs",
     )
     parser.add_argument("--name", action="append", default=[], metavar="NUMBER=TITLE")
     parser.add_argument(
@@ -252,6 +333,10 @@ def main():
         key,
         names,
         initialize=approved,
+        foundations=json.loads(args.foundations.read_text())
+        if args.foundations
+        else None,
+        shorten=args.shorten,
     )
     print(json.dumps(receipt, indent=2))
 

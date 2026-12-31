@@ -1,6 +1,6 @@
 # VentiCorn on Cloud Run
 
-The private prover reads a single live catalog from Firestore. Use `GET /v1/library` for the current Top 100 list. A trusted publisher can add checked theorems while the service is running. The next request sees the addition. Local command-line proofs have no cloud dependency.
+The private prover reads a single live catalog from Firestore. Use `GET /v1/library` for the current Top 100 list and foundations. A trusted publisher can add checked theorems while the service is running. The next request sees the addition. Local command-line proofs have no cloud dependency.
 
 ## Use the private service
 
@@ -22,7 +22,7 @@ curl --fail -X POST http://127.0.0.1:8080/v1/check
 | Request | Result |
 |---|---|
 | GET /v1/health | Process health, without contacting Firestore |
-| GET /v1/library | Current ZIP SHA-256, check count, theorem names and numbers |
+| GET /v1/library | Current ZIP SHA-256, check count, numbered theorems and foundations |
 | GET /v1/library.zip | Exact project, including sources, certificates and license |
 | GET /v1/theorems/63 | Cantor's theorem and its Acorn source |
 | POST /v1/check | Strict replay of every implementation in a fresh directory |
@@ -85,13 +85,73 @@ curl --fail http://127.0.0.1:8080/v1/theorems/89
 
 Generate certificates for new prerequisites first. Repeat `--name` for multiple additions. A project ZIP also works. The publisher uses application default credentials or an explicit `--gcloud-account`. It preserves previous files except certificate manifests, checks the complete project, then regenerates each new theorem's certificates in a temporary copy and strictly replays the result. Publication commits the signed index and changed parts together, conditional on the catalog still matching the original read. If another publisher got there first, start with a new export and reapply the additions. An identical retry writes nothing. After the commit, the publisher reads back, compares the bytes and checks the saved project.
 
+## Foundations
+
+The signed `GET /v1/library` response includes `foundations` keyed by slug.
+For example, `foundations["multiplying-by-zero"]` contains the statement,
+assumptions, explanation and references for that law. Top 100 numbers
+remain in the separate `theorems` list. The initial set groups 75 references
+under 30 concepts. A topic in `relatedTopics` has a direct or indirect
+path to a selected version in the original 52-topic study. Each topic
+appears at most once per concept. These curated links are a snapshot.
+A missing link says nothing about whether a proof is possible.
+
+Each reference gives a symbol of the form `file.ac:name` relative to
+`src/`, a one-based line and a kind. A `theorem` has a zero-based
+`goalIndex` in the module’s sibling `certs/<stem>.jsonl`. An
+`assumption` is a law required by a typeclass. An `induction` reference
+comes from an inductive type. Every entry links at least one checked
+named theorem. Numbered proof routes remain for Top 100 entries.
+For other results use the exact project export or submit a theorem
+importing the relevant module to `/v1/prove`.
+
+The publisher creates one small document per foundation at
+`proofCatalog/live/foundations/{slug}` in the same conditional batch
+as the signed index. A browser with the necessary access can retrieve a
+single document. The prover uses the signed index, so it performs no
+additional Firestore reads for these entries. All versions share the
+original proof data. The publisher verifies the new documents after
+commit. A regular theorem addition retains existing foundations.
+
+## Shorten certificates and publish foundations
+
+Use the [offline shortening pass](../docs/replay.md#shortening-a-library-before-distribution)
+from a source build on a private working copy. Set `VENTICORN_OPTIMIZER`
+to the new executable and `VENTICORN_CHECKER` to the independent release
+checker. The first publication adds two source files. Skip the copy and
+generation steps if they already exist in the export.
+
+```sh
+mkdir -p "$work/project/src/foundations"
+cp cloud/foundations/*.ac "$work/project/src/foundations/"
+for module in foundations.order foundations.lists
+do
+  "$VENTICORN_CHECKER" verify "$module" --lib "$work/project" \
+    --force-search --save-results --jobs 1 --timeout 1 --activations 2000
+done
+"$VENTICORN_OPTIMIZER" check --lib "$work/project" --strict --shorten-certificates --jobs 4
+"$VENTICORN_CHECKER" check --lib "$work/project" --strict --jobs 4 --timing
+python3 -m cloud.publish --project ventimath --checker "$VENTICORN_CHECKER" \
+  --key "$HOME/.config/venticorn/catalog-ed25519.key" \
+  --foundations cloud/foundations.json --shorten "$work/project"
+```
+
+Without `--shorten`, the publisher rejects changes to existing certificate
+files. With it, the publisher permits only proof-step deletions and the
+corresponding premise renumbering. It preserves existing sources, goal
+order and metadata, then strictly replays all certificates before signing
+and again after read-back. A certificate-only update cannot change the
+file inventory. If the smaller ZIP no longer needs a shared part, the
+publisher deletes that obsolete part in the conditional batch. Repeating
+the same publication requires no writes. No runtime deployment is needed.
+
 ## Storage and trust
 
 The service reads `proofCatalog/live` from the default Firestore database. This document contains the signed index. Its `parts` subcollection stores shared prerequisites, the ZIP directory and root certificate manifest, and one document per Top 100 module containing its source and certificates. The SHA-256 value returned by the API identifies the exact exported ZIP. There is one current copy of each part. Adding a theorem with existing dependencies updates the index and ZIP layout and writes its new module.
 
 Each request that needs proofs reads the current index and verifies its Ed25519 signature using the configured public key. Workers fetch only missing or changed parts and verify their hashes and the assembled ZIP. A concurrent update can trigger one retry. A request already in progress finishes with the library it started with. Downloads, proofs, replay and submissions use that same request-level view. The service rejects unverifiable data. Every strict replay must report all expected checks and rebuilt implementations with zero searches, skips or unused certificates.
 
-Keep the private signing key backed up securely. Use distinct keys for production and testing. The signature authenticates content. Restrict writes to trusted publishers to prevent restoration of an older signed index. The runtime service account uses only `datastore.entities.get` on the default database. This role permits individual document reads throughout that database. The publisher needs get, create and update permissions. Only the public verification key goes to Cloud Run. See [Firestore IAM permissions](https://cloud.google.com/firestore/docs/security/iam) and [Cloud Run developer authentication](https://cloud.google.com/run/docs/authenticating/developers).
+Keep the private signing key backed up securely. Use distinct keys for production and testing. The signature authenticates content. Restrict writes to trusted publishers to prevent restoration of an older signed index. The runtime service account uses only `datastore.entities.get` on the default database. This role permits individual document reads throughout that database. The publisher needs get, create and update permissions, plus delete permission to retire obsolete shared parts when the ZIP shrinks. Only the public verification key goes to Cloud Run. See [Firestore IAM permissions](https://cloud.google.com/firestore/docs/security/iam) and [Cloud Run developer authentication](https://cloud.google.com/run/docs/authenticating/developers).
 
 The service accepts format 27, up to 768 ZIP entries, 16 MiB uncompressed, 4 MiB compressed and 900 KiB per part. Shared prerequisites use up to five documents, each at most 900 KiB. The signed layout preserves the original ZIP bytes even if a record spans two documents. The worker keeps the current library bytes and the outcome of its last successful full check in memory. User submissions remain temporary.
 
@@ -111,6 +171,12 @@ python3 -B tests/proof_submission_test.py
 ```
 
 Use an empty, disposable Firestore emulator for `demo-venticorn`. Set `FIRESTORE_EMULATOR_HOST` to its loopback address and port before running the library tests. The integration test modifies only the emulator and exercises concurrent publication and invalid signatures. Release tests require all three paths. If the library changes during download, fetch the catalog and archive again.
+
+Run `python3 -B tests/proof_foundations_test.py` with a separate empty
+emulator and the same checker. To test the first foundation publication,
+point `VENTICORN_BASE_CATALOG` and `VENTICORN_BASE_ZIP` to the prior 52-topic
+export and `VENTICORN_TEST_ZIP` to the shortened project with the two
+new modules. This test changes only the emulator.
 
 For an empty database only, initialize from a trusted catalog JSON and corresponding ZIP. Pass `--initialize catalog.json` to the publisher alongside the ZIP. Initialization requires exact agreement with the reviewed catalog. Subsequent additions discover the current catalog automatically.
 

@@ -1,0 +1,10 @@
+from list import List
+
+/// An empty list and the operation of adding a first element generate every list.
+theorem list_induction[T](p: List[T] -> Bool) {
+    p(List.nil[T]) and
+    forall(x: T, xs: List[T]) { p(xs) implies p(List.cons(x, xs)) }
+    implies forall(xs: List[T]) { p(xs) }
+} by {
+    List.induction[T](p)
+}
