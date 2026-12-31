@@ -1,18 +1,23 @@
 {
-  "sha256": "3ea4794e1fa04fbee914c6f0a7d9aac0391d00d0d3f740ed70c9ab69c4a2df92",
-  "bytes": 132912,
+  "sha256": "e41cf5b0ff244e6a74d625234a8235e3746b2e92ea0577cdc28d635290728980",
+  "bytes": 174788,
   "format": 27,
-  "checks": 1369,
-  "implementations": 40,
+  "checks": 1652,
+  "implementations": 47,
   "theorems": [
+    {"number": 1, "name": "Irrationality of √2", "module": "theorem_001_sqrt2_irrational", "checks": 54},
+    {"number": 4, "name": "Pythagorean theorem", "module": "theorem_004_pythagorean_theorem", "checks": 50},
     {"number": 11, "name": "Infinitude of primes", "module": "theorem_011_infinitude_of_primes", "checks": 1},
     {"number": 23, "name": "Pythagorean triples", "module": "theorem_023_pythagorean_triples", "checks": 3},
     {"number": 25, "name": "Schröder–Bernstein theorem", "module": "theorem_025_schroeder_bernstein", "checks": 109},
     {"number": 58, "name": "Formula for the number of combinations", "module": "theorem_058_combinations_formula", "checks": 2},
     {"number": 60, "name": "Bézout’s identity", "module": "theorem_060_bezouts_theorem", "checks": 11},
     {"number": 63, "name": "Cantor’s theorem", "module": "theorem_063_cantor_theorem", "checks": 12},
+    {"number": 66, "name": "Geometric series", "module": "theorem_066_geometric_series", "checks": 19},
+    {"number": 68, "name": "Arithmetic series", "module": "theorem_068_arithmetic_series", "checks": 27},
     {"number": 69, "name": "Euclid’s algorithm", "module": "theorem_069_greatest_common_divisor_algorithm", "checks": 8},
     {"number": 74, "name": "Mathematical induction", "module": "theorem_074_mathematical_induction", "checks": 1},
-    {"number": 85, "name": "Divisibility by three", "module": "theorem_085_divisibility_by_3_rule", "checks": 1}
+    {"number": 85, "name": "Divisibility by three", "module": "theorem_085_divisibility_by_3_rule", "checks": 1},
+    {"number": 96, "name": "Inclusion–exclusion for two sets", "module": "theorem_096_inclusion_exclusion", "checks": 106}
   ]
 }

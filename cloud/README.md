@@ -1,6 +1,6 @@
 # VentiCorn on Cloud Run
 
-This optional service reads one versioned proof library from Firestore. It can return the source of nine Top 100 theorems, replay their shared library, and generate new certificates for an individual theorem module. The command-line prover has no cloud dependency.
+This optional service reads one versioned proof library from Firestore. It serves the Acorn source for the Top 100 theorems in [library.json](library.json), replays their shared library, and generates fresh certificates for individual theorem modules. The command-line prover has no cloud dependency.
 
 ## Use the private service
 
@@ -28,7 +28,7 @@ curl --fail -X POST http://127.0.0.1:8080/v1/check
 | POST /v1/check | Strict replay of every implementation in a fresh directory |
 | POST /v1/theorems/63/prove | New certificates for the selected module and a full strict replay |
 
-The catalog supports #11, #23, #25, #58, #60, #63, #69, #74 and #85. These catalog requests take no body or query string. A proof request deletes the selected module's existing certificates in a private temporary copy. VentiCorn searches using the existing proof outline and prerequisite theorems. It then replays the entire library with the replacement certificates before returning them. For example, #23 searches the three goals of the final theorem module and replays the 258 steps of the half-angle construction as prerequisites. Returned proofs are temporary. The service never writes them back.
+Use the theorem numbers returned by `GET /v1/library` to select a theorem on the deployed service. Catalog requests take no body or query string. A proof request deletes the selected module's existing certificates in a private temporary copy. VentiCorn searches using the existing proof outline and prerequisite theorems. It then replays the entire library with the replacement certificates before returning them. For example, #23 searches the three goals of the final theorem module and replays the 258 steps of the half-angle construction as prerequisites. Returned proofs are temporary. The service never writes them back.
 
 A missing theorem returns 404. A failed check returns 422. Unknown server errors return 500. User-supplied archives, checker options, paths and database IDs are never accepted.
 
