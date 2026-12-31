@@ -573,6 +573,11 @@ enum Command {
         )]
         strict: bool,
 
+        /// Rewrite saved certificates in place after a successful full strict check.
+        /// Tries removing redundant proof steps, replaying each candidate without search.
+        #[clap(long, requires = "strict", conflicts_with_all = ["target", "line_positional", "line_flag", "cert"])]
+        shorten_certificates: bool,
+
         /// Number of worker threads to use for full-module checking
         #[clap(
             short = 'j',
@@ -1055,6 +1060,7 @@ pub fn run(current_dir: PathBuf, arguments: Vec<std::ffi::OsString>) {
             line_flag,
             cert,
             strict,
+            shorten_certificates,
             jobs,
             timing,
         }) => {
@@ -1109,6 +1115,7 @@ pub fn run(current_dir: PathBuf, arguments: Vec<std::ffi::OsString>) {
             verifier.line_selection = line_selection;
             verifier.builder.check_mode = true;
             verifier.builder.strict = strict;
+            verifier.builder.shorten_certificates = shorten_certificates;
             verifier.builder.check_hashes = false;
             verifier.builder.check_jobs = check_jobs;
             verifier.builder.operation_verb = "checked";
@@ -2213,6 +2220,25 @@ mod tests {
         match args.command {
             Some(Command::Check { strict, .. }) => assert!(strict),
             _ => panic!("unexpected command"),
+        }
+    }
+
+    #[test]
+    fn shorten_certificates_requires_full_strict_check() {
+        let flag = "--shorten-certificates";
+        let full = ["venticorn", "check", "--strict", flag];
+        let args = Args::try_parse_from(full).unwrap();
+        assert!(matches!(
+            args.command,
+            Some(Command::Check {
+                shorten_certificates: true,
+                ..
+            })
+        ));
+        assert!(Args::try_parse_from(["venticorn", "check", flag]).is_err());
+        assert!(Args::try_parse_from(["venticorn", "verify", flag]).is_err());
+        for extra in ["foo", "foo:1", "--line=1", "--cert={}"] {
+            assert!(Args::try_parse_from(full.into_iter().chain([extra])).is_err());
         }
     }
 

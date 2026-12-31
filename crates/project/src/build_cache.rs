@@ -458,6 +458,57 @@ impl BuildCache {
         }
     }
 
+    /// Replace only shortened proof files. Keep the exact source, manifests,
+    /// goal order and any untouched files from the original project.
+    pub(crate) fn save_shortened(&self, old: &Self) -> Result<usize, Box<dyn Error>> {
+        let mut changes = Vec::new();
+        let mut removed = 0;
+        for (module, store) in &self.cache {
+            let Some(original) = old.cache.get(module) else {
+                if store.certs.is_empty() {
+                    continue;
+                }
+                return Err(format!("missing original certificates for {module}").into());
+            };
+            if store == original {
+                continue;
+            }
+            if store.certs.len() != original.certs.len() {
+                return Err(format!("certificate count changed for {module}").into());
+            }
+            for (before, after) in original.certs.iter().zip(&store.certs) {
+                if before.goal != after.goal || after.proof_step_count() > before.proof_step_count()
+                {
+                    return Err(format!("unexpected certificate change for {module}").into());
+                }
+                removed += before.proof_step_count() - after.proof_step_count();
+            }
+            let path = self
+                .cert_path_for_descriptor(module)
+                .ok_or_else(|| format!("no certificate path for {module}"))?;
+            if CertificateStore::load(&path)? != *original {
+                return Err(format!("certificates changed during replay for {module}").into());
+            }
+            changes.push((path, store));
+        }
+        for (path, store) in changes {
+            // Never truncate the only checked copy on an interrupted write.
+            let temp = path.with_extension(format!("jsonl.{}.tmp", std::process::id()));
+            let file = std::fs::File::create_new(&temp)?;
+            let write = || -> Result<(), Box<dyn Error>> {
+                file.set_permissions(std::fs::metadata(&path)?.permissions())?;
+                store.write_to(file)?;
+                std::fs::rename(&temp, &path)?;
+                Ok(())
+            };
+            if let Err(error) = write() {
+                let _ = std::fs::remove_file(temp);
+                return Err(error);
+            }
+        }
+        Ok(removed)
+    }
+
     /// Save the build cache, merging in information from an old cache.
     /// If preserve_old_manifest_entries is false (full build), only packages in the new
     /// cache will be in the manifest. If true (partial build), old manifest entries

@@ -971,6 +971,57 @@ impl Certificate {
         self
     }
 
+    /// Try deleting successively smaller blocks from an already checked prefix.
+    /// Explicit dependencies can be remapped mechanically. Implicit dependencies
+    /// (including local witnesses) need a fresh replay against the original goal.
+    pub(crate) fn shorten(self, replay: impl Fn(&Self) -> Option<usize>) -> Self {
+        let len = self.proof_step_count();
+        if len < 2 {
+            return self;
+        }
+        let mut best = None;
+        let mut kept = vec![true; len];
+        let mut width = len.next_power_of_two() / 2;
+        while width > 0 {
+            for start in (0..len).step_by(width) {
+                let block = start..(start + width).min(len);
+                if !kept[block.clone()].contains(&true) {
+                    continue;
+                }
+                let mut remap = vec![None; len];
+                let mut steps = Vec::new();
+                for (i, step) in self.proof.steps.iter().enumerate() {
+                    if !kept[i] || block.contains(&i) {
+                        continue;
+                    }
+                    // Drop the entire dependent chain if a premise was deleted.
+                    let mut next = step.clone();
+                    let mut valid = true;
+                    for premise in &mut next.premises {
+                        let Some(&Some(mapped)) = remap.get(*premise) else {
+                            valid = false;
+                            break;
+                        };
+                        *premise = mapped;
+                    }
+                    if valid {
+                        remap[i] = Some(steps.len());
+                        steps.push(next);
+                    }
+                }
+                let candidate = Self::new(self.goal.clone(), ProofTrace { steps });
+                if let Some(consumed) = replay(&candidate) {
+                    for (keep, mapped) in kept.iter_mut().zip(remap) {
+                        *keep = mapped.is_some_and(|index| index < consumed);
+                    }
+                    best = Some(candidate.trim_to_consumed_prefix(consumed));
+                }
+            }
+            width /= 2;
+        }
+        best.unwrap_or(self)
+    }
+
     /// Number of serialized checker steps carried by this certificate.
     pub fn proof_step_count(&self) -> usize {
         self.proof.steps.len()
@@ -2269,7 +2320,10 @@ impl CertificateStore {
 
     /// Save the certificate store to a file in JSONL format (one certificate per line)
     pub fn save(&self, filename: &Path) -> Result<(), Box<dyn Error>> {
-        let file = File::create(filename)?;
+        self.write_to(File::create(filename)?)
+    }
+
+    pub(crate) fn write_to(&self, file: File) -> Result<(), Box<dyn Error>> {
         let mut writer = BufWriter::new(file);
 
         for cert in &self.certs {

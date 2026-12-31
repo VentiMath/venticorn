@@ -237,6 +237,9 @@ pub struct Builder<'a> {
     /// In normal mode, this is okay, because it could be that we modified the file.
     pub check_mode: bool,
 
+    /// Offline full-library optimization, never enabled for ordinary checks.
+    pub(crate) shorten_certificates: bool,
+
     /// Whether we skip goals that match hashes in the cache.
     pub check_hashes: bool,
 
@@ -406,6 +409,7 @@ impl PipelineQueueState {
 #[derive(Clone)]
 struct ModuleWorkerConfig {
     check_mode: bool,
+    shorten_certificates: bool,
     check_hashes: bool,
     strict: bool,
     exit_on_warning: bool,
@@ -425,6 +429,7 @@ impl ModuleWorkerConfig {
     fn from_builder(builder: &Builder<'_>) -> Self {
         Self {
             check_mode: builder.check_mode,
+            shorten_certificates: builder.shorten_certificates,
             check_hashes: builder.check_hashes,
             strict: builder.strict,
             exit_on_warning: builder.exit_on_warning,
@@ -443,6 +448,7 @@ impl ModuleWorkerConfig {
 
     fn apply_to(&self, builder: &mut Builder<'_>) {
         builder.check_mode = self.check_mode;
+        builder.shorten_certificates = self.shorten_certificates;
         builder.check_hashes = self.check_hashes;
         builder.strict = self.strict;
         builder.exit_on_warning = self.exit_on_warning;
@@ -1288,6 +1294,7 @@ impl<'a> Builder<'a> {
             log_when_slow: false,
             log_secondary_errors: true,
             check_mode: false,
+            shorten_certificates: false,
             check_hashes: true,
             strict: false,
             exit_on_warning: false,
@@ -2313,15 +2320,28 @@ impl<'a> Builder<'a> {
                 self.record_cert_check(check_start.elapsed(), result.is_ok());
                 match result {
                     Ok(checked) => {
+                        let mut verified = worklist
+                            .take_checked(index)
+                            .trim_to_consumed_prefix(checked.consumed_proof_steps);
+                        if self.shorten_certificates {
+                            verified = verified.shorten(|candidate| {
+                                processor
+                                    .check_cert_with_usage(
+                                        candidate,
+                                        Some(normalized_goal),
+                                        &normalized_goal.kernel_context,
+                                        self.project(),
+                                        bindings,
+                                    )
+                                    .ok()
+                                    .map(|usage| usage.consumed_proof_steps)
+                            });
+                        }
                         self.metrics.certs_cached += 1;
                         self.metrics.goals_done += 1;
                         self.metrics.goals_success += 1;
                         self.log_verified(goal.first_line, goal.last_line);
-                        new_certs.push(
-                            worklist
-                                .take_checked(index)
-                                .trim_to_consumed_prefix(checked.consumed_proof_steps),
-                        );
+                        new_certs.push(verified);
                         return Ok(());
                     }
                     Err(e) if self.check_mode => {

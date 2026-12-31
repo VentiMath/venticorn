@@ -8,6 +8,33 @@ use crate::prover::proof::ConcreteRationale;
 use std::borrow::Cow;
 use tempfile::tempdir;
 
+#[test]
+fn shorten_certificates_remaps_premises_and_replays_implicit_dependencies() {
+    let original: Certificate = serde_json::from_str(
+        r#"{"goal":"abc","p":[{"c":"unused"},{"c":"start"},{"c":"dead","f":[0]},
+            {"c":"implicit"},{"c":"result","f":[1]}]}"#,
+    )
+    .unwrap();
+    let reduced = original.clone().shorten(|candidate| {
+        let steps = &candidate.proof.steps;
+        assert_eq!(candidate.goal, "abc");
+        for step in steps {
+            if step.claim == "dead" {
+                assert_eq!(steps[step.premises[0]].claim, "unused");
+            }
+            if step.claim == "result" {
+                assert_eq!(steps[step.premises[0]].claim, "start");
+            }
+        }
+        (steps.iter().any(|step| step.claim == "implicit")
+            && steps.iter().any(|step| step.claim == "result"))
+        .then_some(steps.len())
+    });
+    assert_eq!(reduced.proof_step_count(), 3);
+    assert_eq!(reduced.proof.steps[2].premises, vec![0]);
+    assert_eq!(original.clone().shorten(|_| None), original);
+}
+
 /// Unwrap a parsed test step that is expected to be a claim.
 fn expect_claim(step: CertificateStep) -> Claim {
     let CertificateStep::Claim(claim) = step else {

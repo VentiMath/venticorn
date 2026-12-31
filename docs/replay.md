@@ -74,3 +74,26 @@ proof for inspection. Keep construction of display lines out of the
 throughput measurement. Check peak memory alongside elapsed time
 because each worker can retain a lowered module while the next one
 loads.
+
+## Shortening a library before distribution
+
+Work on a clean, private copy of a format 27 project. The first command
+rewrites certificate files in place. The second checks the saved result.
+
+~~~sh
+venticorn check --lib "$copy" --strict --shorten-certificates --jobs 4
+venticorn check --lib "$copy" --strict --jobs 4 --timing
+~~~
+
+The first pass checks the full project without search. It tries deleting
+blocks of steps, removes steps whose premises disappeared and renumbers
+the remaining references. Each candidate must pass the checker against
+the original goal. The pass can take substantially longer than ordinary
+replay. It makes no claim to find a shortest proof.
+
+Shortening requires a full strict check with no unused certificates.
+A failed check leaves the files alone. After success the command replaces
+each changed file by rename. An interruption during that phase can leave
+some files shortened and others unchanged. Keep the original project
+until the rewritten copy passes independent replay. The ordinary check
+command never rewrites proofs.
