@@ -2,6 +2,8 @@
 
 import hashlib
 import os
+import json
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -10,7 +12,9 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cloud.proof_library import Library, PIN, ProofError, client, validate, _unpack
+from cloud.proof_library import Library, ProofError, client, validate
+from cloud.catalog import LiveCatalog, encode, DOMAIN, DOCUMENT, split, assemble
+from cloud.publish import publish, describe, commit, ensure_extension
 from cloud.server import create_app
 
 
@@ -25,54 +29,135 @@ class LibraryTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     client(project)
 
-    def test_validate_before_using_bytes_and_cache_only_on_success(self):
+    def test_validate_before_use(self):
         data = b"test"
-        with patch.dict(PIN, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()):
-            for bad in (b"", None, b"fake", b"test!"):
-                with self.assertRaises(ProofError):
-                    validate(bad)
-            load = Mock(side_effect=[b"fake", data])
-            lib = Library(load, sys.executable)
+        catalog = dict(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        for bad in (b"", None, b"fake", b"test!"):
             with self.assertRaises(ProofError):
-                lib.check()
-            self.assertEqual(lib.archive(), data)
-            self.assertEqual(lib.archive(), data)
-            self.assertEqual(load.call_count, 2)
+                validate(bad, catalog)
+        self.assertEqual(validate(data, catalog), data)
 
-    def test_early_rejection_does_not_fetch(self):
-        loader = Mock()
-        lib = Library(loader, sys.executable)
-        with self.assertRaises(KeyError):
-            lib.prove(999)
-        loader.assert_not_called()
-
-    def test_missing_document_and_untrusted_metadata(self):
+    def test_untrusted_index_never_fetches_blobs(self):
         db = Mock()
-        snap = db.collection.return_value.document.return_value.get.return_value
-        snap.exists = False
-        library = Library.from_client(db, sys.executable)
+        snapshot = db.document.return_value.get.return_value
+        library = LiveCatalog(
+            db, sys.executable, Ed25519PrivateKey.generate().public_key()
+        )
+        snapshot.exists = False
         with self.assertRaises(ProofError):
-            library.archive()
-        snap.exists = True
-        snap.to_dict.return_value = {"bundle": b"changed", "sha256": Library.digest}
+            library.current()
+        snapshot.exists = True
+        for fields in ({"sha256": "f" * 64}, {"index": b"{}", "signature": b"x" * 64}):
+            snapshot.to_dict.return_value = fields
+            with self.assertRaises(ProofError):
+                library.current()
+        db.get_all.assert_not_called()
+
+
+def signed(key, index):
+    snapshot = Mock(exists=True)
+    body = encode(index)
+    snapshot.to_dict.return_value = dict(index=body, signature=key.sign(DOMAIN + body))
+    return snapshot
+
+
+def documents(parts):
+    results = []
+    for k, v in reversed(list(parts.items())):
+        doc = Mock(id=k, exists=True)
+        doc.get.return_value = v
+        results.append(doc)
+    return results
+
+
+class ReaderTest(unittest.TestCase):
+    def setUp(self):
+        self.key = Ed25519PrivateKey.generate()
+        self.db = Mock()
+        self.ref = self.db.document.return_value
+        self.reader = LiveCatalog(self.db, sys.executable, self.key.public_key())
+        self.a = {"shared": b"fixed", "layout": b"old"}
+        self.b = {"shared": b"fixed", "layout": b"new", "t089": b"added"}
+        self.ref.get.return_value = self.snapshot(self.a)
+
+    def snapshot(self, parts):
+        data = b"".join(parts.values())
+        return signed(
+            self.key,
+            dict(
+                catalog=dict(
+                    theorems=[],
+                    bytes=len(data),
+                    sha256=hashlib.sha256(data).hexdigest(),
+                ),
+                layout=[[k, len(v)] for k, v in parts.items()],
+                parts={k: hashlib.sha256(v).hexdigest() for k, v in parts.items()},
+            ),
+        )
+
+    def test_fetch_only_changes_and_preserve_open_requests(self):
+        self.db.get_all.side_effect = [
+            documents(self.a),
+            documents({"layout": b"new", "t089": b"added"}),
+        ]
+        old = self.reader.current()
+        self.assertIs(old, self.reader.current())
+        self.ref.get.return_value = self.snapshot(self.b)
+        updated = self.reader.current()
+        self.assertEqual(updated.archive(), b"fixednewadded")
+        self.assertEqual(old.archive(), b"fixedold")
+        self.assertEqual(
+            [len(c.args[0]) for c in self.db.get_all.call_args_list], [2, 2]
+        )
+        self.assertEqual(self.ref.get.call_count, 3)
+        self.ref.get.return_value.exists = False
         with self.assertRaises(ProofError):
-            library.archive()
+            self.reader.current()
+
+    def test_changed_during_read_retries_with_new_catalog(self):
+        self.ref.get.side_effect = [self.snapshot(self.a), self.snapshot(self.b)]
+        self.db.get_all.side_effect = [
+            documents({**self.a, "layout": b"new"}),
+            documents(self.b),
+        ]
+        self.assertEqual(self.reader.current().archive(), b"fixednewadded")
+        self.assertEqual(self.ref.get.call_count, 2)
+
+    def test_no_partial_cache_or_stale_fallback(self):
+        self.db.get_all.side_effect = [
+            documents(self.a),
+            [],
+            documents({"layout": b"bad"}),
+            documents({"layout": b"new", "t089": b"added"}),
+        ]
+        current = self.reader.current()
+        self.ref.get.return_value = self.snapshot(self.b)
+        for _ in range(2):
+            with self.assertRaises(ProofError):
+                self.reader.current()
+        self.assertEqual(current.archive(), b"fixedold")
+        self.assertEqual(self.reader.current().archive(), b"fixednewadded")
 
 
 @unittest.skipUnless(
-    os.getenv("VENTICORN_TEST_ZIP") and os.getenv("VENTICORN_CHECKER"),
-    "needs the pinned ZIP and checker",
+    os.getenv("VENTICORN_TEST_ZIP")
+    and os.getenv("VENTICORN_TEST_CATALOG")
+    and os.getenv("VENTICORN_CHECKER"),
+    "needs the ZIP, catalog and checker",
 )
 class ArchiveTest(unittest.TestCase):
     def setUp(self):
         self.path = Path(os.environ["VENTICORN_TEST_ZIP"])
         self.checker = os.environ["VENTICORN_CHECKER"]
-        self.library = Library(self.path.read_bytes, self.checker)
+        self.catalog = json.loads(
+            Path(os.environ["VENTICORN_TEST_CATALOG"]).read_text()
+        )
+        self.library = Library(self.path.read_bytes(), self.checker, self.catalog)
 
     def test_discarded_and_extra_certificate_are_rejected(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _unpack(self.library.archive(), root)
+            self.library.unpack(root)
             cert = root / "src/top100/certs/theorem_011_infinitude_of_primes.jsonl"
             record = cert.read_bytes()
             for invalid in (b"", record + record):
@@ -83,13 +168,13 @@ class ArchiveTest(unittest.TestCase):
     def test_each_search_and_full_replay(self):
         api = create_app(self.library).test_client()
         self.assertEqual(api.get("/v1/library.zip").data, self.path.read_bytes())
-        self.assertEqual(api.post("/v1/check").json["checked"], PIN["checks"])
-        for t in PIN["theorems"]:
+        self.assertEqual(api.post("/v1/check").json["checked"], self.catalog["checks"])
+        for t in self.catalog["theorems"]:
             url = "/v1/theorems/" + str(t["number"])
             self.assertEqual(api.get(url).status_code, 200)
             r = api.post(url + "/prove")
             self.assertEqual(r.status_code, 200, t["module"])
-            self.assertEqual(r.json["checked"], PIN["checks"])
+            self.assertEqual(r.json["checked"], self.catalog["checks"])
             self.assertEqual(r.json["searches"], t["checks"])
             self.assertEqual(len(r.json["certificates"]), t["checks"])
             self.assertEqual(
@@ -98,20 +183,164 @@ class ArchiveTest(unittest.TestCase):
             )
         self.assertEqual(self.library.archive(), self.path.read_bytes())
 
+    def test_numeric_prefix_cannot_hide_an_axiom(self):
+        from cloud.publish import package
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "example.ac").write_text("1axiom hidden { false }")
+            with self.assertRaisesRegex(ProofError, "axioms"):
+                describe(package(root), {})
+
+    def test_reserved_submission_module(self):
+        from cloud.publish import package
+
+        for path in (
+            "src/submission.ac",
+            "src/submission/interface.ac",
+            "src/certs/submission.jsonl",
+        ):
+            with self.subTest(path=path), TemporaryDirectory() as tmp:
+                target = Path(tmp) / path
+                target.parent.mkdir(parents=True)
+                target.write_bytes(b"")
+                with self.assertRaisesRegex(ProofError, "reserved"):
+                    describe(package(Path(tmp)), {})
+
+    def test_split_roundtrip_and_malformed_catalog(self):
+        data = self.path.read_bytes()
+        index, parts = split(data, self.catalog)
+        self.assertEqual(assemble(index, parts), data)
+        with self.assertRaises(ProofError):
+            assemble({**index, "layout": index["layout"][:-1]}, parts)
+        with self.assertRaises(ProofError):
+            describe(data, {})
+        t = self.catalog["theorems"][0]
+        for targets in (
+            [t, t],
+            [{**t, "module": "../not_a_target"}],
+            [{**t, "number": 0}],
+        ):
+            with self.assertRaises(ProofError):
+                Library(data, self.checker, {**self.catalog, "theorems": targets})
+        with self.assertRaises(ProofError), TemporaryDirectory() as tmp:
+            Library(data, self.checker, {**self.catalog, "theorems": [t]}).unpack(
+                Path(tmp)
+            )
+
     @unittest.skipUnless(
-        os.getenv("FIRESTORE_EMULATOR_HOST"), "requires the local emulator"
+        os.getenv("FIRESTORE_EMULATOR_HOST"), "requires a local emulator"
     )
-    def test_create_retry_and_read_back(self):
-        from cloud.publish import publish
+    def test_live_publish(self):
+        from google.api_core.exceptions import FailedPrecondition, Conflict
 
         db = client("demo-venticorn")
-        first = publish(db, self.checker, self.path)
-        self.assertFalse(publish(db, self.checker, self.path)["created"])
-        self.assertEqual(first["checked"], PIN["checks"])
-        api = create_app(Library.from_client(db, self.checker)).test_client()
-        self.assertEqual(api.get("/v1/library.zip").data, self.path.read_bytes())
-        self.assertEqual(api.post("/v1/check").json["checked"], PIN["checks"])
-        self.assertEqual(api.post("/v1/theorems/69/prove").json["searches"], 8)
+        key = Ed25519PrivateKey.generate()
+        with self.assertRaises(ProofError):
+            publish(db, self.checker, self.path, key)
+        with self.assertRaises(ProofError):
+            publish(
+                db,
+                self.checker,
+                self.path,
+                key,
+                initialize={**self.catalog, "checks": 0},
+            )
+        first = publish(db, self.checker, self.path, key, initialize=self.catalog)
+        self.assertEqual(first["checked"], self.catalog["checks"])
+        self.assertEqual(publish(db, self.checker, self.path, key)["writes"], 0)
+        reader = LiveCatalog(db, self.checker, key.public_key())
+        original = reader.current()
+        with patch.object(LiveCatalog, "from_env", return_value=reader):
+            api = create_app().test_client()
+            self.assertEqual(api.get("/v1/library.zip").data, self.path.read_bytes())
+            self.assertEqual(
+                api.post("/v1/check").json["checked"], self.catalog["checks"]
+            )
+            self.assertEqual(api.post("/v1/theorems/69/prove").json["searches"], 8)
+            ref = db.document(DOCUMENT)
+            stale = ref.get()
+            index, parts = split(self.path.read_bytes(), self.catalog)
+            with self.assertRaises(ProofError):
+                publish(db, self.checker, self.path, Ed25519PrivateKey.generate())
+            unused = set(range(1, 101)) - original.theorems.keys()
+            if not unused:
+                self.skipTest(
+                    "The catalog has no unused theorem number for this fixture."
+                )
+            number = max(unused)
+            example = f"theorem_{number:03d}_example"
+            # A failed proof, changed prerequisite or explicit axiom must
+            # leave the working catalog untouched.
+            with TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                original.unpack(root)
+                target = root / f"src/top100/{example}.ac"
+                target.write_text("axiom invented { false }\n")
+                with self.assertRaisesRegex(ProofError, "axioms"):
+                    publish(db, self.checker, root, key, {number: "Example"})
+                target.write_text(f"theorem top100_{number:03d}_example {{ false }}\n")
+                (root / f"src/top100/certs/{example}.jsonl").write_text(
+                    json.dumps(dict(goal=f"top100_{number:03d}_example", p=[])) + "\n"
+                )
+                with self.assertRaises(ProofError):
+                    publish(db, self.checker, root, key, {number: "Example"})
+                (root / "src/nat/nat_base.ac").write_text("// changed\n")
+                with self.assertRaisesRegex(ProofError, "changed or missing"):
+                    publish(db, self.checker, root, key, {number: "Example"})
+                self.assertEqual(ref.get().update_time, stale.update_time)
+            # A running worker must notice a verified addition.
+            with TemporaryDirectory() as tmp:
+                import subprocess
+
+                root = Path(tmp)
+                original.unpack(root)
+                (root / f"src/top100/{example}.ac").write_text(
+                    f"theorem top100_{number:03d}_example[T](x: T) {{ x = x }}\n"
+                )
+                subprocess.run(
+                    [
+                        str(Path(self.checker).resolve()),
+                        "verify",
+                        f"top100.{example}",
+                        "--lib",
+                        str(root),
+                        "--force-search",
+                        "--save-results",
+                        "--jobs",
+                        "1",
+                    ],
+                    capture_output=True,
+                    check=True,
+                )
+                second = publish(db, self.checker, root, key, {number: "Example"})
+                self.assertEqual(second["parts_written"], ["layout", f"t{number:03d}"])
+                self.assertEqual(second["writes"], 3)
+                # A writer that started before the real publication cannot
+                # replace the catalog or any of the newly committed bytes.
+                self.assertNotEqual(ref.get().update_time, stale.update_time)
+                current = LiveCatalog(db, self.checker, key.public_key()).current()
+                new_index, new_parts = split(current.archive(), current.catalog())
+                with self.assertRaises((FailedPrecondition, Conflict)):
+                    commit(db, stale, key, new_index, index, parts)
+                self.assertEqual(
+                    ref.collection("parts").document("layout").get().get("data"),
+                    new_parts["layout"],
+                )
+                self.assertEqual(
+                    api.get("/v1/library").json["checks"], first["checked"] + 1
+                )
+                self.assertEqual(
+                    api.post(f"/v1/theorems/{number}/prove").json["searches"], 1
+                )
+                self.assertEqual(original.archive(), self.path.read_bytes())
+                with self.assertRaises(ProofError):
+                    ensure_extension(reader.current().archive(), self.path.read_bytes())
+                with self.assertRaises(ProofError):
+                    publish(db, self.checker, self.path, key)
+                self.assertEqual(publish(db, self.checker, root, key)["writes"], 0)
+            ref.update({"signature": b"broken"})
+            self.assertEqual(api.get("/v1/library").status_code, 422)
 
 
 if __name__ == "__main__":

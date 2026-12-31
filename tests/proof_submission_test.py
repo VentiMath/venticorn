@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cloud import submission
-from cloud.proof_library import Library, PIN, ProverTimeout
+from cloud.proof_library import Library, ProverTimeout
 from cloud.server import create_app
 
 CLAIM = "theorem reflexive[T](x: T) { x = x }"
@@ -98,7 +98,8 @@ class SubmissionTest(unittest.TestCase):
             )
 
     def test_only_publish_after_strict_replay(self):
-        lib = Library(lambda: b"", sys.executable)
+        lib = Mock(spec=Library)
+        lib.checker = sys.executable
 
         def write(_exe, root, args, **kwargs):
             cert = root / "src/certs/submission.jsonl"
@@ -120,7 +121,7 @@ class SubmissionTest(unittest.TestCase):
                 ),
             )
 
-        def unpack(_archive, root):
+        def unpack(root):
             (root / "src/certs").mkdir(parents=True)
 
         def reject(root, extra_checks):
@@ -134,8 +135,7 @@ class SubmissionTest(unittest.TestCase):
             raise submission.ProofError("private error")
 
         with (
-            patch.object(submission, "_unpack", side_effect=unpack),
-            patch.object(lib, "archive", return_value=b""),
+            patch.object(lib, "unpack", side_effect=unpack),
             patch.object(lib, "_replay", side_effect=reject) as replay,
             patch.object(submission, "_execute", side_effect=write) as execute,
         ):
@@ -154,13 +154,18 @@ class SubmissionTest(unittest.TestCase):
 
 
 @unittest.skipUnless(
-    os.getenv("VENTICORN_TEST_ZIP") and os.getenv("VENTICORN_CHECKER"),
-    "requires a release and the pinned library",
+    os.getenv("VENTICORN_TEST_ZIP")
+    and os.getenv("VENTICORN_TEST_CATALOG")
+    and os.getenv("VENTICORN_CHECKER"),
+    "requires a release and the live library",
 )
 class LiveCheckerTest(unittest.TestCase):
     def setUp(self):
         self.data = Path(os.environ["VENTICORN_TEST_ZIP"]).read_bytes()
-        self.lib = Library(lambda: self.data, os.environ["VENTICORN_CHECKER"])
+        self.catalog = json.loads(
+            Path(os.environ["VENTICORN_TEST_CATALOG"]).read_text()
+        )
+        self.lib = Library(self.data, os.environ["VENTICORN_CHECKER"], self.catalog)
         self.api = create_app(self.lib).test_client()
 
     def post(self, src, path="/v1/prove"):
@@ -180,9 +185,11 @@ class LiveCheckerTest(unittest.TestCase):
             self.assertEqual(r.status_code, 200, r.json)
             self.assertEqual(r.json["certificates"][-1]["goal"], name)
             self.assertGreater(r.json["searches"], 0)
-            self.assertEqual(r.json["checked"], PIN["checks"] + r.json["searches"])
+            self.assertEqual(
+                r.json["checked"], self.catalog["checks"] + r.json["searches"]
+            )
             self.assertEqual(r.json["source_sha256"], sha256(text.encode()).hexdigest())
-        self.assertEqual(self.lib.check()["checked"], PIN["checks"])
+        self.assertEqual(self.lib.check()["checked"], self.catalog["checks"])
         self.assertEqual(self.lib.archive(), self.data)
 
     def test_bad_step_has_no_partial_proof_or_fallback(self):

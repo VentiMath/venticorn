@@ -1,4 +1,4 @@
-"""Private HTTP interface for a pinned library. Cloud Run IAM authenticates callers."""
+"""Private HTTP interface for the live catalog. Cloud Run IAM authenticates callers."""
 
 from threading import Lock
 
@@ -6,7 +6,8 @@ from flask import Flask, Response, request
 from werkzeug.exceptions import HTTPException
 
 from cloud import submission
-from cloud.proof_library import Library, ProofError
+from cloud.catalog import LiveCatalog
+from cloud.proof_library import ProofError
 
 
 def create_app(library=None):
@@ -14,12 +15,16 @@ def create_app(library=None):
     app.config["MAX_CONTENT_LENGTH"] = submission.MAX_SOURCE + 1
     init_lock = Lock()
 
+    provider = None
+
     def backend():
-        nonlocal library
-        with init_lock:
-            if library is None:
-                library = Library.from_env()
+        nonlocal provider
+        if library is not None:
             return library
+        with init_lock:
+            if provider is None:
+                provider = LiveCatalog.from_env()
+        return provider.current()
 
     @app.before_request
     def reject_inputs():

@@ -1,6 +1,6 @@
 # VentiCorn on Cloud Run
 
-This optional service reads one versioned proof library from Firestore. It serves the Acorn source for the Top 100 theorems in [library.json](library.json), replays their shared library, and generates fresh certificates for individual theorem modules. The command-line prover has no cloud dependency.
+The private prover reads a single live catalog from Firestore. Use `GET /v1/library` for the current Top 100 list. A trusted publisher can add checked theorems while the service is running. The next request sees the addition. Local command-line proofs have no cloud dependency.
 
 ## Use the private service
 
@@ -22,7 +22,7 @@ curl --fail -X POST http://127.0.0.1:8080/v1/check
 | Request | Result |
 |---|---|
 | GET /v1/health | Process health, without contacting Firestore |
-| GET /v1/library | Pinned SHA-256, check count, theorem names and numbers |
+| GET /v1/library | Current ZIP SHA-256, check count, theorem names and numbers |
 | GET /v1/library.zip | Exact project, including sources, certificates and license |
 | GET /v1/theorems/63 | Cantor's theorem and its Acorn source |
 | POST /v1/check | Strict replay of every implementation in a fresh directory |
@@ -58,13 +58,38 @@ curl --fail-with-body http://127.0.0.1:8080/v1/review \
 - `/v1/review` runs shallow search only. It stops at the first warning and never retries with deeper search. Even shallow search can supply missing reasoning. A pass says that VentiCorn could prove the obligations under the given hypotheses. It cannot grade a student's reasoning or detect that the statement differs from an assigned problem.
 - On success, the service copies only the submitted source and new certificates into a second clean copy of the library. Strict replay checks the whole project, including the submitted module. The response includes the checked source, its digest, the library digest, proof certificates, counts and elapsed time. Nothing from the request is added to Firestore.
 - An unverified attempt returns 422. Where available, `line` is the one-based source line and `goal` names the failed obligation. A timeout or exhausted search leaves the claim open. No partial certificates are returned. Malformed requests return 400, oversized bodies 413 and unsupported media types 415.
-- Send at most 8,192 bytes of UTF-8 plain text. Use ASCII identifiers, up to 16 modules from the pinned library, one import per line, optional `numerals`, and exactly one named theorem with an optional `by` block. Local `let` bindings are supported. Axioms, nested theorems and extra top-level declarations are forbidden. The server removes line comments, normalizes CRLF and preserves line numbers. The theorem has a limit of 1,800 tokens and 48 nested delimiters. The service returns at most 64 certificates totaling 512 KiB in JSON Lines. A citation that generates zero obligations does not count as a new proof.
+- Send at most 8,192 bytes of UTF-8 plain text. Use ASCII identifiers, up to 16 modules from the current library, one import per line, optional `numerals`, and exactly one named theorem with an optional `by` block. Local `let` bindings are supported. Axioms, nested theorems and extra top-level declarations are forbidden. The server removes line comments, normalizes CRLF and preserves line numbers. The theorem has a limit of 1,800 tokens and 48 nested delimiters. The service returns at most 64 certificates totaling 512 KiB in JSON Lines. A citation that generates zero obligations does not count as a new proof.
+
+## Publish a theorem
+
+Start from the current export. Work in a clean directory, keep the license and earlier sources and certificates intact, and add the new Acorn modules under `src/`. For each Top 100 entry, use a path such as `src/top100/theorem_089_factor_and_remainder.ac` and end the module with the corresponding `top100_089_factor_and_remainder` theorem. Keep the `submission` module name free. Check the statement against the intended mathematical result before signing. A successful proof establishes the encoded statement.
+
+The following example illustrates adding #89 to a project that lacks it. Set `VENTICORN_CHECKER` to the absolute path to the 0.3.0 release for the publisher's machine. Use the proxy above and an account with read and write access to the catalog. The signing key is a separate owner-only file outside the project and repository.
+
+```sh
+work="$(mktemp -d)"
+curl --fail http://127.0.0.1:8080/v1/library.zip -o "$work/library.zip"
+unzip -q "$work/library.zip" -d "$work/project"
+# Add the reviewed Acorn source files in the project before generating certificates.
+"$VENTICORN_CHECKER" verify top100.theorem_089_factor_and_remainder \
+  --lib "$work/project" --force-search --save-results --jobs 1 --timeout 1 --activations 2000
+python3 -m cloud.publish --project ventimath --checker "$VENTICORN_CHECKER" \
+  --key "$HOME/.config/venticorn/catalog-ed25519.key" \
+  --name '89=Polynomial factor and remainder theorems' "$work/project"
+curl --fail http://127.0.0.1:8080/v1/theorems/89
+```
+
+Generate certificates for new prerequisites first. Repeat `--name` for multiple additions. A project ZIP also works. The publisher uses application default credentials or an explicit `--gcloud-account`. It preserves previous files except certificate manifests, checks the complete project, then regenerates each new theorem's certificates in a temporary copy and strictly replays the result. Publication commits the signed index and changed parts together, conditional on the catalog still matching the original read. If another publisher got there first, start with a new export and reapply the additions. An identical retry writes nothing. After the commit, the publisher reads back, compares the bytes and checks the saved project.
 
 ## Storage and trust
 
-The explicit project is set through VENTICORN_PROJECT. The Firestore document is proofBundles/{sha256} in the default database. Its bundle field holds raw ZIP bytes. The other fields match [library.json](library.json). The deployment pins that file, verifies the bytes against its digest, and caches only the matching bytes per worker. Later replays still execute the checker. The ZIP contains a format 27 project with no surface-only targets. The checker must report the expected goal and implementation counts with zero searches, skips or unused certificates.
+The service reads `proofCatalog/live` from the default Firestore database. This document contains the signed index. Its `parts` subcollection stores shared prerequisites, the ZIP directory and root certificate manifest, and one document per Top 100 module containing its source and certificates. The SHA-256 value returned by the API identifies the exact exported ZIP. There is one current copy of each part. Adding a theorem with existing dependencies updates the index and ZIP layout and writes its new module.
 
-The Cloud Run service requires authenticated invocation. Its dedicated runtime identity has a custom role containing only datastore.entities.get on the default database. This permits reads of individual documents by key throughout that database. The code always requests the pinned key. The publisher runs separately with create and get privileges. No Firestore client rules were changed. See [Firestore IAM permissions](https://cloud.google.com/firestore/docs/security/iam) and [Cloud Run developer authentication](https://cloud.google.com/run/docs/authenticating/developers).
+Each request that needs proofs reads the current index and verifies its Ed25519 signature using the configured public key. Workers fetch only missing or changed parts and verify their hashes and the assembled ZIP. A concurrent update can trigger one retry. A request already in progress finishes with the library it started with. Downloads, proofs, replay and submissions use that same request-level view. The service rejects unverifiable data. Every strict replay must report all expected checks and rebuilt implementations with zero searches, skips or unused certificates.
+
+Keep the private signing key backed up securely. Use distinct keys for production and testing. The signature authenticates content. Restrict writes to trusted publishers to prevent restoration of an older signed index. The runtime service account uses only `datastore.entities.get` on the default database. This role permits individual document reads throughout that database. The publisher needs get, create and update permissions. Only the public verification key goes to Cloud Run. See [Firestore IAM permissions](https://cloud.google.com/firestore/docs/security/iam) and [Cloud Run developer authentication](https://cloud.google.com/run/docs/authenticating/developers).
+
+The service accepts format 27, up to 512 ZIP entries, 8 MiB uncompressed, 4 MiB compressed and 900 KiB per part. The service caches the current bytes locally. Every proof request still replays the complete library. User submissions remain temporary.
 
 ## Local checks
 
@@ -74,37 +99,29 @@ From the repository root, use a Python 3.12 environment with the optional depend
 python3 -m pip install -r cloud/requirements.txt
 python3 -B tests/proof_server_test.py
 curl --fail http://127.0.0.1:8080/v1/library.zip -o library.zip
+curl --fail http://127.0.0.1:8080/v1/library -o catalog.json
+export VENTICORN_TEST_CATALOG="$PWD/catalog.json"
 export VENTICORN_TEST_ZIP="$PWD/library.zip"
 python3 -B tests/proof_library_test.py
 python3 -B tests/proof_submission_test.py
 ```
 
-For the emulator integration test, start a local Firestore emulator for demo-venticorn on a free loopback port and set FIRESTORE_EMULATOR_HOST to 127.0.0.1 followed by the port. The integration test uses only that emulator. The other tests use mocks or local files. The test suite skips archive tests without both file paths and skips the emulator test without its host.
+Use an empty, disposable Firestore emulator for `demo-venticorn`. Set `FIRESTORE_EMULATOR_HOST` to its loopback address and port before running the library tests. The integration test modifies only the emulator and exercises concurrent publication and invalid signatures. Release tests require all three paths. If the library changes during download, fetch the catalog and archive again.
 
-## Publish an approved library
-
-Generate a new library in a separate directory, preserve source attribution, and check the whole project with `venticorn check --strict --lib PROJECT --jobs 4 --timing`. Compare all previous source and certificate files and measure fresh search as well as replay. Review the source and new pin in library.json together. The pin contains the archive byte count, SHA-256, implementation count, number of checks and per-module target names and check counts.
-
-With the intended project's application default credentials, the command below runs a strict precheck, creates the pinned document once, then reads and checks the result. A duplicate is accepted only if the stored content matches exactly. The publisher has no update or delete path. Test with the emulator first.
-
-```sh
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 python3 -m cloud.publish --project demo-venticorn --checker "$VENTICORN_CHECKER" library.zip
-```
-
-For a live upload, omit the emulator variable and pass the explicit VentiMath project. Deployment is separate from publication. Updating the deployment pin selects a new document without modifying any existing library.
+For an empty database only, initialize from a trusted catalog JSON and corresponding ZIP. Pass `--initialize catalog.json` to the publisher alongside the ZIP. Initialization requires exact agreement with the reviewed catalog. Subsequent additions discover the current catalog automatically.
 
 ## Deploy the service
 
-The staged build uses the Linux x64 VentiCorn 0.3.0 executable. Both the preparation script and the container build check the release hash. The source context contains eight files and excludes credentials, local projects, the publisher and build products other than the checker. Use the existing service account and project. The commands below incur cloud build and hosting costs.
+Deploy only for runtime or configuration changes. Set `VENTICORN_CATALOG_KEY` to the signing key's 32-byte public key in hexadecimal. The staged build uses the Linux x64 VentiCorn 0.3.0 executable. Both the preparation script and the container build check the release hash. The source context contains eight files and excludes credentials, local projects, the publisher and build products other than the checker. Use the existing service account and project. The commands below incur cloud build and hosting costs.
 
 ```sh
 context="$(mktemp -d)/runtime"
 python3 cloud/prepare_context.py files/release/v0.3.0/venticorn-v0.3.0-linux-x64 "$context"
 gcloud run deploy venticorn-proofs --project=ventimath --region=us-central1 \
   --source="$context" --service-account=venticorn-proofs@ventimath.iam.gserviceaccount.com \
-  --set-env-vars=VENTICORN_PROJECT=ventimath --no-allow-unauthenticated --invoker-iam-check \
+  --set-env-vars="VENTICORN_PROJECT=ventimath,VENTICORN_CATALOG_KEY=${VENTICORN_CATALOG_KEY:?}" --no-allow-unauthenticated --invoker-iam-check \
   --min=0 --max=1 --min-instances=0 --max-instances=1 \
   --cpu=2 --memory=1Gi --cpu-throttling --concurrency=1 --timeout=100s
 ```
 
-After deployment, verify anonymous rejection, health, ZIP digest, the replay count and proof generation for each module. To roll back, route traffic to the last verified revision. Each revision includes its own pin.
+After deployment, verify anonymous rejection, health, ZIP digest, the replay count and proof generation for each module. Only route traffic to deployments compatible with the live catalog and current public key.

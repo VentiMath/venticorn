@@ -1,4 +1,4 @@
-"""Firestore-backed, immutable proof library. Only a locally pinned ZIP can run."""
+"""A checked project bound to a single request."""
 
 import hashlib
 import io
@@ -9,29 +9,24 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory, TemporaryFile
-import threading
 import time
 import zipfile
 
 
-PIN = json.loads(Path(__file__).with_name("library.json").read_text())
-THEOREMS = {t["number"]: t for t in PIN["theorems"]}
-MAX_BYTES = 900 * 1024
-COLLECTION = "proofBundles"
+MAX_BYTES = 4 * 1024 * 1024
 
 
 class ProofError(Exception):
     """The stored project or a VentiCorn result failed validation."""
 
 
-def validate(data):
-    # The digest comes from the deployed code, never from the caller or database.
+def validate(data, catalog):
     if (
         not isinstance(data, bytes)
-        or not 0 < len(data) == PIN["bytes"] <= MAX_BYTES
-        or hashlib.sha256(data).hexdigest() != PIN["sha256"]
+        or not 0 < len(data) == catalog["bytes"] <= MAX_BYTES
+        or hashlib.sha256(data).hexdigest() != catalog["sha256"]
     ):
-        raise ProofError("The archive does not match the pinned library.")
+        raise ProofError("The archive does not match the signed catalog.")
     return data
 
 
@@ -51,8 +46,8 @@ def client(project, credentials=None):
     )
 
 
-def _unpack(data, root):
-    with zipfile.ZipFile(io.BytesIO(validate(data))) as z:
+def _unpack(data, root, catalog):
+    with zipfile.ZipFile(io.BytesIO(validate(data, catalog))) as z:
         paths = set()
         size = 0
         for entry in z.infolist():
@@ -79,7 +74,10 @@ def _unpack(data, root):
             with path.open("xb") as output:
                 output.write(z.read(entry))
     config = (root / "acorn.toml").read_text()
-    if config != f"project_format_version = {PIN['format']}\n":
+    if (
+        catalog["format"] != 27
+        or config != f"project_format_version = {catalog['format']}\n"
+    ):
         raise ProofError("Unsupported project settings.")
     sources = {
         x for x in paths if x.endswith(".ac") and not x.endswith("/interface.ac")
@@ -88,11 +86,18 @@ def _unpack(data, root):
     expected = {
         str(Path(x).parent / "certs" / (Path(x).stem + ".jsonl")) for x in sources
     }
-    if len(sources) != PIN["implementations"] or stores != expected:
+    if len(sources) != catalog["implementations"] or stores != expected:
         raise ProofError("Certificate inventory mismatch.")
-    if sum(len((root / x).read_bytes().splitlines()) for x in stores) != PIN["checks"]:
+    if (
+        sum(len((root / x).read_bytes().splitlines()) for x in stores)
+        != catalog["checks"]
+    ):
         raise ProofError("Certificate count mismatch.")
-    for t in THEOREMS.values():
+    if {x for x in sources if x.startswith("src/top100/theorem_")} != {
+        "src/top100/" + t["module"] + ".ac" for t in catalog["theorems"]
+    }:
+        raise ProofError("Top 100 catalog mismatch.")
+    for t in catalog["theorems"]:
         module = t["module"]
         name = module.replace("theorem_", "top100_", 1)
         code = (root / "src/top100" / (module + ".ac")).read_text()
@@ -100,7 +105,8 @@ def _unpack(data, root):
             (root / "src/top100/certs" / (module + ".jsonl")).read_text().splitlines()
         )
         if (
-            len(rows) != t["checks"]
+            not rows
+            or len(rows) != t["checks"]
             or json.loads(rows[-1])["goal"] != name
             or not re.search(rf"^theorem {name}\b", code, re.M)
         ):
@@ -158,52 +164,38 @@ def _run(exe, root, args, expected, *, submitted=False):
 
 
 class Library:
-    digest = PIN["sha256"]
-
-    def __init__(self, loader, checker):
-        self._loader = loader
+    def __init__(self, data, checker, catalog):
+        self._data = validate(data, catalog)
         self.checker = str(Path(checker).resolve(strict=True))
-        self._lock = threading.Lock()
-        self._data = None
-
-    @classmethod
-    def from_client(cls, db, checker):
-        ref = db.collection(COLLECTION).document(cls.digest)
-
-        def load():
-            snapshot = ref.get(retry=None, timeout=10)
-            if not snapshot.exists:
-                raise ProofError("Missing proof library.")
-            return snapshot.to_dict().get("bundle")
-
-        return cls(load, checker)
-
-    @classmethod
-    def from_env(cls):
-        return cls.from_client(
-            client(os.environ["VENTICORN_PROJECT"]),
-            os.environ.get("VENTICORN_CHECKER", "/usr/local/bin/venticorn"),
-        )
+        self._catalog = catalog
+        self.digest = catalog["sha256"]
+        self.theorems = {t["number"]: t for t in catalog["theorems"]}
+        if len(self.theorems) != len(catalog["theorems"]) or any(
+            type(n) is not int
+            or not 1 <= n <= 100
+            or not re.fullmatch(rf"theorem_{n:03d}_[a-z0-9_]+", t["module"])
+            for n, t in self.theorems.items()
+        ):
+            raise ProofError("Invalid Top 100 catalog.")
 
     def archive(self):
-        # A worker reads the single immutable document once. Never cache a failed read.
-        with self._lock:
-            if self._data is None:
-                self._data = validate(self._loader())
-            return self._data
+        return self._data
 
     def catalog(self):
-        return PIN
+        return self._catalog
+
+    def unpack(self, root):
+        _unpack(self._data, root, self._catalog)
 
     def theorem(self, number):
-        t = THEOREMS[number]
+        t = self.theorems[number]
         with zipfile.ZipFile(io.BytesIO(self.archive())) as z:
             source = z.read("src/top100/" + t["module"] + ".ac").decode()
         return {**t, "sha256": self.digest, "source": source}
 
     def _replay(self, root, extra_checks=0):
-        n = PIN["checks"] + extra_checks
-        modules = PIN["implementations"] + int(extra_checks > 0)
+        n = self._catalog["checks"] + extra_checks
+        modules = self._catalog["implementations"] + int(extra_checks > 0)
         _run(
             self.checker,
             root,
@@ -221,23 +213,23 @@ class Library:
         start = time.monotonic()
         with TemporaryDirectory() as work:
             root = Path(work)
-            _unpack(self.archive(), root)
+            self.unpack(root)
             self._replay(root)
         return {
             "sha256": self.digest,
-            "checked": PIN["checks"],
+            "checked": self._catalog["checks"],
             "searches": 0,
             "elapsed_ms": round(1000 * (time.monotonic() - start), 1),
         }
 
     def prove(self, number):
-        target = THEOREMS[number]
+        target = self.theorems[number]
         module = target["module"]
         n = target["checks"]
         start = time.monotonic()
         with TemporaryDirectory() as work:
             root = Path(work)
-            _unpack(self.archive(), root)
+            self.unpack(root)
             # Delete the module's prior evidence. Recheck all dependencies and the
             # new certificates together before returning anything to the caller.
             cert = root / "src/top100/certs" / (module + ".jsonl")
@@ -266,7 +258,7 @@ class Library:
             "module": module,
             "base_sha256": self.digest,
             "searches": n,
-            "checked": PIN["checks"],
+            "checked": self._catalog["checks"],
             "certificates": proofs,
             "elapsed_ms": round(1000 * (time.monotonic() - start), 1),
         }
