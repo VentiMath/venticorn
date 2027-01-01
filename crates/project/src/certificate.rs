@@ -14,7 +14,7 @@ use crate::code_generator::{CodeGenerator, Error as CodeGenError};
 use crate::elaborator::acorn_type::TypeParam;
 use crate::elaborator::acorn_type::{AcornType, DependentTypeArg};
 use crate::elaborator::acorn_value::{
-    AcornValue, ConstantInstance, FunctionApplication, MatchCase, TypeApplication,
+    AcornValue, BinaryOp, ConstantInstance, FunctionApplication, MatchCase, TypeApplication,
 };
 use crate::elaborator::binding_map::BindingMap;
 use crate::elaborator::evaluator::Evaluator;
@@ -1696,6 +1696,55 @@ impl Certificate {
                 ))
             })
             .map(|code| (code, false))
+    }
+
+    /// Recover the literal at a written disjunct position when a closed claim's
+    /// normalized order changed between projects. Only accept a permutation of
+    /// the already checked premise. Never split inside binders or open a forall.
+    pub(crate) fn written_literal_index(
+        code: &str,
+        index: usize,
+        source: &Clause,
+        project: &dyn ProjectLookup,
+        bindings: &BindingMap,
+        kernel_context: &KernelContext,
+    ) -> Option<usize> {
+        if source.len() < 2 || index >= source.len() || !source.get_local_context().is_empty() {
+            return None;
+        }
+        let statement = Statement::parse_str_with_options(code, true).ok()?;
+        let StatementInfo::Claim(claim) = statement.statement else {
+            return None;
+        };
+        let mut evaluator = Evaluator::new_internal(project, bindings);
+        let value = evaluator
+            .evaluate_value(&claim.claim, Some(&AcornType::Bool))
+            .ok()?;
+        Self::reject_certificate_local_obligations(evaluator.take_local_obligations().len())
+            .ok()?;
+        let mut context = kernel_context.clone();
+        let mut pending = vec![&value];
+        let mut literals = Vec::with_capacity(source.len());
+        while let Some(disjunct) = pending.pop() {
+            if let AcornValue::Binary(BinaryOp::Or, left, right) = disjunct.strip_grouping() {
+                pending.push(right);
+                pending.push(left);
+                continue;
+            }
+            let term = context
+                .lower_term(disjunct, NewConstantType::Local, None)
+                .ok()?;
+            let clause = context
+                .lower_normalized_term_to_clause_preserving_leading_foralls(&term, None)
+                .ok()?;
+            let [literal] = clause.literals.as_slice() else {
+                return None;
+            };
+            literals.push(literal.clone());
+        }
+        let position = source.literals.binary_search(literals.get(index)?).ok()?;
+        literals.sort();
+        (position != index && source.literals == literals).then_some(position)
     }
 
     /// Parse a single code line, updating bindings/kernel_context, and return a certificate step.

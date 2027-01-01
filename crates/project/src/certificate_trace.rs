@@ -3854,7 +3854,7 @@ impl<'a> TraceChecker<'a> {
             if self.checker.has_contradiction() {
                 return Ok(self.into_checked(index));
             }
-            self.check_step(index, step)?;
+            self.check_step(index, step, &proof.steps[..index])?;
         }
         if !self.checker.has_contradiction() {
             return Err(CodeGenError::GeneratedBadCode(
@@ -3864,7 +3864,12 @@ impl<'a> TraceChecker<'a> {
         Ok(self.into_checked(proof.steps.len()))
     }
 
-    fn check_step(&mut self, index: usize, step: &TraceStep) -> Result<(), CodeGenError> {
+    fn check_step(
+        &mut self,
+        index: usize,
+        step: &TraceStep,
+        prior: &[TraceStep],
+    ) -> Result<(), CodeGenError> {
         match step.rule {
             TraceRule::Fact | TraceRule::Claim => {
                 let (generic, specialized, code) =
@@ -3982,12 +3987,12 @@ impl<'a> TraceChecker<'a> {
                                     .canonical_clause_for_trace(target, &self.kernel_context)
                             })
                             .collect();
-                        let reduced = sources.iter().any(|source| {
+                        let applies = |source: &Clause, position| {
                             self.checker
                                 .apply_boolean_reduction_for_trace(
                                     source,
                                     kind,
-                                    literal_index,
+                                    position,
                                     &self.kernel_context,
                                 )
                                 .is_some_and(|candidate| {
@@ -3996,7 +4001,20 @@ impl<'a> TraceChecker<'a> {
                                         || candidate == specialized
                                         || canonical_targets.contains(&candidate)
                                 })
-                        });
+                        };
+                        // Clause ordering breaks ties with module-local symbol IDs.
+                        // A smaller project can assign different IDs. In that case
+                        // use the exact written disjunct of the checked premise.
+                        let reduced = sources.iter().any(|source| applies(source, literal_index))
+                            || Certificate::written_literal_index(
+                                &prior[source_index].claim,
+                                literal_index,
+                                &sources[0],
+                                self.project,
+                                &self.bindings,
+                                &self.kernel_context,
+                            )
+                            .is_some_and(|position| applies(&sources[0], position));
                         if !reduced {
                             let source_debug = sources
                                 .iter()
@@ -4594,6 +4612,119 @@ mod tests {
             )
             .unwrap();
         assert_eq!(checked.consumed_proof_steps, 0);
+    }
+
+    #[test]
+    fn generated_boolean_reduction_survives_symbol_reordering() {
+        // Both quantifiers have the same weight. Changing declaration order
+        // swaps their kernel slots while leaving the saved premise unchanged.
+        let setup = |a: &str, b: &str| {
+            let (_, bindings, goal) = Processor::test_goal(&format!(
+                "let {a}: Bool -> Bool = axiom\nlet {b}: Bool -> Bool = axiom\n\
+                 let r: Bool = axiom\naxiom first {{ {a}(true) }}\n\
+                 axiom second {{ {b}(true) }}\ntheorem goal {{ r }}"
+            ));
+            (bindings, goal.kernel_context)
+        };
+        let project = crate::project::Project::new_mock();
+        let (bindings, context) = setup("p", "q");
+        let mut writer = TraceWriter::new(
+            Checker::new(),
+            Checker::new(),
+            &project,
+            Cow::Borrowed(&bindings),
+            Cow::Borrowed(&context),
+        );
+        let premise = writer
+            .parse_serialized_clause(
+                "not forall(x: Bool) { p(x) } or not forall(x: Bool) { q(x) } or not r",
+                false,
+            )
+            .unwrap();
+        let kind = BooleanReductionKind::NegatedForallToExists;
+        let result = writer
+            .shadow_checker
+            .apply_boolean_reduction_for_trace(&premise, kind, 0, &context)
+            .unwrap();
+        let (source_code, generic) = writer.serialize_clause_step(&premise).unwrap();
+        writer
+            .push_step(
+                TraceRule::Claim,
+                source_code,
+                vec![],
+                premise,
+                generic,
+                vec![],
+            )
+            .unwrap();
+        let (code, generic) = writer.serialize_clause_step(&result).unwrap();
+        writer
+            .push_br_step(code, 0, result, generic, vec![])
+            .unwrap();
+        let trace = ProofTrace {
+            steps: writer.steps,
+        };
+        let mut steps = serde_json::from_str::<ProofTrace>(&serde_json::to_string(&trace).unwrap())
+            .unwrap()
+            .steps;
+        assert_eq!(steps[1].br_literal_index, Some(0));
+        let (bindings, context) = setup("q", "p");
+        let mut replay = TraceChecker::new(
+            Checker::new(),
+            &project,
+            Cow::Borrowed(&bindings),
+            Cow::Borrowed(&context),
+            false,
+        );
+        let CertificateStep::Claim(claim) = Certificate::parse_code_line(
+            &steps[0].claim,
+            &project,
+            &mut replay.bindings,
+            &mut replay.kernel_context,
+        )
+        .unwrap() else {
+            panic!("expected a claim")
+        };
+        let source = claim
+            .normalized_specialized_clause(&replay.kernel_context)
+            .unwrap();
+        let remap = |code| {
+            Certificate::written_literal_index(
+                code,
+                0,
+                &source,
+                &project,
+                &bindings,
+                &replay.kernel_context,
+            )
+        };
+        assert_eq!(remap(&steps[0].claim), Some(1));
+        assert_eq!(remap("not forall("), None);
+        assert_eq!(
+            remap("not forall(x: Bool) { p(x) } or not forall(x: Bool) { q(x) } or r"),
+            None
+        );
+        replay.checker.insert_clause_for_trace(
+            &source,
+            StepReason::Testing,
+            &replay.kernel_context,
+        );
+        replay.check_step(0, &steps[0], &[]).unwrap();
+        let valid = steps[1].clone();
+        for position in [2, 3, usize::MAX] {
+            steps[1].br_literal_index = Some(position);
+            assert!(replay.check_step(1, &steps[1], &steps[..1]).is_err());
+        }
+        steps[1] = valid.clone();
+        steps[1].premises = vec![1];
+        assert!(replay.check_step(1, &steps[1], &steps[..1]).is_err());
+        steps[1] = valid.clone();
+        steps[1].br_kind = Some(BooleanReductionKind::PositiveForallOpen);
+        assert!(replay.check_step(1, &steps[1], &steps[..1]).is_err());
+        steps[1] = valid.clone();
+        steps[1].claim = "r".to_owned();
+        assert!(replay.check_step(1, &steps[1], &steps[..1]).is_err());
+        replay.check_step(1, &valid, &steps[..1]).unwrap();
     }
 
     #[test]
