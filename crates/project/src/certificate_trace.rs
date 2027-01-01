@@ -193,6 +193,11 @@ impl ProofTrace {
         bindings: Cow<BindingMap>,
         kernel_context: Cow<KernelContext>,
     ) -> Result<Self, CodeGenError> {
+        // Replay consumes no steps when the initial assumptions already close
+        // the goal. Avoid expanding every Boolean fact in the imports here.
+        if checker.has_contradiction() {
+            return Ok(Self { steps: vec![] });
+        }
         TraceWriter::new(checker.clone(), checker, project, bindings, kernel_context).write(inputs)
     }
 
@@ -3513,6 +3518,24 @@ impl<'a> TraceWriter<'a> {
         Ok(self.shadow_checker.has_contradiction())
     }
 
+    // Eager reduction visits a hash table of facts. The last deduction
+    // inserted can therefore come from an early, unrelated import. Rank a
+    // whole chain of reductions by the original premise's insertion order.
+    fn contradiction_candidates(checker: &Checker) -> Vec<usize> {
+        let mut keys: Vec<(bool, std::cmp::Reverse<usize>)> =
+            Vec::with_capacity(checker.inserted_len());
+        for (id, (clause, reason)) in checker.inserted_clauses_with_reasons().enumerate() {
+            let source = match reason {
+                StepReason::BooleanReduction(parent) if *parent < id => keys[*parent].1,
+                _ => std::cmp::Reverse(id),
+            };
+            keys.push((clause.has_any_variable(), source));
+        }
+        let mut ids: Vec<_> = (0..keys.len()).rev().collect();
+        ids.sort_by_key(|&id| keys[id]);
+        ids
+    }
+
     fn emit_boolean_reduction_contradiction(&mut self) -> Result<(), CodeGenError> {
         let impossible = Clause::impossible();
         if self.emit_derivation_contradiction_trace()? {
@@ -3592,19 +3615,23 @@ impl<'a> TraceWriter<'a> {
         {
             return Ok(());
         }
+        // This last resort records every emitted clause up to the first
+        // contradiction. Try ground deductions from recent premises first,
+        // before the unrelated quantified facts from imported modules.
+        let candidates = Self::contradiction_candidates(&self.derivation_checker);
         let mut failed_candidates = vec![];
         let mut progressed = true;
         while progressed {
             progressed = false;
-            for inserted_id in (0..self.derivation_checker.inserted_len()).rev() {
+            for &inserted_id in &candidates {
                 let Some(inserted) = self.derivation_checker.inserted_clause(inserted_id) else {
                     continue;
                 };
                 if self.available.contains_key(&inserted.clause) {
                     continue;
                 }
-                let clause = inserted.clause.clone();
-                let reason = inserted.reason.clone();
+                let clause = inserted.clause;
+                let reason = inserted.reason;
                 let before = self.steps.len();
                 match self.emit_inserted_clause(inserted_id) {
                     Ok(step_index) => {
@@ -4514,6 +4541,60 @@ mod tests {
     use super::*;
     use crate::certificate::Certificate;
     use crate::processor::Processor;
+
+    #[test]
+    fn contradiction_order_follows_original_premises_and_retains_every_clause() {
+        let mut context = KernelContext::new();
+        context.parse_constants(&["c0", "c1", "c2", "c3", "c4", "c5"], "Bool");
+        context.parse_constant("g0", "Bool -> Bool");
+        let mut checker = Checker::new();
+        checker.set_eager_boolean_reductions(false);
+        // Model two interleaved reduction chains. The last step comes
+        // from the oldest ground fact. The quantified fact stays available.
+        for (clause, reason) in [
+            ("c0", StepReason::Testing),
+            ("c1", StepReason::Testing),
+            ("c2", StepReason::BooleanReduction(1)),
+            ("c3", StepReason::BooleanReduction(0)),
+            ("c4", StepReason::BooleanReduction(2)),
+            ("c5", StepReason::BooleanReduction(3)),
+        ] {
+            checker.insert_clause(&context.parse_clause(clause, &[]), reason, &context);
+        }
+        let generic = context.parse_clause("g0(x0)", &["Bool"]);
+        checker.insert_clause(&generic, StepReason::Testing, &context);
+        assert_eq!(
+            TraceWriter::contradiction_candidates(&checker),
+            [4, 2, 1, 5, 3, 0, 6]
+        );
+    }
+
+    #[test]
+    fn initially_closed_goal_writes_and_replays_zero_steps() {
+        let (processor, bindings, goal) =
+            Processor::test_goal("let p: Bool = axiom\naxiom known { p }\ntheorem goal { p }");
+        let checker = processor.checker();
+        assert!(checker.has_contradiction());
+        let project = crate::project::Project::new_mock();
+        let trace = ProofTrace::from_certificate_steps_checked(
+            &[],
+            checker.clone(),
+            &project,
+            Cow::Borrowed(&bindings),
+            Cow::Borrowed(&goal.kernel_context),
+        )
+        .unwrap();
+        assert!(trace.steps.is_empty());
+        let checked = trace
+            .check_usage_only(
+                checker.clone(),
+                &project,
+                Cow::Borrowed(&bindings),
+                Cow::Borrowed(&goal.kernel_context),
+            )
+            .unwrap();
+        assert_eq!(checked.consumed_proof_steps, 0);
+    }
 
     #[test]
     fn serialized_certificate_trace_br_step_can_close_simple_goal() {

@@ -1069,7 +1069,7 @@ impl Certificate {
             bindings.clone(),
             Cow::Owned(kernel_context.clone()),
         )?;
-        trace.check_with_usage(
+        trace.check_usage_only(
             checker.clone(),
             project,
             bindings.clone(),
@@ -1078,7 +1078,7 @@ impl Certificate {
         let pruned = trace.without_unreferenced_auxiliary_steps();
         let trace = if pruned.steps.len() < trace.steps.len()
             && pruned
-                .check_with_usage(checker, project, bindings, Cow::Owned(kernel_context))
+                .check_usage_only(checker, project, bindings, Cow::Owned(kernel_context))
                 .is_ok()
         {
             pruned
