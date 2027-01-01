@@ -1,6 +1,6 @@
 // Modified for Venticorn.
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::io::BufRead;
 use std::io::IsTerminal;
@@ -18,7 +18,7 @@ use crate::builder::{
 use crate::module::{LoadState, ModuleDescriptor};
 use crate::project::{
     ImportError, ParallelProjectLoader, Project, ProjectConfig, ProjectError, ProjectView,
-    UsageMode,
+    ReplayImports, UsageMode,
 };
 
 fn resolve_target_path(start_path: &std::path::Path, target: &str) -> PathBuf {
@@ -437,6 +437,19 @@ impl Verifier {
         Ok(verifier)
     }
 
+    /// As for new_for_modules, the caller has already verified import-only
+    /// dependencies. Contexts identify their exact transitive proof inputs.
+    pub fn new_for_modules_with_imports(
+        start_path: PathBuf,
+        names: Vec<String>,
+        contexts: BTreeMap<String, String>,
+        imports: &mut ReplayImports,
+    ) -> Result<Self, VerifierSetupError> {
+        let mut verifier = Self::new_for_modules(start_path, names)?;
+        verifier.project.use_replay_imports(contexts, imports)?;
+        Ok(verifier)
+    }
+
     fn new_inner(
         start_path: PathBuf,
         config: ProjectConfig,
@@ -676,7 +689,9 @@ impl Verifier {
 
         self.builder.begin_module_work_build(targets.len());
 
-        if self.builder.can_pipeline_module_work(targets.len()) {
+        if matches!(self.target_spec, TargetSpec::Modules(_))
+            || self.builder.can_pipeline_module_work(targets.len())
+        {
             if matches!(self.target_spec, TargetSpec::All | TargetSpec::Modules(_)) {
                 // Elaboration/lowering has higher per-worker memory pressure than certificate
                 // checking, so use a smaller loader pool and let the checker consume with
@@ -966,6 +981,9 @@ impl Verifier {
             }
         }
 
+        if batch && output.is_success() {
+            self.project.publish_replay_imports();
+        }
         Ok(output)
     }
 }
@@ -1710,6 +1728,182 @@ mod tests {
                 "unexpectedly accepted {name:?}"
             );
         }
+    }
+
+    #[test]
+    fn verified_import_keeps_theorem_statement_and_replays_body_when_selected() {
+        let (root, src, _) = setup();
+        let mut contexts = BTreeMap::new();
+        for (name, text) in [
+            ("foundation", "inductive Flag {\n    on\n    off\n}\ntheorem flag_cases(x: Flag) { x = Flag.on or x = Flag.off } by {\n    match x {\n        Flag.on { x = Flag.on }\n        Flag.off { x = Flag.off }\n    }\n}\n"),
+            ("client", "from foundation import Flag, flag_cases\ntheorem flipped(x: Flag) { x = Flag.off or x = Flag.on } by {\n    flag_cases(x)\n}\n"),
+        ] {
+            src.child(format!("{name}.ac")).write_str(text).unwrap();
+            contexts.insert(name.to_owned(), name.to_owned());
+        }
+        let mut seed =
+            Verifier::new(root.path().to_path_buf(), ProjectConfig::default(), None).unwrap();
+        seed.builder.check_hashes = false;
+        let result = seed.run().unwrap();
+        assert!(result.is_success(), "{}", log_text(&result));
+        let mut imports = ReplayImports::default();
+        let replay = |name: &str, imports: &mut ReplayImports| {
+            Verifier::new_for_modules_with_imports(
+                root.path().to_path_buf(),
+                vec![name.to_owned()],
+                contexts.clone(),
+                imports,
+            )
+            .unwrap()
+            .run()
+            .unwrap()
+        };
+        // An earlier project checked the dependency. This one imports its statement.
+        for expected in [0, 1] {
+            let client = replay("client", &mut imports);
+            assert!(client.is_success(), "{}", log_text(&client));
+            assert_eq!(imports.hits(), expected);
+            assert_eq!(client.metrics.searches_total, 0);
+        }
+        let full = replay("foundation", &mut imports);
+        assert!(full.is_success(), "{}", log_text(&full));
+        assert_eq!(imports.hits(), 0);
+        assert!(full.metrics.certs_cached >= 2);
+        cert_for_source(&src, "foundation.ac")
+            .write_str("")
+            .unwrap();
+        assert!(!replay("foundation", &mut imports).is_success());
+    }
+
+    #[test]
+    fn replay_imports_never_skip_package_validation() {
+        let (root, src, _) = setup();
+        src.child("pkg").create_dir_all().unwrap();
+        let mut contexts = BTreeMap::new();
+        for (name, path, text) in [
+            ("pkg", "pkg/interface.ac", "theorem exposed { true }\n"),
+            ("pkg.member", "pkg/member.ac", "theorem exposed { true }\n"),
+            ("pkg.other", "pkg/other.ac", "theorem other { true }\n"),
+            (
+                "client",
+                "client.ac",
+                "from pkg import exposed\ntheorem use_exposed { true }\n",
+            ),
+        ] {
+            src.child(path).write_str(text).unwrap();
+            contexts.insert(name.to_owned(), name.to_owned());
+        }
+        let mut seed =
+            Verifier::new(root.path().to_path_buf(), ProjectConfig::default(), None).unwrap();
+        seed.builder.check_hashes = false;
+        assert!(seed.run().unwrap().is_success());
+        let mut imports = ReplayImports::default();
+        let replay = |name: &str, imports: &mut ReplayImports| {
+            Verifier::new_for_modules_with_imports(
+                root.path().to_path_buf(),
+                vec![name.to_owned()],
+                contexts.clone(),
+                imports,
+            )
+            .unwrap()
+            .run()
+            .unwrap()
+        };
+
+        let package = replay("pkg.member", &mut imports);
+        assert!(package.is_success(), "{}", log_text(&package));
+        assert_eq!(package.metrics.certs_cached, 2);
+        let client = replay("client", &mut imports);
+        assert!(client.is_success(), "{}", log_text(&client));
+        assert_eq!((client.metrics.certs_cached, imports.hits()), (1, 1));
+
+        // The member names the entire package. Its interface and sibling
+        // must be validated even when all three have matching exports.
+        cert_for_source(&src, "pkg/other.ac").write_str("").unwrap();
+        let broken = replay("pkg.member", &mut imports);
+        assert!(!broken.is_success());
+        assert_eq!((imports.hits(), broken.metrics.searches_total), (0, 0));
+    }
+
+    #[test]
+    fn replay_imports_are_transitive_and_never_replace_targets() {
+        let mut imports = ReplayImports::default();
+        let make_project = |extra| {
+            let (root, src, _) = setup();
+            let mut contexts = BTreeMap::new();
+            let mut files = vec![
+                ("base", "inductive Item {\n    value\n}\n"),
+                ("helper", "from base import Item\ndefine unchanged(x: Item) -> Item { x }\n"),
+                ("client", "from base import Item\nfrom helper import unchanged\ntheorem identity(x: Item) { unchanged(x) = x }\n"),
+            ];
+            if extra {
+                // Deliberately shift the ordinary sorted module IDs.
+                files.push(("aardvark", "theorem unrelated { true }\n"));
+            }
+            for (name, code) in files {
+                src.child(format!("{name}.ac")).write_str(code).unwrap();
+                contexts.insert(name.to_owned(), name.to_owned());
+            }
+            let mut seed =
+                Verifier::new(root.path().to_path_buf(), ProjectConfig::default(), None).unwrap();
+            seed.builder.check_hashes = false;
+            let result = seed.run().unwrap();
+            assert!(result.is_success(), "{}", log_text(&result));
+            (root, src, contexts)
+        };
+        let (a, _, first) = make_project(false);
+        let (b, src, mut second) = make_project(true);
+        let replay = |root: &TempDir, contexts, imports: &mut ReplayImports| {
+            Verifier::new_for_modules_with_imports(
+                root.path().to_path_buf(),
+                vec!["client".into()],
+                contexts,
+                imports,
+            )
+            .unwrap()
+            .run()
+            .unwrap()
+        };
+        let initial = replay(&a, first.clone(), &mut imports);
+        assert!(initial.is_success(), "{}", log_text(&initial));
+        assert_eq!((imports.len(), imports.hits()), (3, 0));
+        let shifted = replay(&b, second.clone(), &mut imports);
+        assert!(shifted.is_success(), "{}", log_text(&shifted));
+        assert_eq!((imports.len(), imports.hits()), (6, 0));
+        let next = replay(&b, second.clone(), &mut imports);
+        assert!(next.is_success(), "{}", log_text(&next));
+        assert_eq!(imports.hits(), 2);
+        assert_eq!(
+            (next.metrics.certs_cached, next.metrics.searches_total),
+            (1, 0)
+        );
+
+        // Changing just a prerequisite's context also invalidates its clients,
+        // even when supplied client context strings stay identical.
+        second.insert("base".into(), "changed".into());
+        let changed = replay(&b, second.clone(), &mut imports);
+        assert!(changed.is_success(), "{}", log_text(&changed));
+        assert_eq!(imports.hits(), 0);
+        assert_eq!(imports.len(), 9);
+
+        // A bad target certificate cannot be concealed by a warm export.
+        cert_for_source(&src, "client.ac").write_str("").unwrap();
+        let broken = replay(&b, second.clone(), &mut imports);
+        assert!(!broken.is_success());
+        assert_eq!(imports.hits(), 2);
+        assert_eq!(broken.metrics.searches_total, 0);
+
+        src.child("base.ac")
+            .write_str("inductive Different {\n    value\n}\n")
+            .unwrap();
+        let changed_source = replay(&b, second, &mut imports);
+        assert!(!changed_source.is_success());
+        assert_eq!(imports.hits(), 0);
+        // Failed replay must not publish its replacement export.
+        assert_eq!(imports.len(), 9);
+        let restored = replay(&a, first, &mut imports);
+        assert!(restored.is_success(), "{}", log_text(&restored));
+        assert_eq!(imports.hits(), 2);
     }
 
     #[test]

@@ -1,8 +1,8 @@
 // Modified for Venticorn.
 use core::panic;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 use std::{fmt, io};
 
@@ -28,7 +28,7 @@ use crate::elaborator::named_entity::NamedEntity;
 use crate::elaborator::names::{ConstantName, DefinedName};
 use crate::interfaces::{CitationInfo, GoalInfo, Location, Step};
 use crate::kernel::checker::StepReason;
-use crate::loader::module_loader::elaborate_and_lower_module;
+use crate::loader::module_loader::{elaborate_and_lower_module, load_for_replay};
 use crate::loader::parsed_module::ParsedModule;
 use crate::loader::source::read_source_text;
 use crate::manifest::{Manifest, ManifestError};
@@ -82,6 +82,9 @@ pub struct Project {
     // Built-in modules have no name.
     modules: Vec<Module>,
 
+    // Only selected, read-only replay may share exports across projects.
+    replay: Option<ReplayScope>,
+
     // module_map maps from a module's descriptor to its id
     module_map: HashMap<ModuleDescriptor, ModuleId>,
 
@@ -111,16 +114,154 @@ pub struct Project {
     pub building: bool,
 }
 
+/// One private catalog worker. Cached exports do not retain proof bodies.
+/// Certificate traces depend on canonical module ID ordering. Keep separate
+/// copies when a module or any of its imports has a different ID.
+#[derive(Default)]
+pub struct ReplayImports(Arc<Mutex<ImportStore>>);
+
+const MAX_REPLAY_EXPORTS: usize = 896;
+
+#[derive(Default)]
+struct ImportStore {
+    exports: HashMap<blake3::Hash, Arc<ModuleExport>>,
+    recent: VecDeque<blake3::Hash>,
+    hits: usize,
+}
+
+impl ImportStore {
+    fn remember(&mut self, key: blake3::Hash, export: &Arc<ModuleExport>) {
+        if self.exports.insert(key, Arc::clone(export)).is_some() {
+            self.recent.retain(|k| k != &key);
+        }
+        self.recent.push_back(key);
+        if self.recent.len() > MAX_REPLAY_EXPORTS {
+            self.exports.remove(&self.recent.pop_front().unwrap());
+        }
+    }
+}
+
+impl ReplayImports {
+    pub fn hits(&self) -> usize {
+        self.0.lock().unwrap().hits
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.lock().unwrap().exports.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+struct ReplayScope {
+    store: Arc<Mutex<ImportStore>>,
+    contexts: BTreeMap<String, String>,
+    keys: HashMap<ModuleId, blake3::Hash>,
+}
+
+impl Project {
+    pub(crate) fn use_replay_imports(
+        &mut self,
+        contexts: BTreeMap<String, String>,
+        imports: &mut ReplayImports,
+    ) -> Result<(), String> {
+        let mut store = imports.0.lock().unwrap();
+        store.hits = 0;
+        self.register_all_modules();
+        if self.module_map.len() != contexts.len()
+            || self
+                .module_map
+                .keys()
+                .any(|d| !contexts.contains_key(&d.to_string()))
+        {
+            return Err("Replay contexts do not match the project".into());
+        }
+        self.replay = Some(ReplayScope {
+            store: Arc::clone(&imports.0),
+            contexts,
+            keys: HashMap::new(),
+        });
+        Ok(())
+    }
+
+    /// Called in dependency order, after parsing and resolving this scope's
+    /// imports. Bind the export to the actual graph as well as the supplied
+    /// proof context. A missing or invalid dependency blocks reuse.
+    fn restore_import(&mut self, job: &ParallelModuleLoadJob) -> bool {
+        let Some(scope) = &mut self.replay else {
+            return false;
+        };
+        let name = job.descriptor.to_string();
+        let Some(context) = scope.contexts.get(&name) else {
+            return false;
+        };
+        if !self.dependency_load_errors.is_empty() {
+            return false;
+        }
+        let id = job.module_id;
+        let source = job.parsed.as_ref().unwrap().content_hash;
+        let mut hash = blake3::Hasher::new();
+        hash.update(&id.get().to_le_bytes());
+        hash.update(blake3::hash(name.as_bytes()).as_bytes());
+        hash.update(blake3::hash(context.as_bytes()).as_bytes());
+        hash.update(source.as_bytes());
+        hash.update(&[job.package_role as u8]);
+        for dep in &job.dependencies {
+            let Some(key) = scope.keys.get(dep) else {
+                return false;
+            };
+            if !matches!(self.modules[dep.get() as usize].state, LoadState::Ok(_)) {
+                return false;
+            }
+            hash.update(&dep.get().to_le_bytes());
+            hash.update(key.as_bytes());
+        }
+        let key = hash.finalize();
+        scope.keys.insert(id, key);
+        if self.targets.contains(&job.descriptor) {
+            return false;
+        }
+        let mut store = scope.store.lock().unwrap();
+        let Some(export) = store.exports.get(&key) else {
+            return false;
+        };
+        self.modules[id.get() as usize].load_ok(Arc::clone(export), None, None, source);
+        store.hits += 1;
+        true
+    }
+
+    pub(crate) fn publish_replay_imports(&mut self) {
+        if let Some(scope) = self.replay.take() {
+            let mut store = scope.store.lock().unwrap();
+            for (id, key) in scope.keys {
+                // Package implementations are private to their own package.
+                // Selecting any member replays every member. Only the interface
+                // can satisfy an import from an unrelated module.
+                if self.package_role_for_module(id) == PackageRole::Implementation {
+                    continue;
+                }
+                if let Some(module) = self.get_loaded_module_by_id(id) {
+                    store.remember(key, &module.export);
+                }
+            }
+        }
+    }
+}
+
 struct ParallelModuleLoadJob {
     descriptor: ModuleDescriptor,
     module_id: ModuleId,
     parsed: Option<ParsedModule>,
+    package_role: PackageRole,
     is_prelude: bool,
     dependencies: Vec<ModuleId>,
     lib_dependencies: Vec<(ModuleId, Vec<String>)>,
 }
 
 struct ParallelModuleWorkerJob {
+    verified_import: bool,
     index: usize,
     module_id: ModuleId,
     parsed: ParsedModule,
@@ -833,13 +974,14 @@ impl ParallelProjectLoader {
                         Err(_) => break,
                     }
                 };
-                let loaded = elaborate_and_lower_module(
+                let loaded = load_for_replay(
                     &job.project,
                     job.usage_mode,
                     job.module_id,
                     job.parsed,
                     job.is_prelude,
                     job.lib_dependencies,
+                    job.verified_import,
                 );
                 if result_tx
                     .send(ParallelModuleLoadResult {
@@ -872,12 +1014,27 @@ impl ParallelProjectLoader {
         Ok(loader)
     }
 
-    fn enqueue_available(&mut self, project: &Project) {
+    fn complete_job(&mut self, index: usize) {
+        self.completed_jobs += 1;
+        for dependent in &self.dependents[index] {
+            self.remaining_dependencies[*dependent] -= 1;
+            if self.remaining_dependencies[*dependent] == 0 {
+                self.ready.push(*dependent);
+            }
+        }
+    }
+
+    fn enqueue_available(&mut self, project: &mut Project) {
         while self.active_jobs < self.worker_count {
             let Some(job_index) = project.pop_ready_parallel_load_job(&mut self.ready, &self.jobs)
             else {
                 break;
             };
+            if self.replay_selected_only && project.restore_import(&self.jobs[job_index]) {
+                self.jobs[job_index].parsed.take();
+                self.complete_job(job_index);
+                continue;
+            }
             let Some(sender) = &self.job_tx else {
                 break;
             };
@@ -912,7 +1069,6 @@ impl ParallelProjectLoader {
                 .recv()
                 .expect("parallel load workers should return all active jobs");
             self.active_jobs = self.active_jobs.saturating_sub(1);
-            self.completed_jobs += 1;
             match result.loaded {
                 Ok(loaded) => {
                     let descriptor = self.jobs[result.index].descriptor.clone();
@@ -941,12 +1097,7 @@ impl ParallelProjectLoader {
                 }
             }
 
-            for dependent in &self.dependents[result.index] {
-                self.remaining_dependencies[*dependent] -= 1;
-                if self.remaining_dependencies[*dependent] == 0 {
-                    self.ready.push(*dependent);
-                }
-            }
+            self.complete_job(result.index);
             self.enqueue_available(project);
 
             let work = project.take_lowered_modules_for_target_set(target_set);
@@ -1674,6 +1825,7 @@ impl Project {
             src_dir,
             open_files: HashMap::new(),
             modules: vec![],
+            replay: None,
             module_map: HashMap::new(),
             dependency_load_errors: HashMap::new(),
             targets: HashSet::new(),
@@ -2628,6 +2780,7 @@ impl Project {
             descriptor: descriptor.clone(),
             module_id,
             parsed: Some(parsed),
+            package_role,
             is_prelude,
             dependencies,
             lib_dependencies,
@@ -2660,6 +2813,10 @@ impl Project {
             .take()
             .expect("parallel load job should only be enqueued once");
         let worker_job = ParallelModuleWorkerJob {
+            // Only the private replay session has previously checked import-only
+            // proofs. All targets, including every sibling in a selected package,
+            // still need complete elaboration and strict certificate replay.
+            verified_import: self.replay.is_some() && !self.targets.contains(&job.descriptor),
             index: job_index,
             module_id: job.module_id,
             parsed,
