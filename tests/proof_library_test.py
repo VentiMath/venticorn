@@ -19,7 +19,7 @@ from cloud.proof_library import (
     ProofError,
     client,
     validate,
-    MAX_EXPANDED,
+    MAX_FILE_BYTES,
 )
 from cloud.catalog import (
     LiveCatalog,
@@ -108,18 +108,29 @@ class LibraryTest(unittest.TestCase):
             read_parts(Mock(), db, dict(parts={f"shared{len(SHARED)}": "invalid"}), {})
         self.assertEqual(db.get_all.call_count, 2)
 
-    def test_expanded_size_is_bounded_before_extraction(self):
+    def test_expansion_is_bounded_per_file_before_extraction(self):
+        from cloud.publish import package
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with (root / "LICENSE").open("wb") as output:
+                output.truncate(MAX_FILE_BYTES + 1)
+            with self.assertRaisesRegex(ProofError, "Invalid project file"):
+                package(root)
+
+    def test_unsafe_compression_is_rejected_before_any_write(self):
         buf = io.BytesIO()
         with ZipFile(buf, "w", compression=ZIP_DEFLATED) as z:
-            z.writestr("src/oversized.ac", b" " * (MAX_EXPANDED + 1))
+            z.writestr("LICENSE", b"ok")
+            z.writestr("src/oversized.ac", b" " * (256 * 1024))
         data = buf.getvalue()
-        with self.assertRaisesRegex(ProofError, "Project too large"):
+        with self.assertRaisesRegex(ProofError, "Unsafe archive entry"):
             describe(data, {})
         catalog = dict(
             bytes=len(data), sha256=hashlib.sha256(data).hexdigest(), theorems=[]
         )
         with TemporaryDirectory() as tmp:
-            with self.assertRaisesRegex(ProofError, "Invalid archive entry"):
+            with self.assertRaisesRegex(ProofError, "Unsafe archive entry"):
                 Library(data, sys.executable, catalog).unpack(Path(tmp))
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
