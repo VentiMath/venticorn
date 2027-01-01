@@ -2007,7 +2007,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "venticorn"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "blake3",
  "chrono",
@@ -2039,7 +2039,7 @@ dependencies = [
 
 [[package]]
 name = "venticorn-project"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "assert_fs",
  "blake3",
@@ -2048,6 +2048,7 @@ dependencies = [
  "flate2",
  "im",
  "indoc",
+ "mimalloc",
  "ndarray",
  "ordered-float",
  "ort",

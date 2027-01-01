@@ -137,6 +137,7 @@ struct ParallelModuleLoadResult {
 }
 
 pub struct ParallelProjectLoader {
+    replay_selected_only: bool,
     jobs: Vec<ParallelModuleLoadJob>,
     remaining_dependencies: Vec<usize>,
     dependents: Vec<Vec<usize>>,
@@ -741,15 +742,51 @@ impl ParallelProjectLoader {
         load_order: &[ModuleDescriptor],
         worker_count: usize,
     ) -> Result<Self, ImportError> {
-        project.register_all_modules();
+        Self::new_inner(project, targets, load_order, worker_count, false)
+    }
 
-        let target_set: HashSet<_> = targets.iter().cloned().collect();
+    /// Elaborate the import closure while strictly replaying only the expanded
+    /// target packages. Import-only packages are already verified by the caller.
+    pub(crate) fn for_module_batch(
+        project: &mut Project,
+        targets: &[ModuleDescriptor],
+        worker_count: usize,
+    ) -> Result<Self, ImportError> {
+        Self::new_inner(project, targets, targets, worker_count, true)
+    }
+
+    fn new_inner(
+        project: &mut Project,
+        targets: &[ModuleDescriptor],
+        load_order: &[ModuleDescriptor],
+        worker_count: usize,
+        replay_selected_only: bool,
+    ) -> Result<Self, ImportError> {
+        project.register_all_modules();
+        let mut scheduled: HashSet<_> = targets.iter().cloned().collect();
+        let mut order: Vec<_> = load_order
+            .iter()
+            .filter(|d| scheduled.contains(*d))
+            .cloned()
+            .collect();
         let mut jobs = Vec::new();
-        for descriptor in load_order {
-            if !target_set.contains(descriptor) {
-                continue;
-            }
-            if let Some(job) = project.prepare_parallel_module_load_job(descriptor, false)? {
+        let mut cursor = 0;
+        while cursor < order.len() {
+            let next = project.prepare_parallel_module_load_job(&order[cursor], false)?;
+            cursor += 1;
+            if let Some(job) = next {
+                if replay_selected_only {
+                    // Follow the loader's own resolved imports (including the
+                    // prelude and implicit lib references). No second parse.
+                    for id in &job.dependencies {
+                        let dep = project
+                            .get_module_descriptor(*id)
+                            .expect("resolved dependency must be registered");
+                        if scheduled.insert(dep.clone()) {
+                            order.push(dep.clone());
+                        }
+                    }
+                }
                 jobs.push(job);
             }
         }
@@ -819,6 +856,7 @@ impl ParallelProjectLoader {
         drop(result_tx);
 
         let mut loader = Self {
+            replay_selected_only,
             jobs,
             remaining_dependencies,
             dependents,
@@ -878,18 +916,20 @@ impl ParallelProjectLoader {
             match result.loaded {
                 Ok(loaded) => {
                     let descriptor = self.jobs[result.index].descriptor.clone();
+                    let selected = !self.replay_selected_only || target_set.contains(&descriptor);
                     project.modules[result.module_id.get() as usize].load_ok(
                         loaded.export,
-                        Some(loaded.lowered),
+                        selected.then_some(loaded.lowered),
                         loaded.retained_env,
                         loaded.content_hash,
                     );
-                    if project
-                        .path_from_descriptor(&descriptor)
-                        .ok()
-                        .is_some_and(|path| {
-                            project.package_role_for_path(&path) == PackageRole::Interface
-                        })
+                    if selected
+                        && project
+                            .path_from_descriptor(&descriptor)
+                            .ok()
+                            .is_some_and(|path| {
+                                project.package_role_for_path(&path) == PackageRole::Interface
+                            })
                     {
                         if let Err(error) = project.validate_package_implementations(&descriptor) {
                             project.modules[result.module_id.get() as usize].load_error(error);

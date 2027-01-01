@@ -2,7 +2,7 @@
   "name": "venticorn-extension",
   "displayName": "Venticorn",
   "_venticornNotice": "Modified for Venticorn: product naming, repository metadata, and supported VS Code version.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "The Venticorn theorem prover for VS Code.",
   "repository": {
     "type": "git",
