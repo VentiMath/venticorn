@@ -1242,6 +1242,12 @@ impl Checker {
         self.inserted_clauses.len()
     }
 
+    pub(crate) fn inserted_clauses_with_reasons(
+        &self,
+    ) -> impl Iterator<Item = (&Clause, &StepReason)> {
+        self.inserted_clauses.iter().zip(self.reasons.iter())
+    }
+
     pub fn inserted_clause(&self, id: usize) -> Option<InsertedClause> {
         Some(InsertedClause {
             clause: self.inserted_clauses.get(id)?.clone(),
