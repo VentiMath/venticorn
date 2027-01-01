@@ -425,7 +425,10 @@ fn candidate_attempt(
     verifier.builder.exit_on_warning = true;
     verifier.builder.check_hashes = false;
     verifier.builder.check_jobs = 1;
-    verifier.builder.timeout_secs = 1.0;
+    // A signed module can have many cheap goals and one expensive one.
+    // Allow that goal to finish on slower workers. The parent still caps
+    // both attempts together at 30s and the activation cap stays in force.
+    verifier.builder.timeout_secs = 3.0;
     verifier.builder.activation_limit = 2000;
     verifier.load_and_build_streaming()?;
     let m = &verifier.builder.metrics;
@@ -444,6 +447,15 @@ fn candidate_attempt(
         .is_some_and(|c| c.pruned);
     if reduced && (load_failed || exhausted) {
         return Ok(None);
+    }
+    if exhausted && m.searches_timeout > 0 {
+        // A terminal timeout is distinct from a failed proof. The parent
+        // reads this marker only on a nonzero exit and discards all rows.
+        println!("VENTICORN_CANDIDATE_TIMEOUT {target} {n}");
+        return Err(format!(
+            "search timeout after {} completed goals",
+            m.goals_success
+        ));
     }
     verifier.validate_changed_packages();
     let m = &verifier.builder.metrics;

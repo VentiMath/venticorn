@@ -47,6 +47,28 @@ class ReportTests(TestCase):
                     proof_library._candidate("search", self.root, self.name, 2)
                 proc.assert_called_once()
 
+    def test_terminal_timeout_must_match_the_requested_search(self):
+        marker = f"VENTICORN_CANDIDATE_TIMEOUT {self.name} 2\n".encode()
+        (self.root / "candidate.jsonl").write_bytes(b"partial")
+        for report, expected in (
+            (b"retry\n" + marker, ProverTimeout),
+            (marker.replace(b" 2\n", b" 3\n"), ProofError),
+            (marker.replace(b"example", b"other"), ProofError),
+            (marker + b"unexpected\n", ProofError),
+            (b"x" * 65536 + b"\n" + marker, ProofError),
+        ):
+
+            def fail(command, **options):
+                options["stdout"].write(report)
+                raise subprocess.CalledProcessError(1, command)
+
+            with self.subTest(report=report[:80]), patch(
+                "subprocess.run", side_effect=fail
+            ):
+                with self.assertRaises(ProofError) as error:
+                    proof_library._candidate("search", self.root, self.name, 2)
+                self.assertIs(type(error.exception), expected)
+
     def test_one_frame_and_exact_response(self):
         def run(command, **options):
             self.assertEqual(command, ["worker", "serve"])

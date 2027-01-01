@@ -36,7 +36,9 @@ Two numbered theorems often use the same lemma. The first time a worker checks a
 
 Only the original signed project can contribute this evidence. The service releases the compact replay helper before starting a fresh search. The search process can then load just the statements of verified imports. It searches every target goal with the learned scorer and writes only candidate proof rows. It cannot update manifests or verification caches.
 
-The search process can omit imports used only inside previously checked theorem proofs. It does this in memory for simple dependency modules, leaving the target, prelude and package files intact. An omitted module can still contain facts useful to automation. If reducing the imports prevents elaboration or exhausts a search, the process discards the attempt and starts over once with all imports. Both attempts share the same 30-second deadline.
+The search process can omit imports used only inside previously checked theorem proofs. It does this in memory for simple dependency modules, leaving the target, prelude and package files intact. An omitted module can still contain facts useful to automation. If reducing the imports prevents elaboration or exhausts a search, the process discards the attempt and starts over once with all imports.
+
+Fresh search for a signed compact theorem allows up to 3 seconds and 2,000 activations per goal. Both attempts share a 30-second process deadline. A terminal goal timeout in the cloud worker returns HTTP 504 with status `unverified`. The service discards all partial results.
 
 A separate strict replay process checks the new rows with all original imports. It receives one request in a clean copy of the project and exits. The number of successful checks must match the target exactly. A failed or incomplete report fails the request. Install the replay helper and checker from the same build. Without a configured helper the service uses the ordinary checker. Submissions and full audits always use their existing checks.
 
