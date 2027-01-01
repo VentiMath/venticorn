@@ -11,6 +11,7 @@ description = "Project elaboration, proof search and certificate replay for Vent
 doctest = false
 
 [features]
+cloud-search = ["onnx"]
 default = ["onnx"]
 onnx = ["dep:ort"]
 validate = []

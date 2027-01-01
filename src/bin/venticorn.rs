@@ -115,6 +115,16 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    #[cfg(feature = "cloud-search")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--cloud-candidate")) {
+        return match venticorn_project::verifier::generate_candidate() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Candidate generation failed: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     venticorn::verifier::init_tracing();
     if venticorn::trace_project::run_if_selected(false) {
         return std::process::ExitCode::SUCCESS;

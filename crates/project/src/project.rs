@@ -28,7 +28,7 @@ use crate::elaborator::named_entity::NamedEntity;
 use crate::elaborator::names::{ConstantName, DefinedName};
 use crate::interfaces::{CitationInfo, GoalInfo, Location, Step};
 use crate::kernel::checker::StepReason;
-use crate::loader::module_loader::{elaborate_and_lower_module, load_for_replay};
+use crate::loader::module_loader::{load_module, ImportMode};
 use crate::loader::parsed_module::ParsedModule;
 use crate::loader::source::read_source_text;
 use crate::manifest::{Manifest, ManifestError};
@@ -84,6 +84,11 @@ pub struct Project {
 
     // Only selected, read-only replay may share exports across projects.
     replay: Option<ReplayScope>,
+
+    // Only the disposable cloud candidate generator can set this. Its target
+    // is always loaded in full. It never reads or writes the build cache.
+    #[cfg(feature = "cloud-search")]
+    pub(crate) candidate_target: Option<ModuleDescriptor>,
 
     // module_map maps from a module's descriptor to its id
     module_map: HashMap<ModuleDescriptor, ModuleId>,
@@ -988,14 +993,18 @@ impl ParallelProjectLoader {
                         Err(_) => break,
                     }
                 };
-                let loaded = load_for_replay(
+                let loaded = load_module(
                     &job.project,
                     job.usage_mode,
                     job.module_id,
                     job.parsed,
                     job.is_prelude,
                     job.lib_dependencies,
-                    job.verified_import,
+                    if job.verified_import {
+                        ImportMode::CheckedReplay
+                    } else {
+                        ImportMode::Full
+                    },
                 );
                 if result_tx
                     .send(ParallelModuleLoadResult {
@@ -1840,6 +1849,8 @@ impl Project {
             open_files: HashMap::new(),
             modules: vec![],
             replay: None,
+            #[cfg(feature = "cloud-search")]
+            candidate_target: None,
             module_map: HashMap::new(),
             dependency_load_errors: HashMap::new(),
             targets: HashSet::new(),
@@ -4030,13 +4041,25 @@ impl Project {
         }
         let usage_mode = self.config.usage_mode;
 
-        let loaded = match elaborate_and_lower_module(
+        let mode = ImportMode::Full;
+        #[cfg(feature = "cloud-search")]
+        let mode = if self.candidate_target.as_ref().is_some_and(|target| {
+            target != descriptor
+                && self.targets.contains(target)
+                && !self.targets.contains(descriptor)
+        }) {
+            ImportMode::Candidate
+        } else {
+            mode
+        };
+        let loaded = match load_module(
             self,
             usage_mode,
             module_id,
             parsed,
             is_prelude,
             lib_dependencies,
+            mode,
         ) {
             Ok(loaded) => loaded,
             Err(e) => {

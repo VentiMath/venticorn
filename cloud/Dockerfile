@@ -8,7 +8,7 @@ COPY crates/project/ ./crates/project/
 COPY files/models/ ./files/models/
 COPY vscode/extension/acornlib/ ./vscode/extension/acornlib/
 # Fresh search needs the learned scorer. Only the replay helper omits it.
-RUN cargo build --locked --release -p venticorn --bin venticorn \
+RUN cargo build --locked --release -p venticorn --features cloud-search --bin venticorn \
     && cargo build --locked --release -p venticorn-project --no-default-features --bin venticorn-replay \
     && strip target/release/venticorn target/release/venticorn-replay \
     && target/release/venticorn --version > /build/prover-version
@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 \
 COPY --from=builder /build/target/release/venticorn /usr/local/bin/venticorn
 COPY --from=builder /build/target/release/venticorn-replay /usr/local/bin/venticorn-replay
 COPY --from=builder /build/prover-version /srv/prover-version
-ENV VENTICORN_REPLAY=/usr/local/bin/venticorn-replay
+ENV VENTICORN_REPLAY=/usr/local/bin/venticorn-replay VENTICORN_CANDIDATE=/usr/local/bin/venticorn
 COPY __init__.py proof_library.py server.py submission.py catalog.py compact.py dependency_plan.py extended.py reuse.py ./cloud/
 USER 65532:65532
 RUN test "$(venticorn --version)" = "$(cat /srv/prover-version)" && venticorn-replay serve </dev/null

@@ -29,6 +29,24 @@ class ReportTests(TestCase):
     def invoke(self):
         _check_replacement("worker", self.root, self.modules, "scope", self.name, 2)
 
+    def test_candidate_protocol_rejects_wrong_count_or_failed_process(self):
+        def run(command, **options):
+            self.assertEqual(command, ["search", "--cloud-candidate", self.name, "2"])
+            self.assertEqual(options["cwd"], self.root)
+            self.assertTrue(options["check"])
+            self.assertEqual(options["timeout"], 30)
+            options["stdout"].write(f"VENTICORN_CANDIDATE {self.name} 1\n".encode())
+
+        for effect, error in (
+            (run, ProofError),
+            (subprocess.CalledProcessError(1, "search"), ProofError),
+            (subprocess.TimeoutExpired("search", 30), ProverTimeout),
+        ):
+            with patch("subprocess.run", side_effect=effect) as proc:
+                with self.assertRaises(error):
+                    proof_library._candidate("search", self.root, self.name, 2)
+                proc.assert_called_once()
+
     def test_one_frame_and_exact_response(self):
         def run(command, **options):
             self.assertEqual(command, ["worker", "serve"])
@@ -111,6 +129,31 @@ class ReplacementTests(TestCase):
             number=69
         )
         replay = proof_library._check_replacement
+        candidate = proof_library._candidate
+        worker = os.getenv("VENTICORN_CANDIDATE")
+
+        def search(exe, root, target, count):
+            self.assertTrue(lib._verified)
+            self.assertEqual(exe, worker)
+            self.assertFalse(
+                (root / "src/top100/certs" / (target.split(".")[1] + ".jsonl")).exists()
+            )
+
+            def snapshot():
+                return {
+                    p: p.read_bytes()
+                    for p in root.rglob("*")
+                    if p.is_file() and p.name != "candidate.jsonl"
+                }
+
+            before = snapshot()
+            rows = candidate(exe, root, target, count)
+            self.assertEqual(before, snapshot())
+            return rows
+
+        calls = patch.object(proof_library, "_candidate", side_effect=search)
+        fresh = calls.start()
+        self.addCleanup(calls.stop)
         with patch.object(proof_library, "_check_replacement", wraps=replay) as actual:
             with patch.object(
                 lib, "_replay", side_effect=ProofError("unverified base")
@@ -118,12 +161,14 @@ class ReplacementTests(TestCase):
                 with self.assertRaisesRegex(ProofError, "unverified base"):
                     lib.prove(69)
             actual.assert_not_called()
+            fresh.assert_not_called()
             for reused in (False, True):
                 result = lib.prove(69)
                 self.assertEqual(result["base_reused"], reused)
                 self.assertEqual(result["searches"], result["module_checked"])
                 self.assertGreater(result["searches"], 0)
             self.assertEqual(actual.call_count, 2)
+            self.assertEqual(fresh.call_count, 2 if worker else 0)
 
         def corrupt(helper, clean, modules, digest, target, count):
             self.assertEqual(digest, lib.catalog()["sha256"])
@@ -143,8 +188,10 @@ class ReplacementTests(TestCase):
             with self.assertRaises(ProofError):
                 lib.prove(69)
             actual.assert_called_once()
+        fresh.reset_mock()
         with patch.dict(os.environ, VENTICORN_REPLAY=""):
             with patch.object(lib, "_replay", wraps=lib._replay) as ordinary:
                 result = lib.prove(69)
                 ordinary.assert_called_once()
                 self.assertTrue(result["base_reused"])
+                fresh.assert_not_called()

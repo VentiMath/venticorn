@@ -9,6 +9,7 @@ repository = "https://github.com/VentiMath/venticorn"
 description = "An automated theorem prover and mathematical programming language"
 
 [features]
+cloud-search = ["onnx", "venticorn-project/cloud-search"]
 # Recheck derived annotations in optimized builds. Input checks are unconditional.
 validate = ["venticorn-project/validate"]
 default = ["onnx"]
