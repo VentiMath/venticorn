@@ -248,15 +248,16 @@ def _check_replacement(helper, root, modules, digest, target, n):
 
 
 class Library:
-    def __init__(self, data, checker, catalog, *, selected_modules=None):
+    def __init__(self, data, checker, catalog, *, selected_modules=None, shared=None):
         self._selected_modules = selected_modules
+        self._shared = shared
         self._data = validate(data, catalog)
         self.checker = str(Path(checker).resolve(strict=True))
         self._catalog = catalog
         self.digest = catalog["sha256"]
         self.catalog_checks = catalog.get("checks")
         # LiveCatalog constructs a new Library whenever the signed index changes.
-        # Only a successful full replay of these exact bytes can set this flag.
+        # Every obligation in these exact bytes must have strict replay evidence.
         self._check_lock = Lock()
         self._verified = False
         self.extended = None
@@ -284,7 +285,7 @@ class Library:
             source = z.read("src/top100/" + t["module"] + ".ac").decode()
         return {**t, "sha256": self.digest, "source": source}
 
-    def _replay(self, root, target=None, checks=None):
+    def _replay(self, root, target=None, checks=None, *, timeout=45):
         n = self._catalog["checks"] if target is None else checks
         modules = self._catalog["implementations"] if target is None else 1
         args = ["check"]
@@ -303,20 +304,57 @@ class Library:
             submitted=target == "submission",
             # Only the trusted full library gets the longer budget. A supplied
             # module never enters that workspace, even on a cold worker.
-            timeout=45 if target is None else 30,
+            timeout=timeout if target is None else 30,
         )
 
     def _ensure_verified(self, *, force=False):
+        reused, _ = self._verify_base(force=force)
+        return reused
+
+    def _verify_base(self, *, target=None, force=False):
+        """Return exact-project reuse and the checks saved by other projects."""
         with self._check_lock:
+            if self._shared is not None:
+                self._shared.validate()
             if self._verified and not force:
-                return True
+                return True, 0
             self._verified = False
+            saved = 0
             with TemporaryDirectory() as work:
                 root = Path(work)
                 self.unpack(root)
-                self._replay(root)
+                # Only the saved, signed project participates. Audits, submitted
+                # source and generated replacements never seed shared evidence.
+                plan = None
+                timeout = 45
+                if target is not None and self._shared is not None and not force:
+                    start = time.monotonic()
+                    entry = dict(
+                        module="top100." + target["module"], checks=target["checks"]
+                    )
+                    plan = self._shared.plan(root, self._catalog, entry)
+                    timeout -= time.monotonic() - start
+                    if timeout <= 0:
+                        raise ProverTimeout("Project verification timed out.")
+                if (
+                    plan is not None
+                    and sum(plan.targets.values()) < self._catalog["checks"]
+                ):
+                    # Keep the target and its package. Release exports before
+                    # starting search so compact requests retain no extra worker.
+                    try:
+                        count, _ = self._shared.worker.check(
+                            root, plan, timeout=timeout
+                        )
+                    finally:
+                        self._shared.worker.close()
+                    saved = self._catalog["checks"] - count
+                else:
+                    self._replay(root, timeout=timeout)
+                if plan is not None:
+                    self._shared.publish(plan.identities)
             self._verified = True
-            return False
+            return False, saved
 
     def check(self):
         start = time.monotonic()
@@ -335,7 +373,7 @@ class Library:
         start = time.monotonic()
         # A candidate can use statement-only imports only after this exact
         # project (including every dependency proof) has passed strict replay.
-        reused = self._ensure_verified()
+        reused, saved = self._verify_base(target=target)
         helper = os.getenv("VENTICORN_REPLAY")
         candidate = os.getenv("VENTICORN_CANDIDATE")
         with TemporaryDirectory() as work:
@@ -400,11 +438,12 @@ class Library:
             "module": module,
             "base_sha256": self.digest,
             "base_reused": reused,
+            "shared_checks": saved,
             "module_checked": n,
             "searches": n,
             "checked": self._catalog["checks"],
             "catalog_checks": self.catalog_checks,
-            "replayed_now": n + (0 if reused else self._catalog["checks"]),
+            "replayed_now": n + (0 if reused else self._catalog["checks"] - saved),
             "certificates": proofs,
             "elapsed_ms": round(1000 * (time.monotonic() - start), 1),
         }

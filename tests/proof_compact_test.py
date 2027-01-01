@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
@@ -125,6 +126,110 @@ class CompactTests(TestCase):
             ).status_code,
             400,
         )
+
+    @skipUnless(
+        os.getenv("VENTICORN_CHECKER") and os.getenv("VENTICORN_REPLAY"),
+        "needs checker and replay helper",
+    )
+    def test_named_proofs_share_prerequisites_and_recheck_targets(self):
+        self.checker = str(Path(os.environ["VENTICORN_CHECKER"]).resolve())
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src"
+            (src / "top100").mkdir(parents=True)
+            (root / "LICENSE").touch()
+            (root / "acorn.toml").write_text("project_format_version = 27\n")
+            (src / "prelude.ac").touch()
+            (src / "shared.ac").write_text(
+                "theorem same(p: Bool) { p = p }\n"
+                "theorem excluded(p: Bool) { p or not p }\n"
+            )
+            (src / "extra.ac").write_text(
+                "from shared import excluded\n"
+                "theorem reverse(p: Bool) { not p or p } by { excluded(p) }\n"
+            )
+            (src / "top100/theorem_001_first.ac").write_text(
+                "from shared import same\n"
+                "theorem top100_001_first(p: Bool) { p = p } by { same(p) }\n"
+            )
+            (src / "top100/theorem_002_second.ac").write_text(
+                "from extra import reverse\n"
+                "theorem top100_002_second(p: Bool) { p or not p } by { reverse(p) }\n"
+            )
+            subprocess.run(
+                [
+                    self.checker,
+                    "verify",
+                    "--jobs",
+                    "1",
+                    "--force-search",
+                    "--save-results",
+                ],
+                cwd=root,
+                check=True,
+                stdout=subprocess.PIPE,
+                timeout=30,
+            )
+            edges = {}
+            plan = build_plan(root, self.checker, source_edges=edges)
+            data = package(root)
+            extra = src / "certs/extra.jsonl"
+            row = json.loads(extra.read_bytes())
+            row["p"] = [{"c": "false"}]
+            extra.write_text(json.dumps(row) + "\n")
+            corrupt = package(root)
+        catalog = describe(data, {1: "First", 2: "Second"})
+        self.serve(data, catalog, plan, edges)
+
+        # Only the two shared.ac obligations overlap. The second proof still
+        # needs extra.ac, its saved target, and a freshly generated target.
+        for number, checked, shared, repeat in (
+            (1, 3, 0, False),
+            (2, 4, 2, False),
+            (2, 4, 0, True),
+        ):
+            with self.subTest(number=number, repeat=repeat):
+                r = self.api.post(f"/v1/theorems/{number}/prove")
+                self.assertEqual(r.status_code, 200, r.json)
+                result = r.json
+                self.assertEqual(result["base_sha256"], catalog["sha256"])
+                self.assertIs(result["base_reused"], repeat)
+                self.assertIs(type(result.get("shared_checks")), int)
+                self.assertEqual(result["shared_checks"], shared)
+                self.assertEqual(result["checked"], checked)
+                self.assertEqual(result["catalog_checks"], 5)
+                self.assertEqual(result["module_checked"], 1)
+                self.assertEqual(result["searches"], 1)
+                self.assertEqual(len(result["certificates"]), 1)
+                self.assertEqual(
+                    result["replayed_now"], 1 + (0 if repeat else checked - shared)
+                )
+                if number == 1:
+                    self.assertNotIn("t002", self.reads)
+
+        # Import-only submissions and explicit audits still check their bases.
+        r = self.api.post(
+            "/v1/prove",
+            data="from shared import same\ntheorem submitted(p: Bool) { p = p }",
+            content_type="text/plain",
+        )
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertIs(r.json["base_reused"], False)
+        self.assertEqual(r.json["replayed_now"], 3)
+        r = self.api.post("/v1/check")
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertEqual(r.json["checked"], 5)
+        self.assertEqual(r.json["searches"], 0)
+
+        # A valid signature and a checked common prefix cannot authorize a
+        # broken new dependency. A failed attempt must not mark it verified.
+        self.serve(corrupt, describe(corrupt, {1: "First", 2: "Second"}), plan, edges)
+        r = self.api.post("/v1/theorems/1/prove")
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertFalse(r.json["base_reused"])
+        for _ in range(2):
+            r = self.api.post("/v1/theorems/2/prove")
+            self.assertEqual(r.status_code, 422, r.json)
 
     @skipUnless(
         all(

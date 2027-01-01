@@ -141,8 +141,9 @@ class TestPlannedReader(TestCase):
         self.reader = LiveCatalog(self.db, sys.executable, self.key.public_key())
 
         class Selection:
-            def __init__(self, index, checker, fetch):
+            def __init__(self, index, checker, fetch, *, shared=None):
                 self.fetch = fetch
+                self.shared = shared
 
             def select(self, *, number, imports, metadata):
                 if metadata:
@@ -185,6 +186,8 @@ class TestPlannedReader(TestCase):
             2, {"layout": b"new", "t001": b"same"}
         )
         self.assertEqual(self.reader.current(), {"layout": b"new", "t001": b"same"})
+        if one.shared is not None:
+            self.assertIsNot(self.reader.current(metadata=True).shared, one.shared)
         self.assertNotIn(sha256(b"old").hexdigest(), self.reader._cache)
         self.assertEqual(one.fetch({"layout"}), {"layout": b"old"})
         self.assertEqual(

@@ -243,8 +243,11 @@ class LiveCatalog:
 
         if "plan" in index:
             from cloud.compact import Compact
+            from cloud.reuse import SharedProofs
 
-            library = Compact(index, self.checker, fetch)
+            helper = os.environ.get("VENTICORN_REPLAY")
+            shared = SharedProofs(self.checker, helper) if helper else None
+            library = Compact(index, self.checker, fetch, shared=shared)
         else:
             data = assemble(index, fetch(None))
             library = Library(data, self.checker, index["catalog"])

@@ -35,11 +35,12 @@ class _Detail:
 class Compact:
     """One immutable signed index. LiveCatalog serializes selection, not search."""
 
-    def __init__(self, index, checker, fetch):
+    def __init__(self, index, checker, fetch, *, shared=None):
         self.index = index
         self.checker = checker
         self.fetch = fetch
         self.plan = index["plan"]
+        self.shared = shared
         self.extended = None
         self.theorems = {t["number"]: t for t in self.catalog()["theorems"]}
         self.full = None
@@ -193,7 +194,9 @@ class Compact:
                 t for t in self.theorems.values() if "top100." + t["module"] in modules
             ],
         )
-        lib = Library(data, self.checker, catalog, selected_modules=modules)
+        lib = Library(
+            data, self.checker, catalog, selected_modules=modules, shared=self.shared
+        )
         # The response identifies the signed source catalog, never the
         # incidental bytes of a temporary, locally packed projection.
         lib.digest = self.catalog()["sha256"]
