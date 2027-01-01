@@ -220,11 +220,13 @@ For an empty database only, initialize from a trusted catalog JSON and correspon
 
 ## Deploy the service
 
-Deploy only for runtime or configuration changes. Set `VENTICORN_CATALOG_KEY` to the signing key's 32-byte public key in hexadecimal. The staged build uses the Linux x64 VentiCorn 0.3.0 executable. Both the preparation script and the container build check the release hash. The image builds a second executable, `venticorn-replay`, from the locked Rust project with default features disabled. This helper inspects imports and strictly checks numbered projects, including repeat requests. Its persistent mode takes local requests through a private pipe. The pinned release handles compact and general audits, unsupported layouts, submissions, fresh search and replay of generated certificates. For local use, set `VENTICORN_REPLAY` to the absolute path of the built helper. Leaving it unset disables sharing between projects. The source context excludes credentials, proof archives, the publisher and build products other than the release checker. Use the existing service account and project. Set `VENTICORN_LINUX_CHECKER` to the path of `venticorn-v0.3.0-linux-x64` from the [v0.3.0 release](https://github.com/VentiMath/venticorn/releases/tag/v0.3.0). The commands below incur cloud build and hosting costs.
+Deploy only for runtime or configuration changes. Set `VENTICORN_CATALOG_KEY` to the signing key's 32-byte public key in hexadecimal. The staged build compiles both executables from the same source tree and locked dependencies. The main executable uses the learned scorer for fresh proof searches, handles submissions, and checks compact projects and generated certificates. The smaller `venticorn-replay` helper builds without default features and shares verified imports between large projects. The build checks that both programs start as the runtime user.
+
+Stage from a clean checkout. The allowlist includes the Rust sources, embedded scoring models and the editor's starter library. The live proof catalog, signing credentials, publisher and local binaries stay out of the image. For local use, set `VENTICORN_REPLAY` to the absolute path of the built helper. Leaving it unset disables sharing between projects. The following commands incur cloud build and hosting costs.
 
 ```sh
 context="$(mktemp -d)/runtime"
-python3 cloud/prepare_context.py "${VENTICORN_LINUX_CHECKER:?}" "$context"
+python3 cloud/prepare_context.py "$context"
 gcloud run deploy venticorn-proofs --project=ventimath --region=us-central1 \
   --source="$context" --service-account=venticorn-proofs@ventimath.iam.gserviceaccount.com \
   --set-env-vars="VENTICORN_PROJECT=ventimath,VENTICORN_CATALOG_KEY=${VENTICORN_CATALOG_KEY:?}" --no-allow-unauthenticated --invoker-iam-check \
