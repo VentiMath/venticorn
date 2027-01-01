@@ -55,6 +55,13 @@ pub enum SelectionInfo {
     Citation(CitationInfo),
 }
 
+#[cfg(feature = "cloud-search")]
+pub(crate) struct CandidateSearch {
+    pub target: ModuleDescriptor,
+    pub prune: bool,
+    pub pruned: bool,
+}
+
 // The Project is responsible for importing different files and assigning them module ids.
 pub struct Project {
     // Flags that affect project behavior
@@ -88,7 +95,7 @@ pub struct Project {
     // Only the disposable cloud candidate generator can set this. Its target
     // is always loaded in full. It never reads or writes the build cache.
     #[cfg(feature = "cloud-search")]
-    pub(crate) candidate_target: Option<ModuleDescriptor>,
+    pub(crate) candidate: Option<CandidateSearch>,
 
     // module_map maps from a module's descriptor to its id
     module_map: HashMap<ModuleDescriptor, ModuleId>,
@@ -1850,7 +1857,7 @@ impl Project {
             modules: vec![],
             replay: None,
             #[cfg(feature = "cloud-search")]
-            candidate_target: None,
+            candidate: None,
             module_map: HashMap::new(),
             dependency_load_errors: HashMap::new(),
             targets: HashSet::new(),
@@ -3987,6 +3994,26 @@ impl Project {
         self.module_map.insert(descriptor.clone(), module_id);
 
         let package_role = self.package_role_for_path(&path);
+        let mode = ImportMode::Full;
+        #[cfg(feature = "cloud-search")]
+        let mode = if self.candidate.as_ref().is_some_and(|search| {
+            &search.target != descriptor
+                && self.targets.contains(&search.target)
+                && !self.targets.contains(descriptor)
+        }) {
+            ImportMode::Candidate
+        } else {
+            mode
+        };
+        #[cfg(feature = "cloud-search")]
+        let prune = self.candidate.as_mut().filter(|search| {
+            search.prune
+                && matches!(mode, ImportMode::Candidate)
+                && !is_prelude
+                && package_role == PackageRole::Outside
+        });
+        #[cfg(feature = "cloud-search")]
+        let original = prune.as_ref().map(|_| text.clone());
         let mut parsed = match ParsedModule::parse(descriptor.clone(), text, strict) {
             Ok(parsed) => parsed,
             Err(error) => {
@@ -3994,6 +4021,10 @@ impl Project {
                 return Ok(module_id);
             }
         };
+        #[cfg(feature = "cloud-search")]
+        if let (Some(search), Some(text)) = (prune, original) {
+            search.pruned |= parsed.prune_candidate_imports(&text);
+        }
         if package_role == PackageRole::Interface {
             if let Err(error) = parsed.apply_interface_mode() {
                 self.modules[module_id.get() as usize].load_error(error);
@@ -4041,17 +4072,6 @@ impl Project {
         }
         let usage_mode = self.config.usage_mode;
 
-        let mode = ImportMode::Full;
-        #[cfg(feature = "cloud-search")]
-        let mode = if self.candidate_target.as_ref().is_some_and(|target| {
-            target != descriptor
-                && self.targets.contains(target)
-                && !self.targets.contains(descriptor)
-        }) {
-            ImportMode::Candidate
-        } else {
-            mode
-        };
         let loaded = match load_module(
             self,
             usage_mode,

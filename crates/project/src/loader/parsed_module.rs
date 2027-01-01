@@ -79,6 +79,89 @@ impl ParsedModule {
         }
     }
 
+    /// Only for a disposable search importing previously checked statements.
+    /// An import can also contribute unnamed facts to automation, so omitting
+    /// it is a search heuristic. It is never a dependency rule for checking.
+    #[cfg(feature = "cloud-search")]
+    pub(crate) fn prune_candidate_imports(&mut self, text: &str) -> bool {
+        if !self.implicit_lib_dependency_names.is_empty() {
+            return false;
+        }
+        let position = |t: &Token| (t.line_number, t.start);
+        let mut bodies = Vec::new();
+        let mut header = true;
+        let mut last_import = None;
+        for s in &self.statements {
+            match &s.statement {
+                StatementInfo::DocComment(_) => continue,
+                StatementInfo::Import(_) if header => {
+                    last_import = Some(position(&s.last_token));
+                    continue;
+                }
+                StatementInfo::Define(_) => {}
+                StatementInfo::Theorem(theorem) => {
+                    if let Some(body) = &theorem.body {
+                        bodies.push((position(&body.left_brace), position(&body.right_brace)));
+                    }
+                }
+                // Preserve complex modules, including instances and attributes.
+                _ => return false,
+            }
+            header = false;
+        }
+        let Some(last_import) = last_import.filter(|_| !bodies.is_empty()) else {
+            return false;
+        };
+
+        // Use parsed proof boundaries, including inline and nested blocks.
+        let mut bodies = bodies.into_iter().peekable();
+        let mut declarations = HashSet::new();
+        let mut proofs = HashSet::new();
+        let tokens = Token::scan(text);
+        for token in &tokens {
+            let pos = position(token);
+            if pos <= last_import {
+                continue;
+            }
+            if matches!(token.token_type, TokenType::Import | TokenType::Lib) {
+                return false;
+            }
+            if token.token_type != TokenType::Identifier {
+                continue;
+            }
+            while bodies.peek().is_some_and(|(_, end)| *end < pos) {
+                bodies.next();
+            }
+            if bodies.peek().is_some_and(|(start, _)| *start <= pos) {
+                proofs.insert(token.text());
+            } else {
+                declarations.insert(token.text());
+            }
+        }
+
+        let before = self.statements.len();
+        self.statements.retain(|s| match &s.statement {
+            StatementInfo::Import(import) if !import.names.is_empty() => {
+                !import.names.iter().all(|name| {
+                    let id = name.text();
+                    id.starts_with(char::is_lowercase)
+                        && proofs.contains(id)
+                        && !declarations.contains(id)
+                })
+            }
+            _ => true,
+        });
+        if before == self.statements.len() {
+            return false;
+        }
+        let mut dependencies = DependencyCollector::default();
+        for statement in &self.statements {
+            collect_dependencies_from_statement(statement, &mut dependencies);
+        }
+        self.dependency_names = dependencies.all;
+        true
+    }
+
     pub fn apply_interface_mode(&mut self) -> error::Result<()> {
         for statement in &mut self.statements {
             apply_interface_statement_mode(statement, false)?;
@@ -716,6 +799,62 @@ mod tests {
 
     fn parse(text: &str) -> ParsedModule {
         ParsedModule::parse(ModuleDescriptor::name("main"), text.to_string(), false).unwrap()
+    }
+
+    #[cfg(feature = "cloud-search")]
+    #[test]
+    fn candidate_prunes_only_whole_proof_only_imports() {
+        let text = indoc::indoc! {"
+            from helper import one,
+                two
+            from mixed import three, needed
+            from other import used_in_def
+            from unknown import unused
+            from types import Flag
+            define keep(x: Bool) -> Bool { used_in_def(x) }
+            theorem t(x: Bool) { needed(x) } by {
+                if x { one(x) }
+                three(x)
+                let f = Flag.on
+            }
+            theorem u(x: Bool) { needed(x) } by { two(x) }
+        "};
+        let mut module = parse(text);
+        assert_eq!(module.dependency_names.len(), 5);
+        assert!(module.prune_candidate_imports(text));
+        assert_eq!(
+            module.dependency_names,
+            ["mixed", "other", "unknown", "types"]
+        );
+        assert_eq!(module.content_hash, blake3::hash(text.as_bytes()));
+    }
+
+    #[cfg(feature = "cloud-search")]
+    #[test]
+    fn candidate_retains_implicit_nested_and_late_imports() {
+        for rest in [
+            "theorem t { lib(other).ok } by { helper }\n",
+            "theorem t { true } by {\n    from other import ok\n    helper\n}\n",
+            "theorem t { true } by { helper }\nfrom other import ok\n",
+            "inductive Flag {\n    on\n}\ntheorem t { true } by { helper }\n",
+        ] {
+            let text = format!("from dep import helper\n{rest}");
+            let mut module = parse(&text);
+            let before = module.dependency_names.clone();
+            assert!(!module.prune_candidate_imports(&text));
+            assert_eq!(module.dependency_names, before);
+        }
+
+        // Today's parser rejects bare imports. If those become valid, an
+        // empty name list must not count as proof-only by vacuous truth.
+        let text = "from dep import helper\ntheorem t { true } by { helper }\n";
+        let mut module = parse(text);
+        let StatementInfo::Import(import) = &mut module.statements[0].statement else {
+            panic!("expected import");
+        };
+        import.names.clear();
+        assert!(!module.prune_candidate_imports(text));
+        assert_eq!(module.dependency_names, ["dep"]);
     }
 
     #[test]
