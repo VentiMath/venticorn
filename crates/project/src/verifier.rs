@@ -356,6 +356,75 @@ pub struct Verifier {
     target_load_time: Duration,
 }
 
+/// Private candidate generation for one compact theorem on a base the server
+/// has already checked. This is not verification. The only output is an
+/// untrusted candidate file for independent strict replay in a clean project.
+#[cfg(feature = "cloud-search")]
+pub fn generate_candidate() -> Result<(), String> {
+    let args: Vec<_> = std::env::args().skip(2).collect();
+    let [target, count] = args.as_slice() else {
+        return Err("expected one compact target and goal count".into());
+    };
+    let n: i32 = count.parse().map_err(|_| "invalid goal count")?;
+    if n <= 0
+        || !regex::Regex::new(r"^top100\.theorem_[0-9]{3}_[a-z0-9_]+$")
+            .unwrap()
+            .is_match(target)
+    {
+        return Err("invalid compact target".into());
+    }
+    let root = std::env::current_dir().map_err(|e| e.to_string())?;
+    let config = ProjectConfig {
+        read_cache: false,
+        write_cache: false,
+        ..ProjectConfig::default()
+    };
+    let mut verifier =
+        Verifier::new(root, config, Some(target.clone())).map_err(|e| e.to_string())?;
+    let descriptor = ModuleDescriptor::name(target);
+    if verifier.project.build_descriptors_for_target(&descriptor) != [descriptor.clone()] {
+        return Err("candidate target must be a single implementation".into());
+    }
+    verifier.project.candidate_target = Some(descriptor.clone());
+    verifier.builder.force_search = true;
+    verifier.builder.check_hashes = false;
+    verifier.builder.check_jobs = 1;
+    verifier.builder.timeout_secs = 1.0;
+    verifier.builder.activation_limit = 2000;
+    verifier.load_and_build_streaming()?;
+    verifier.validate_changed_packages();
+    let m = &verifier.builder.metrics;
+    let [row] = verifier.builder.module_timings.as_slice() else {
+        return Err("expected a single search".into());
+    };
+    if !verifier.builder.status.is_good()
+        || row.module != descriptor
+        || row.skipped
+        || m.modules_cached != 0
+        || m.pending_modules_total != 0
+        || m.certs_cached != 0
+        || m.certs_unused != 0
+        || m.goals_total != n
+        || m.goals_success != n
+        || m.searches_total != n
+        || m.searches_success != n
+        || m.certs_created != n
+    {
+        return Err("incomplete fresh search".into());
+    }
+    let cache = verifier.builder.take_build_cache().ok_or("no candidates")?;
+    let store = cache
+        .get_certificates(&descriptor)
+        .ok_or("missing target")?;
+    if store.certs.len() != n as usize {
+        return Err("incorrect candidate count".into());
+    }
+    let file = std::fs::File::create_new("candidate.jsonl").map_err(|e| e.to_string())?;
+    store.write_to(file).map_err(|e| e.to_string())?;
+    println!("VENTICORN_CANDIDATE {target} {n}");
+    Ok(())
+}
+
 impl Verifier {
     pub fn new(
         start_path: PathBuf,

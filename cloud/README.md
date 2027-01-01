@@ -32,7 +32,7 @@ Use the theorem numbers returned by `GET /v1/library` to select a theorem on the
 
 A compact proof request loads the named module and its transitive dependencies. A submission starts from its imports. Both include the prelude, references that occur only in certificates and complete packages when an interface is used. The checker verifies the selected project once and reuses the result for the same set of modules on that worker. It always checks the new certificates in a clean project. A new signed index starts with no verified scopes. Eviction also requires a new check.
 
-For a named compact theorem, search still runs from scratch. Once the exact selected project passes strict replay, a new replay process can load just the statements of its verified imports to check the replacement certificates. It receives one request in a clean copy of the project and exits. The number of successful checks must match the target exactly. A failed or incomplete report fails the request. Install the replay helper and checker from the same build. Without a configured helper the service uses the ordinary checker. Submissions and full audits always use their existing checks.
+For a named compact theorem, the service first checks the exact selected project. A fresh search process can then load just the statements of verified imports. It searches every target goal with the learned scorer and writes only candidate proof rows. It cannot update manifests or verification caches. A separate strict replay process loads the same imports to check these rows. It receives one request in a clean copy of the project and exits. The number of successful checks must match the target exactly. A failed or incomplete report fails the request. Install the replay helper and checker from the same build. Without a configured helper the service uses the ordinary checker. Submissions and full audits always use their existing checks.
 
 `checked` counts the obligations in the selected project, including verified prerequisites. A replacement keeps this count unchanged and a submission adds its new obligations. `catalog_checks` gives the total in the signed compact catalog. `module_checked` counts the newly generated certificates. `replayed_now` counts actual checks on this request, including the saved module and its replacement on first use. `base_reused` indicates a previously verified selection. `base_sha256` always identifies the complete signed export.
 
@@ -196,7 +196,7 @@ The compact project uses format 27. The byte limits are 16 MiB expanded, 4 MiB c
 
 ## Local checks
 
-From the repository root, use a Python 3.12 environment with the optional dependencies. Set VENTICORN_CHECKER and VENTICORN_REPLAY to the checker and replay helper built for this host.
+From the repository root, use a Python 3.12 environment with the optional dependencies. Set VENTICORN_CHECKER and VENTICORN_REPLAY to the checker and replay helper built for this host. To exercise the cloud search worker, build the checker with `cargo build --locked --release -p venticorn --features cloud-search --bin venticorn` and set `VENTICORN_CANDIDATE` to its absolute path. Leave the variable unset for ordinary full-source search. A configured worker failure stops the request.
 
 ```sh
 python3 -m pip install -r cloud/requirements.txt
@@ -208,6 +208,7 @@ curl --fail http://127.0.0.1:8080/v1/library -o live.json
 python3 -c 'import json; print(json.dumps({k:v for k,v in json.load(open("live.json")).items() if k not in ("extended","topics","topic_count")}))' > catalog.json
 export VENTICORN_TEST_CATALOG="$PWD/catalog.json"
 export VENTICORN_TEST_ZIP="$PWD/library.zip"
+python3 -B -m unittest discover -s tests -p proof_replacement_test.py
 python3 -B tests/proof_library_test.py
 python3 -B -m unittest discover -s tests -p 'proof_compact_test.py'
 python3 -B -m unittest discover -s tests -p 'proof_plan_test.py'

@@ -23,30 +23,45 @@ pub fn elaborate_and_lower_module(
     is_prelude: bool,
     lib_dependencies: Vec<(ModuleId, Vec<String>)>,
 ) -> Result<LoadedModuleParts, error::Error> {
-    load_for_replay(
+    load_module(
         project,
         usage_mode,
         module_id,
         parsed,
         is_prelude,
         lib_dependencies,
-        false,
+        ImportMode::Full,
     )
 }
 
-pub(crate) fn load_for_replay(
+pub(crate) enum ImportMode {
+    Full,
+    CheckedReplay,
+    #[cfg(feature = "cloud-search")]
+    Candidate,
+}
+
+pub(crate) fn load_module(
     project: &dyn ProjectLookup,
     usage_mode: UsageMode,
     module_id: ModuleId,
     parsed: ParsedModule,
     is_prelude: bool,
     lib_dependencies: Vec<(ModuleId, Vec<String>)>,
-    verified_import: bool,
+    mode: ImportMode,
 ) -> Result<LoadedModuleParts, error::Error> {
     let mut env = Environment::new(module_id);
-    if verified_import {
-        assert_eq!(usage_mode, UsageMode::Check);
-        env.verified_import = true;
+    match mode {
+        ImportMode::Full => {}
+        ImportMode::CheckedReplay => {
+            assert_eq!(usage_mode, UsageMode::Check);
+            env.verified_import = true;
+        }
+        #[cfg(feature = "cloud-search")]
+        ImportMode::Candidate => {
+            assert_eq!(usage_mode, UsageMode::Verify);
+            env.verified_import = true;
+        }
     }
     if !is_prelude {
         // Try to load prelude, but don't fail if it doesn't exist.

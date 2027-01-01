@@ -164,6 +164,36 @@ def _run(exe, root, args, expected, *, submitted=False, timeout=30):
     _confirm(_execute(exe, root, args, submitted=submitted, timeout=timeout), expected)
 
 
+def _candidate(exe, root, target, n):
+    """Generate untrusted rows only. A separate process must replay them."""
+    try:
+        with TemporaryFile(dir=root) as log:
+            subprocess.run(
+                [exe, "--cloud-candidate", target, str(n)],
+                cwd=root,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.DEVNULL,
+                env={"HOME": str(root), "PATH": os.defpath},
+                timeout=30,
+                check=True,
+            )
+            log.seek(0)
+            report = log.read(65537)
+        marker = b"VENTICORN_CANDIDATE "
+        if (
+            len(report) > 65536
+            or report.count(marker) != 1
+            or not report.endswith(marker + f"{target} {n}\n".encode())
+        ):
+            raise ProofError("Incomplete candidate search.")
+        return (root / "candidate.jsonl").read_bytes()
+    except subprocess.TimeoutExpired as exc:
+        raise ProverTimeout("Candidate search timed out.") from exc
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ProofError("Candidate search failed.") from exc
+
+
 def _check_replacement(helper, root, modules, digest, target, n):
     """Strictly check one generated module after verifying its entire project.
 
@@ -303,6 +333,11 @@ class Library:
         module = target["module"]
         n = target["checks"]
         start = time.monotonic()
+        # A candidate can use statement-only imports only after this exact
+        # project (including every dependency proof) has passed strict replay.
+        reused = self._ensure_verified()
+        helper = os.getenv("VENTICORN_REPLAY")
+        candidate = os.getenv("VENTICORN_CANDIDATE")
         with TemporaryDirectory() as work:
             root = Path(work)
             self.unpack(root)
@@ -310,42 +345,45 @@ class Library:
             # workspace. Use the original signed sources for strict replay.
             cert = root / "src/top100/certs" / (module + ".jsonl")
             cert.unlink()
-            _run(
-                self.checker,
-                root,
-                [
-                    "verify",
-                    "top100." + module,
-                    "--force-search",
-                    "--save-results",
-                    "--jobs",
-                    "1",
-                    "--timeout",
-                    "1",
-                    "--activations",
-                    "2000",
-                ],
-                {
-                    f"force-searching: top100.{module}",
-                    "rebuilt modules: 1",
-                    f"{n}/{n} OK",
-                    f"{n} searches performed",
-                    f"{n} certificates created",
-                },
-            )
-            replacement = cert.read_bytes()
+            if candidate and helper and self._selected_modules is not None:
+                if "top100." + module not in self._selected_modules:
+                    raise ProofError("Missing selected proof target.")
+                replacement = _candidate(candidate, root, "top100." + module, n)
+            else:
+                _run(
+                    self.checker,
+                    root,
+                    [
+                        "verify",
+                        "top100." + module,
+                        "--force-search",
+                        "--save-results",
+                        "--jobs",
+                        "1",
+                        "--timeout",
+                        "1",
+                        "--activations",
+                        "2000",
+                    ],
+                    {
+                        f"force-searching: top100.{module}",
+                        "rebuilt modules: 1",
+                        f"{n}/{n} OK",
+                        f"{n} searches performed",
+                        f"{n} certificates created",
+                    },
+                )
+                replacement = cert.read_bytes()
         proofs = [json.loads(s) for s in replacement.splitlines()]
         if len(proofs) != n or proofs[-1]["goal"] != module.replace(
             "theorem_", "top100_", 1
         ):
             raise ProofError("Unexpected proof target.")
-        reused = self._ensure_verified()
         with TemporaryDirectory() as clean:
             replay = Path(clean)
             self.unpack(replay)
             (replay / "src/top100/certs" / cert.name).write_bytes(replacement)
             target = "top100." + module
-            helper = os.getenv("VENTICORN_REPLAY")
             if helper and self._selected_modules is not None:
                 _check_replacement(
                     helper,
