@@ -138,6 +138,24 @@ def _failure(result):
     raise ProofError("VentiCorn could not complete the search.")
 
 
+def _include_imports(root):
+    """Pin package interfaces for the new root file from the clean input.
+
+    A request can import a package directly even when none of the saved
+    root modules depend on it. Never copy the manifest produced by search.
+    """
+    src = root / "src"
+    manifest = src / "certs/manifest.json"
+    packages = list(src.rglob("interface.ac"))
+    if packages:
+        base = json.loads(manifest.read_bytes())
+        for path in packages:
+            key = ".".join(path.parent.relative_to(src).parts)
+            stamp = json.loads((path.parent / "certs/manifest.json").read_bytes())
+            base["dependencies"][key] = stamp["interface"]
+        manifest.write_text(json.dumps(base, sort_keys=True))
+
+
 def run(library, submission, *, shallow=False):
     start = time.monotonic()
     with TemporaryDirectory() as tmp:
@@ -208,6 +226,7 @@ def run(library, submission, *, shallow=False):
         with TemporaryDirectory() as clean:
             replay = Path(clean)
             library.unpack(replay)
+            _include_imports(replay)
             (replay / "src/submission.ac").write_bytes(data)
             (replay / "src/certs/submission.jsonl").write_bytes(cert.read_bytes())
             library._replay(replay, "submission", n)
@@ -222,6 +241,8 @@ def run(library, submission, *, shallow=False):
         "source": submission.source,
         "certificates": proofs,
         "checked": library.catalog()["checks"] + n,
+        "catalog_checks": library.catalog_checks,
+        "replayed_now": n + (0 if reused else library.catalog()["checks"]),
         "searches": n,
         "elapsed_ms": round(1000 * (time.monotonic() - start), 1),
     }

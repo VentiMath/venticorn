@@ -27,7 +27,32 @@ def encode(index):
     return json.dumps(index, separators=(",", ":"), sort_keys=True).encode()
 
 
-def split(data, catalog):
+def _support_groups(plan, catalog):
+    """Keep each dependency with exactly the files used by the same theorems."""
+    from cloud.dependency_plan import closure, files_for
+
+    targets = {"top100." + t["module"]: t["number"] for t in catalog["theorems"]}
+    consumers = {name: [] for name in plan}
+    for root, number in sorted(targets.items()):
+        for name in closure(plan, [root]):
+            consumers[name].append(number)
+    groups = {}
+    for name, numbers in sorted(consumers.items()):
+        if name not in targets:
+            groups.setdefault(tuple(numbers), []).append(name)
+
+    # Hash membership, not consumer numbers. Adding a new theorem that uses
+    # a whole existing group then leaves its name and stored bytes intact.
+    fixed = files_for([], plan)
+    paths = {name: "layout" for name in fixed}
+    for members in groups.values():
+        group = "g" + sha256(encode(members)).hexdigest()[:20]
+        for path in files_for(members, plan) - fixed:
+            paths[path] = group
+    return paths
+
+
+def split(data, catalog, plan=None):
     """Keep the ZIP directory and root manifest separate from stable files.
 
     Preserve the exact local records. Re-deflating on another OS can change the
@@ -35,9 +60,10 @@ def split(data, catalog):
     """
     parts = {}
     layout = []
-    shared_size = 0
     if len(data) > MAX_BYTES:
         raise ProofError("Catalog archive exceeds the size limit.")
+    groups = _support_groups(plan, catalog) if plan is not None else None
+    sizes = {}
 
     def append(group, record):
         out = parts.setdefault(group, bytearray())
@@ -48,6 +74,22 @@ def split(data, catalog):
             layout[-1][1] += len(record)
         else:
             layout.append([group, len(record)])
+
+    def append_shared(group, start, end):
+        # Group by module use, preserving legacy "shared" paging for old
+        # indexes. Page boundaries can cut through individual ZIP records.
+        size = sizes.get(group, 0)
+        while start < end:
+            page, offset = divmod(size, PART_LIMIT)
+            stop = min(end, start + PART_LIMIT - offset)
+            if group == "shared":
+                key = SHARED[page]
+            else:
+                key = group if not page else f"{group}_{page}"
+            append(key, data[start:stop])
+            size += stop - start
+            start = stop
+        sizes[group] = size
 
     with ZipFile(io.BytesIO(data)) as archive:
         entries = sorted(archive.infolist(), key=lambda e: e.header_offset)
@@ -61,27 +103,26 @@ def split(data, catalog):
             )
             if match:
                 group = "t" + match[1]
-            elif path == "src/certs/manifest.json":
-                group = "layout"
+            elif groups is None:
+                group = "layout" if path == "src/certs/manifest.json" else "shared"
             else:
-                # Split the stream of prerequisite bytes, even when a single
-                # ZIP record crosses a document boundary. The signed layout
-                # restores the original interleaving with theorem records.
-                while start < end:
-                    page, offset = divmod(shared_size, PART_LIMIT)
-                    stop = min(end, start + PART_LIMIT - offset)
-                    append(SHARED[page], data[start:stop])
-                    shared_size += stop - start
-                    start = stop
-                continue
-            append(group, data[start:end])
+                group = groups.get(path)
+                if group is None:
+                    raise ProofError("File outside the dependency plan.")
+            if group == "layout" or match:
+                append(group, data[start:end])
+            else:
+                append_shared(group, start, end)
         append("layout", data[archive.start_dir :])
     blobs = {k: bytes(v) for k, v in parts.items()}
-    return {
+    index = {
         "catalog": catalog,
         "layout": layout,
         "parts": {k: sha256(v).hexdigest() for k, v in blobs.items()},
-    }, blobs
+    }
+    if plan is not None:
+        index["plan"] = plan
+    return index, blobs
 
 
 def assemble(index, blobs):
@@ -113,27 +154,56 @@ def read_index(snapshot, public_key):
     return json.loads(payload)
 
 
-def read_parts(ref, db, index, cache):
-    # BatchGet may return documents in any order. Only reuse the bytes whose
-    # hashes match this request's authenticated index.
-    parts = index["parts"]
-    if not 0 < len(parts) <= 101 + MAX_SHARED or any(
-        k not in SHARED and not re.fullmatch("layout|t[0-9]{3}", k) for k in parts
+def _parts(index):
+    parts = index.get("parts")
+    planned = "plan" in index
+    if (
+        not isinstance(parts, dict)
+        or not parts
+        or (not planned and len(parts) > 101 + MAX_SHARED)
     ):
         raise ProofError("Invalid catalog parts.")
-    result = {k: cache[h] for k, h in parts.items() if h in cache}
-    missing = [ref.collection("parts").document(k) for k in parts if k not in result]
+    for k, h in parts.items():
+        if (
+            not isinstance(k, str)
+            or not isinstance(h, str)
+            or not re.fullmatch("[0-9a-f]{64}", h)
+            or not (
+                re.fullmatch("layout|t[0-9]{3}", k)
+                or (not planned and k in SHARED)
+                or (planned and re.fullmatch(r"g[0-9a-f]{20}(?:_[1-9][0-9]*)?", k))
+            )
+        ):
+            raise ProofError("Invalid catalog parts.")
+    return parts
+
+
+def read_parts(ref, db, index, cache, *, selected=None):
+    # BatchGet may return documents in any order. Only reuse the bytes whose
+    # hashes match this request's authenticated index.
+    parts = _parts(index)
+    wanted = parts.keys() if selected is None else set(selected)
+    if not wanted <= parts.keys():
+        raise ProofError("Unknown catalog part.")
+    result = {k: cache[h] for k, h in parts.items() if k in wanted and h in cache}
+    missing = [
+        ref.collection("parts").document(k)
+        for k in parts
+        if k in wanted and k not in result
+    ]
     if missing:
         for snapshot in db.get_all(missing, **READ):
             data = snapshot.get("data") if snapshot.exists else None
             if (
-                not isinstance(data, bytes)
+                snapshot.id not in wanted
+                or snapshot.id in result
+                or not isinstance(data, bytes)
                 or len(data) > PART_LIMIT
                 or sha256(data).hexdigest() != parts.get(snapshot.id)
             ):
                 raise ProofError("Catalog part failed verification.")
             result[snapshot.id] = data
-    if result.keys() != parts.keys():
+    if result.keys() != wanted:
         raise ProofError("Missing catalog part.")
     return result
 
@@ -161,15 +231,51 @@ class LiveCatalog:
             ),
         )
 
-    def current(self):
+    def _open(self, index, cache):
+        # Each view retains its own hash cache so an older request can't
+        # populate the cache of a newer catalog while finishing its proof.
+        ref, db = self.ref, self.db
+
+        def fetch(group_names):
+            parts = read_parts(ref, db, index, cache, selected=group_names)
+            cache.update({index["parts"][k]: data for k, data in parts.items()})
+            return parts
+
+        if "plan" in index:
+            from cloud.compact import Compact
+
+            library = Compact(index, self.checker, fetch)
+        else:
+            data = assemble(index, fetch(None))
+            library = Library(data, self.checker, index["catalog"])
+        if "extended" in index:
+            library.extended = Extended.from_catalog(
+                db, ref, index["extended"], library.checker
+            )
+        else:
+            library.extended = None
+        return library
+
+    def current(self, *, number=None, imports=None, metadata=False):
         with self._lock:
             snapshot = self.ref.get(**READ)
             for attempt in range(2):
                 index = read_index(snapshot, self.key)
-                if index == self._index:
-                    return self._library
                 try:
-                    parts = read_parts(self.ref, self.db, index, self._cache)
+                    if index == self._index:
+                        library, cache = self._library, self._cache
+                    else:
+                        hashes = set(_parts(index).values())
+                        cache = {
+                            h: data for h, data in self._cache.items() if h in hashes
+                        }
+                        library = self._open(index, cache)
+                    if "plan" in index:
+                        result = library.select(
+                            number=number, imports=imports, metadata=metadata
+                        )
+                    else:
+                        result = library
                 except ProofError:
                     # A commit between Get and BatchGet can replace a part.
                     if attempt:
@@ -179,12 +285,5 @@ class LiveCatalog:
                         raise
                     snapshot = newer
                     continue
-                data = assemble(index, parts)
-                library = Library(data, self.checker, index["catalog"])
-                if "extended" in index:
-                    library.extended = Extended.from_catalog(
-                        self.db, self.ref, index["extended"], library.checker
-                    )
-                self._cache = {h: parts[k] for k, h in index["parts"].items()}
-                self._index, self._library = index, library
-                return library
+                self._cache, self._index, self._library = cache, index, library
+                return result

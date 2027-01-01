@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import re
 import subprocess
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -23,14 +24,15 @@ from cloud.catalog import (
     read_parts,
     split,
 )
+from cloud.compact import Compact
 from cloud.proof_library import (
     Library,
     MAX_BYTES,
     MAX_EXPANDED,
-    MAX_FILES,
     ProofError,
     client,
 )
+from cloud.dependency_plan import build_plan
 from cloud.foundation_catalog import from_export, resolve_foundations
 from cloud.shortening import removed_steps
 from cloud.submission import TOKEN
@@ -64,8 +66,6 @@ def describe(data, names):
     targets = []
     checks = implementations = 0
     with ZipFile(io.BytesIO(data)) as archive:
-        if len(archive.infolist()) > MAX_FILES:
-            raise ProofError("Too many project files.")
         if sum(f.file_size for f in archive.infolist()) > MAX_EXPANDED:
             raise ProofError("Project too large.")
         for path in archive.namelist():
@@ -223,7 +223,12 @@ def publish(
     removed = ensure_extension(old, data, shorten=shorten) if previous else 0
     library = Library(data, checker, catalog)
     library.check()
-    index, blobs = split(data, catalog)
+    with TemporaryDirectory() as work:
+        library.unpack(Path(work))
+        source_edges = {}
+        plan = build_plan(Path(work), checker, source_edges=source_edges)
+    index, blobs = split(data, catalog, plan=plan)
+    index["imports"] = source_edges
     if previous and "extended" in previous:
         index["extended"] = previous["extended"]
     if assemble(index, blobs) != data:
@@ -235,15 +240,21 @@ def publish(
         if previous:
             added = library.theorems.keys() - {t["number"] for t in current["theorems"]}
             if not added and not new_entries:
-                if not removed:
+                upgrading = (
+                    "plan" not in previous and old == data and current == catalog
+                )
+                if not removed and not upgrading:
                     raise ProofError("Publish an addition or shorten saved proofs.")
                 with ZipFile(io.BytesIO(old)) as a, ZipFile(io.BytesIO(data)) as b:
                     if set(a.namelist()) != set(b.namelist()):
                         raise ProofError(
                             "A certificate-only update cannot change the file inventory."
                         )
+            # Exercise the same dependency selection as a live request before
+            # committing. A full replay alone could mask a missing import.
+            compact = Compact(index, checker, lambda keys: {k: blobs[k] for k in keys})
             for n in sorted(added):
-                library.prove(n)
+                compact.select(number=n).prove(n)
         changed = commit(db, snapshot, key, previous, index, blobs)
     stored = LiveCatalog(db, checker, public).current()
     if stored.catalog() != catalog or stored.archive() != data:
@@ -335,9 +346,9 @@ def main():
         key,
         names,
         initialize=approved,
-        foundations=json.loads(args.foundations.read_text())
-        if args.foundations
-        else None,
+        foundations=(
+            json.loads(args.foundations.read_text()) if args.foundations else None
+        ),
         shorten=args.shorten,
     )
     print(json.dumps(receipt, indent=2))

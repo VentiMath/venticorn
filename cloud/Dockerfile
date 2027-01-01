@@ -24,7 +24,7 @@ COPY --from=builder /build/target/release/venticorn /usr/local/bin/venticorn
 COPY --from=builder /build/target/release/venticorn-replay /usr/local/bin/venticorn-replay
 COPY --from=builder /build/prover-version /srv/prover-version
 ENV VENTICORN_REPLAY=/usr/local/bin/venticorn-replay
-COPY __init__.py proof_library.py server.py submission.py catalog.py extended.py reuse.py ./cloud/
+COPY __init__.py proof_library.py server.py submission.py catalog.py compact.py dependency_plan.py extended.py reuse.py ./cloud/
 USER 65532:65532
 RUN test "$(venticorn --version)" = "$(cat /srv/prover-version)" && venticorn-replay serve </dev/null
 CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8080} --workers 1 --threads 2 --timeout 1080 'cloud.server:create_app()'"]

@@ -45,6 +45,8 @@ def prepare(out):
         "submission.py",
         "proof_library.py",
         "catalog.py",
+        "compact.py",
+        "dependency_plan.py",
         "extended.py",
         "reuse.py",
         "__init__.py",

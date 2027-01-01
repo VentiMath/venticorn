@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from cloud.prepare_context import prepare
+from cloud.prepare_context import prepare  # noqa: E402
 
 
 class ProofContextTest(unittest.TestCase):
@@ -46,7 +46,14 @@ class ProofContextTest(unittest.TestCase):
                         sha256(expected).digest(),
                     )
 
-            for name in ("Dockerfile", "server.py", "extended.py", "reuse.py"):
+            for name in (
+                "Dockerfile",
+                "server.py",
+                "compact.py",
+                "dependency_plan.py",
+                "extended.py",
+                "reuse.py",
+            ):
                 with self.subTest(path=name):
                     self.assertEqual(
                         (context / name).read_bytes(),

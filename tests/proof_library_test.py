@@ -20,7 +20,6 @@ from cloud.proof_library import (
     client,
     validate,
     MAX_EXPANDED,
-    MAX_FILES,
 )
 from cloud.catalog import (
     LiveCatalog,
@@ -64,13 +63,27 @@ class LibraryTest(unittest.TestCase):
                 [False, True, False],
             )
 
-    def test_publisher_bounds_zip_entry_count(self):
-        buf = io.BytesIO()
-        with ZipFile(buf, "w") as z:
-            for i in range(MAX_FILES + 1):
-                z.writestr(f"src/m{i}.ac", b"")
-        with self.assertRaisesRegex(ProofError, "Too many project files"):
-            describe(buf.getvalue(), {})
+    def test_small_files_are_limited_by_bytes_instead_of_count(self):
+        from cloud.publish import package
+
+        with TemporaryDirectory() as tmp, TemporaryDirectory() as dest:
+            root = Path(tmp)
+            (root / "src/top100/certs").mkdir(parents=True)
+            (root / "acorn.toml").write_text("project_format_version = 27\n")
+            (root / "src/top100/theorem_001_test.ac").write_text(
+                "theorem top100_001_test { true }"
+            )
+            (root / "src/top100/certs/theorem_001_test.jsonl").write_text(
+                '{"goal":"top100_001_test","p":[]}\n'
+            )
+            (root / "src/certs").mkdir()
+            for i in range(400):
+                (root / f"src/m{i}.ac").touch()
+                (root / f"src/certs/m{i}.jsonl").touch()
+            data = package(root)
+            meta = describe(data, {1: "Test"})
+            Library(data, sys.executable, meta).unpack(Path(dest))
+            self.assertEqual(meta["implementations"], 401)
 
     def test_shared_pages_preserve_interleaved_zip_records(self):
         buf = io.BytesIO()
@@ -408,10 +421,15 @@ class ArchiveTest(unittest.TestCase):
             )
             warm = api.post("/v1/theorems/69/prove").json
             self.assertEqual(warm["searches"], 8)
-            self.assertTrue(warm["base_reused"])
+            self.assertFalse(warm["base_reused"])
+            self.assertLess(warm["checked"], first["checked"])
+            again = api.post("/v1/theorems/69/prove").json
+            self.assertTrue(again["base_reused"])
+            self.assertEqual(again["replayed_now"], 8)
             ref = db.document(DOCUMENT)
             stale = ref.get()
-            index, parts = split(self.path.read_bytes(), self.catalog)
+            index = json.loads(stale.get("index"))
+            parts = read_parts(ref, db, index, {})
             with self.assertRaises(ProofError):
                 publish(db, self.checker, self.path, Ed25519PrivateKey.generate())
             unused = set(range(1, 101)) - original.theorems.keys()
@@ -464,14 +482,23 @@ class ArchiveTest(unittest.TestCase):
                     capture_output=True,
                     check=True,
                 )
-                second = publish(db, self.checker, root, key, {number: "Example"})
+                with patch.object(
+                    Library, "prove", autospec=True, side_effect=Library.prove
+                ) as prove:
+                    second = publish(db, self.checker, root, key, {number: "Example"})
+                    prove.assert_called_once()
+                    scope, requested = prove.call_args.args
+                    self.assertEqual(requested, number)
+                    self.assertEqual(set(scope.theorems), {number})
                 self.assertEqual(second["parts_written"], ["layout", f"t{number:03d}"])
                 self.assertEqual(second["writes"], 3)
                 # A writer that started before the real publication cannot
                 # replace the catalog or any of the newly committed bytes.
                 self.assertNotEqual(ref.get().update_time, stale.update_time)
                 current = LiveCatalog(db, self.checker, key.public_key()).current()
-                new_index, new_parts = split(current.archive(), current.catalog())
+                new_index = json.loads(ref.get().get("index"))
+                new_parts = read_parts(ref, db, new_index, {})
+                self.assertEqual(assemble(new_index, new_parts), current.archive())
                 with self.assertRaises((FailedPrecondition, Conflict)):
                     commit(db, stale, key, new_index, index, parts)
                 self.assertEqual(

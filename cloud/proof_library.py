@@ -16,7 +16,6 @@ import zipfile
 
 MAX_BYTES = 4 * 1024 * 1024
 MAX_EXPANDED = 16 * 1024 * 1024
-MAX_FILES = 768
 
 
 class ProofError(Exception):
@@ -58,7 +57,6 @@ def _unpack(data, root, catalog):
             size += entry.file_size
             if (
                 size > MAX_EXPANDED
-                or len(paths) >= MAX_FILES
                 or name in paths
                 or entry.is_dir()
                 or entry.external_attr >> 28 != 8
@@ -172,6 +170,7 @@ class Library:
         self.checker = str(Path(checker).resolve(strict=True))
         self._catalog = catalog
         self.digest = catalog["sha256"]
+        self.catalog_checks = catalog.get("checks")
         # LiveCatalog constructs a new Library whenever the signed index changes.
         # Only a successful full replay of these exact bytes can set this flag.
         self._check_lock = Lock()
@@ -213,7 +212,7 @@ class Library:
             [*args, "--strict", "--jobs", "4"],
             {
                 f"{n}/{n} OK",
-                f"{n} certificates cached",
+                *([f"{n} certificates cached"] if n else []),
                 "0 searches performed",
                 f"rebuilt modules: {modules}",
             },
@@ -300,6 +299,8 @@ class Library:
             "module_checked": n,
             "searches": n,
             "checked": self._catalog["checks"],
+            "catalog_checks": self.catalog_checks,
+            "replayed_now": n + (0 if reused else self._catalog["checks"]),
             "certificates": proofs,
             "elapsed_ms": round(1000 * (time.monotonic() - start), 1),
         }
