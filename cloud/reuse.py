@@ -254,7 +254,7 @@ class ReplayWorker:
                             last[len(marker) :], object_pairs_hook=_unique
                         )
 
-    def check(self, root, plan):
+    def check(self, root, plan, *, timeout=660):
         with self.lock:
             self.sequence += 1
             frame = (
@@ -270,7 +270,7 @@ class ReplayWorker:
                 + b"\n"
             )
             try:
-                report = self._exchange(frame, 660)
+                report = self._exchange(frame, timeout)
                 if (
                     not isinstance(report, dict)
                     or type(report.get("id")) is not int
