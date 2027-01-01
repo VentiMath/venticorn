@@ -10,7 +10,7 @@ Run the following as a developer who can invoke the VentiMath service. Use a Goo
 gcloud run services proxy venticorn-proofs --project=ventimath --region=us-central1 --port=8080
 ```
 
-In another terminal, try the catalog, Euclid's algorithm, and a full replay.
+In another terminal, try the catalog, Euclid's algorithm and a full replay of the compact project.
 
 ```sh
 curl --fail http://127.0.0.1:8080/v1/library
@@ -22,19 +22,38 @@ curl --fail -X POST http://127.0.0.1:8080/v1/check
 | Request | Result |
 |---|---|
 | GET /v1/health | Process health, without contacting Firestore |
-| GET /v1/library | Current ZIP SHA-256, check count, numbered theorems and foundations |
-| GET /v1/library.zip | Exact project, including sources, certificates and license |
+| GET /v1/library | Combined topics, foundations, project digests and check counts |
+| GET /v1/library.zip | Compact project with sources, certificates and license |
 | GET /v1/theorems/63 | Cantor's theorem and its Acorn source |
-| POST /v1/check | Strict replay of every implementation in a fresh directory |
+| POST /v1/check | Strict replay of every compact implementation in a fresh directory |
 | POST /v1/theorems/63/prove | Fresh search and strict replay of the selected module |
 
 Use the theorem numbers returned by `GET /v1/library` to select a theorem on the deployed service. Catalog requests take no body or query string. The prover removes the selected module’s certificates from a temporary copy. It searches from the original proof outline, then strictly checks the new certificates against a separate, pristine copy of the signed sources. No request changes the saved proofs.
 
-The first successful proof request on a worker requires a strict check of the entire library. Later requests on that worker reuse the result for the exact same signed catalog. For example, the half-angle construction for #23 has 258 steps. Once the worker has verified those steps, it only needs to regenerate and check the three goals in the final module. A new index or worker starts with no verified result. `POST /v1/check` always checks the full library and clears the previous result before starting. The full check of signed project files can take up to 45 seconds. Strict replay of a single module retains its 30-second limit.
+The first compact proof request on a worker requires a strict check of the compact project. Later requests on that worker reuse the result for the exact same signed catalog. For example, the half-angle construction for #23 has 258 steps. Once the worker has verified those steps, it only needs to regenerate and check the three goals in the final module. A new index or worker starts with no verified result. `POST /v1/check` clears the previous compact result before starting. The compact project check has a 45-second limit. Strict replay of a single compact module retains its 30-second limit.
 
 Proof responses report `checked` for the resulting project, including previously checked prerequisites. `base_reused` tells you whether a prior full check was reused. `module_checked` counts the certificates replayed for this request’s new or replacement module. A replacement keeps the project total unchanged. A student submission increases it by the number of new obligations.
 
-A missing theorem returns 404. A failed check returns 422. Unknown server errors return 500. User-supplied archives, checker options, paths and database IDs are never accepted.
+A missing theorem returns 404. A failed check returns 422. A checker timeout returns 504 with status `unverified`. Unknown server errors return 500. User-supplied archives, checker options, paths and database IDs are never accepted.
+
+## Larger proofs
+
+The signed index can also describe an extended proof project. This project has its own definitions and package interfaces. The general download contains all ten large results. Each numbered request uses the smaller project in the signed index. Ordinary submissions and the original ZIP keep using the compact project.
+
+- `GET /v1/library` gives the full list in `topics` and its distinct count in `topic_count`. For compatibility, `theorems` and the top-level counters still describe the compact ZIP. The `extended` field gives the other entries, their imported modules, named conclusions and certificate counts.
+- `GET /v1/extended/theorems/96` shows the finite-family proof. An existing compact version stays available at its original route. A number available only in the extended project also works on the original numbered route.
+- `POST /v1/extended/theorems/2/check` replays the saved proof. A cold worker checks every implementation in the selected project first. A warm worker rechecks the module or its enclosing package. `POST /v1/extended/check` forces the general project to be checked again.
+- `POST /v1/extended/theorems/2/prove` regenerates the final module where `fresh_search` is true. The worker removes its saved certificates in a temporary directory, regenerates them from the outline, then checks them in another clean copy. The calculus entry in `real.ftc` supports replay only. The compact Part I entry still supports fresh search.
+- `GET /v1/extended/library.zip.xz` downloads the signed project's compressed bytes. Decompress with `xz -dk`, unzip to an empty directory, then use `venticorn check --lib <directory> --strict --jobs 2 --timing`.
+- `GET /v1/extended/theorems/15/library.zip.xz` downloads the smaller project used for both parts of the fundamental theorem of calculus. `POST /v1/extended/theorems/15/check` verifies that project on its first use, then replays just the FTC module on repeat requests. No unrelated sibling files from the real number package are required. The ordinary `/v1/theorems/15` entry still covers Part I.
+
+For a numbered request, look up its number as a string in `extended.scopes`. When present, that entry supplies the digest, size, counts and layout for the selected project. Read its state in `extended.scope_cache`. Other numbered requests use the general `extended` digest and cache. Each project has its own verification result. They can reuse identical downloaded pages, but a check of one project never marks another project verified.
+
+Each signed layout lists page IDs in `blocks` and the corresponding digests in `pages`. The physical documents are named `data00`, `data01` and so on. When a layout has a `split`, its first bytes form a shared XZ stream of ZIP records. Its second stream contains the remaining records, project-specific manifest and ZIP directory. The decoded project must match its own signed digest and inventory. A request downloads only the pages for its selected project, skipping cached pages. The signed index and compact library are separate.
+
+The status `not_loaded` means this worker has not loaded the larger project. The status `loaded` means it has the bytes but has not finished checking the prerequisites. Only a successful strict replay of this exact project gives `verified`. The status can change on a new worker or a catalog update. The `checked` total includes verified prerequisites. Use `replayed_now` for the work done on this request, `module_checked` for the requested module and `base_reused` for reuse of the prior check.
+
+A catalog update must retain the signed `extended` field when adding compact entries. Use the publisher accompanying this service. A publisher from before extended support would drop the field. The on-demand data sits in `proofCatalog/live/extended` and is read only as needed. Proof pages have an 850 KiB limit, with a total compressed limit of 8 MiB. Only the signed extension may use the larger archive and replay budgets. Anonymous access, submission size and time limits, and the compact proof limits stay the same.
 
 ## Submit a theorem
 
@@ -153,7 +172,7 @@ Each request that needs proofs reads the current index and verifies its Ed25519 
 
 Keep the private signing key backed up securely. Use distinct keys for production and testing. The signature authenticates content. Restrict writes to trusted publishers to prevent restoration of an older signed index. The runtime service account uses only `datastore.entities.get` on the default database. This role permits individual document reads throughout that database. The publisher needs get, create and update permissions, plus delete permission to retire obsolete shared parts when the ZIP shrinks. Only the public verification key goes to Cloud Run. See [Firestore IAM permissions](https://cloud.google.com/firestore/docs/security/iam) and [Cloud Run developer authentication](https://cloud.google.com/run/docs/authenticating/developers).
 
-The service accepts format 27, up to 768 ZIP entries, 16 MiB uncompressed, 4 MiB compressed and 900 KiB per part. Shared prerequisites use up to five documents, each at most 900 KiB. The signed layout preserves the original ZIP bytes even if a record spans two documents. The worker keeps the current library bytes and the outcome of its last successful full check in memory. User submissions remain temporary.
+The compact project uses format 27, up to 768 ZIP entries, 16 MiB uncompressed, 4 MiB compressed and 900 KiB per part. Shared prerequisites use up to five documents, each at most 900 KiB. The signed layout preserves the original ZIP bytes even if a record spans two documents. The worker keeps the current library bytes and the outcome of its last successful full check in memory. User submissions remain temporary.
 
 ## Local checks
 
@@ -162,8 +181,10 @@ From the repository root, use a Python 3.12 environment with the optional depend
 ```sh
 python3 -m pip install -r cloud/requirements.txt
 python3 -B tests/proof_server_test.py
+python3 -B -m unittest discover -s tests -p proof_extended_test.py
 curl --fail http://127.0.0.1:8080/v1/library.zip -o library.zip
-curl --fail http://127.0.0.1:8080/v1/library -o catalog.json
+curl --fail http://127.0.0.1:8080/v1/library -o live.json
+python3 -c 'import json; print(json.dumps({k:v for k,v in json.load(open("live.json")).items() if k not in ("extended","topics","topic_count")}))' > catalog.json
 export VENTICORN_TEST_CATALOG="$PWD/catalog.json"
 export VENTICORN_TEST_ZIP="$PWD/library.zip"
 python3 -B tests/proof_library_test.py
@@ -182,16 +203,17 @@ For an empty database only, initialize from a trusted catalog JSON and correspon
 
 ## Deploy the service
 
-Deploy only for runtime or configuration changes. Set `VENTICORN_CATALOG_KEY` to the signing key's 32-byte public key in hexadecimal. The staged build uses the Linux x64 VentiCorn 0.3.0 executable. Both the preparation script and the container build check the release hash. The source context contains eight files and excludes credentials, local projects, the publisher and build products other than the checker. Use the existing service account and project. The commands below incur cloud build and hosting costs.
+Deploy only for runtime or configuration changes. Set `VENTICORN_CATALOG_KEY` to the signing key's 32-byte public key in hexadecimal. The staged build uses the Linux x64 VentiCorn 0.3.0 executable. Both the preparation script and the container build check the release hash. The source context excludes credentials, proof archives, the publisher and build products other than the release checker. Use the existing service account and project. Set `VENTICORN_LINUX_CHECKER` to the path of `venticorn-v0.3.0-linux-x64` from the [v0.3.0 release](https://github.com/VentiMath/venticorn/releases/tag/v0.3.0). The commands below incur cloud build and hosting costs.
 
 ```sh
 context="$(mktemp -d)/runtime"
-python3 cloud/prepare_context.py files/release/v0.3.0/venticorn-v0.3.0-linux-x64 "$context"
+python3 cloud/prepare_context.py "${VENTICORN_LINUX_CHECKER:?}" "$context"
 gcloud run deploy venticorn-proofs --project=ventimath --region=us-central1 \
   --source="$context" --service-account=venticorn-proofs@ventimath.iam.gserviceaccount.com \
   --set-env-vars="VENTICORN_PROJECT=ventimath,VENTICORN_CATALOG_KEY=${VENTICORN_CATALOG_KEY:?}" --no-allow-unauthenticated --invoker-iam-check \
   --min=0 --max=1 --min-instances=0 --max-instances=1 \
-  --cpu=2 --memory=1Gi --cpu-throttling --concurrency=1 --timeout=100s
+  --cpu=4 --memory=5Gi --cpu-throttling --concurrency=4 --timeout=1080s \
+  --no-traffic --tag=proof-check
 ```
 
 After deployment, verify anonymous rejection, health, ZIP digest, the replay count and proof generation for each module. Only route traffic to deployments compatible with the live catalog and current public key.

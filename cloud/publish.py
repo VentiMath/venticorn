@@ -224,6 +224,8 @@ def publish(
     library = Library(data, checker, catalog)
     library.check()
     index, blobs = split(data, catalog)
+    if previous and "extended" in previous:
+        index["extended"] = previous["extended"]
     if assemble(index, blobs) != data:
         raise ProofError("Library round trip failed.")
     changed = []

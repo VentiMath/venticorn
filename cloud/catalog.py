@@ -11,6 +11,7 @@ from zipfile import ZipFile
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from cloud.extended import Extended
 from cloud.proof_library import Library, MAX_BYTES, ProofError, client, validate
 
 
@@ -180,6 +181,10 @@ class LiveCatalog:
                     continue
                 data = assemble(index, parts)
                 library = Library(data, self.checker, index["catalog"])
+                if "extended" in index:
+                    library.extended = Extended.from_catalog(
+                        self.db, self.ref, index["extended"], library.checker
+                    )
                 self._cache = {h: parts[k] for k, h in index["parts"].items()}
                 self._index, self._library = index, library
                 return library
