@@ -140,23 +140,14 @@ impl Processor {
             return Ok(());
         }
 
-        for dep_id in bindings.direct_dependencies() {
-            for module_id in project
-                .all_dependencies(dep_id)
-                .into_iter()
-                .chain(std::iter::once(dep_id))
-            {
-                self.add_imported_module(&project, module_id)?;
-            }
+        for module_id in project.imports_in_order(bindings) {
+            self.add_imported_module(&project, module_id)?;
         }
         Ok(())
     }
 
     pub fn has_imports_for_bindings(&self, bindings: &BindingMap) -> bool {
-        bindings
-            .direct_dependencies()
-            .into_iter()
-            .all(|dep_id| self.imported_modules.contains(&dep_id))
+        bindings.dependencies_covered_by(&self.imported_modules)
     }
 
     fn add_imported_module(

@@ -143,6 +143,8 @@ struct Request {
     root: PathBuf,
     contexts: BTreeMap<String, String>,
     targets: BTreeMap<String, i32>,
+    #[serde(default)]
+    verified_siblings: BTreeSet<String>,
 }
 
 // Local pipe only. The parent supplies fresh directories extracted from one
@@ -158,11 +160,12 @@ fn serve() -> Result<(), String> {
         {
             return Err("invalid replay request".into());
         }
-        let verifier = Verifier::new_for_modules_with_imports(
+        let verifier = Verifier::new_for_verified_selection(
             req.root,
             req.targets.keys().cloned().collect(),
             req.contexts,
             &mut imports,
+            &req.verified_siblings,
         )
         .map_err(|e| e.to_string())?;
         let report = check(verifier)?;

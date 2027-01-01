@@ -1,6 +1,6 @@
 // Modified for Venticorn.
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::io::BufRead;
 use std::io::IsTerminal;
@@ -379,7 +379,15 @@ impl Verifier {
     /// are elaborated, but their proofs must already be verified by the caller.
     pub fn new_for_modules(
         start_path: PathBuf,
+        names: Vec<String>,
+    ) -> Result<Self, VerifierSetupError> {
+        Self::selected_modules(start_path, names, &BTreeSet::new())
+    }
+
+    fn selected_modules(
+        start_path: PathBuf,
         mut names: Vec<String>,
+        verified_siblings: &BTreeSet<String>,
     ) -> Result<Self, VerifierSetupError> {
         if names.is_empty() {
             return Err("Expected at least one module to replay".to_string().into());
@@ -399,6 +407,9 @@ impl Verifier {
         names.dedup();
         let mut loads = Vec::new();
         for name in names {
+            if verified_siblings.contains(&name) {
+                return Err(format!("Cannot reuse an explicit target: {name}").into());
+            }
             let path = project.path_from_module_name(&name)?;
             let descriptor = ModuleDescriptor::name(&name);
             if !path.is_file()
@@ -411,6 +422,17 @@ impl Verifier {
             // only once even when several members were requested explicitly.
             if !project.targets.contains(&descriptor) {
                 loads.push(project.add_unloaded_target_by_descriptor(&descriptor));
+            }
+        }
+        // Expand selected packages first. Keep their interfaces as targets:
+        // signature validation must still inspect every implementation.
+        for name in verified_siblings {
+            let descriptor = ModuleDescriptor::name(name);
+            if descriptor.to_string() != *name
+                || !project.is_package_implementation(&descriptor)
+                || !project.targets.remove(&descriptor)
+            {
+                return Err(format!("Expected a verified package sibling: {name}").into());
             }
         }
         let cache_start = std::time::Instant::now();
@@ -445,7 +467,20 @@ impl Verifier {
         contexts: BTreeMap<String, String>,
         imports: &mut ReplayImports,
     ) -> Result<Self, VerifierSetupError> {
-        let mut verifier = Self::new_for_modules(start_path, names)?;
+        Self::new_for_verified_selection(start_path, names, contexts, imports, &BTreeSet::new())
+    }
+
+    /// Private replay pipe. Like import-only dependencies, omitted siblings
+    /// must have passed verification in the same transitive proof context.
+    /// Only the trusted caller holding the signed catalog can attest to that.
+    pub fn new_for_verified_selection(
+        start_path: PathBuf,
+        names: Vec<String>,
+        contexts: BTreeMap<String, String>,
+        imports: &mut ReplayImports,
+        verified_siblings: &BTreeSet<String>,
+    ) -> Result<Self, VerifierSetupError> {
+        let mut verifier = Self::selected_modules(start_path, names, verified_siblings)?;
         verifier.project.use_replay_imports(contexts, imports)?;
         Ok(verifier)
     }
@@ -696,7 +731,13 @@ impl Verifier {
                 // Elaboration/lowering has higher per-worker memory pressure than certificate
                 // checking, so use a smaller loader pool and let the checker consume with
                 // its normal --jobs parallelism.
-                let loader_jobs = (self.builder.check_jobs / 4).max(1);
+                let loader_jobs = if matches!(self.target_spec, TargetSpec::Modules(_)) {
+                    // The private worker has four cores. Keep two for checking
+                    // and overlap the two independent module loads when possible.
+                    2
+                } else {
+                    (self.builder.check_jobs / 4).max(1)
+                };
                 let loading = &mut self.project;
                 let mut loader = {
                     let project = &mut *loading;
@@ -1823,6 +1864,60 @@ mod tests {
         let broken = replay("pkg.member", &mut imports);
         assert!(!broken.is_success());
         assert_eq!((imports.hits(), broken.metrics.searches_total), (0, 0));
+    }
+
+    #[test]
+    fn verified_siblings_keep_the_interface_and_cannot_omit_explicit_targets() {
+        let (root, src, _) = setup();
+        src.child("pkg").create_dir_all().unwrap();
+        let mut contexts = BTreeMap::new();
+        for (name, path, text) in [
+            ("pkg", "pkg/interface.ac", "theorem exposed { true }\n"),
+            ("pkg.first", "pkg/first.ac", "theorem exposed { true }\n"),
+            (
+                "pkg.other",
+                "pkg/other.ac",
+                "from pkg.first import exposed\ntheorem other { true }\n",
+            ),
+            ("neighbor", "neighbor.ac", "theorem helper { true }\n"),
+        ] {
+            src.child(path).write_str(text).unwrap();
+            contexts.insert(name.to_owned(), name.to_owned());
+        }
+        let mut seed =
+            Verifier::new(root.path().to_path_buf(), ProjectConfig::default(), None).unwrap();
+        seed.builder.check_hashes = false;
+        let seeded = seed.run().unwrap();
+        assert!(seeded.is_success(), "{}", log_text(&seeded));
+        let mut imports = ReplayImports::default();
+        let mut select = |skipped: &str| {
+            Verifier::new_for_verified_selection(
+                root.path().to_path_buf(),
+                vec!["pkg.other".to_owned()],
+                contexts.clone(),
+                &mut imports,
+                &BTreeSet::from([skipped.to_owned()]),
+            )
+        };
+        for name in ["pkg.other", "pkg", "neighbor", "pkg.missing"] {
+            assert!(select(name).is_err(), "unexpected omission of {name}");
+        }
+        let partial = select("pkg.first").unwrap().run().unwrap();
+        assert!(partial.is_success(), "{}", log_text(&partial));
+        assert_eq!(
+            (partial.metrics.certs_cached, partial.metrics.searches_total),
+            (1, 0)
+        );
+        src.child("pkg/interface.ac")
+            .write_str("theorem missing { true }\n")
+            .unwrap();
+        let broken = select("pkg.first").unwrap().run().unwrap();
+        assert!(!broken.is_success());
+        assert!(
+            log_text(&broken).contains("missing implementation"),
+            "{}",
+            log_text(&broken)
+        );
     }
 
     #[test]

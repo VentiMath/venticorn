@@ -199,6 +199,133 @@ class TestProofReuse(TestCase):
         self.module("pkg.second", deps=["pkg.first"])
         self.assertEqual(self.changed(before), {"pkg", "consumer"})
 
+    def test_sibling_keys_follow_both_imports_and_certificate_edges(self):
+        self.package()
+        self.module("pkg.third")
+        self.metadata["pkg.third"]["certificate_dependencies"] = ["pkg.second"]
+        self.module("pkg.unrelated")
+        before = self.snapshot()["pkg"].private
+        self.module("pkg.first", count=2, revision="changed")
+        after = self.snapshot()["pkg"].private
+        self.assertEqual(
+            {k for k in before if before[k] != after[k]},
+            {"pkg.first", "pkg.second", "pkg.third"},
+        )
+
+    def test_member_using_own_interface_depends_on_every_sibling(self):
+        self.package()
+        self.module("pkg.reader", deps=["pkg"])
+        self.module("pkg.unrelated")
+        before = self.snapshot()["pkg"].private
+        self.module("pkg.unrelated", revision="changed")
+        after = self.snapshot()["pkg"].private
+        self.assertNotEqual(before["pkg.reader"], after["pkg.reader"])
+        self.assertEqual(before["pkg.first"], after["pkg.first"])
+        self.assertEqual(before["pkg.second"], after["pkg.second"])
+
+    def test_private_cycle_cannot_authorize_partial_replay(self):
+        self.package()
+        self.metadata["pkg.first"]["certificate_dependencies"] = ["pkg.second"]
+        with self.assertRaises(ValueError):
+            self.snapshot()
+
+    def test_unrelated_public_package_change_rechecks_contract_and_consumer(self):
+        from cloud.reuse import SharedProofs
+
+        self.package()
+        store = SharedProofs(sys.executable, sys.executable)
+
+        def plan(name):
+            index = self.snapshot()
+            counts = {m: v for u in index.values() for m, v in u.checks.items()}
+            spec = dict(implementations=len(counts), checks=sum(counts.values()))
+            with patch.object(store, "_run", return_value=self.metadata):
+                return store.plan(
+                    self.root, spec, dict(module=name, checks=counts[name])
+                )
+
+        initial = plan("goal")
+        self.assertFalse(initial.verified_siblings)
+        store.publish(initial.identities)
+        self.module("pkg", interface=True, revision="new")
+        self.module("pkg.first", count=2)
+        self.module("pkg.second", deps=["pkg.first"])
+        update = plan("goal")
+        self.assertEqual(update.verified_siblings, {"pkg.first"})
+        self.assertEqual(update.targets, {"goal": 1, "pkg.second": 1, "consumer": 1})
+        self.assertEqual(update.repeat().targets, {"goal": 1})
+        self.assertFalse(update.repeat().verified_siblings)
+        direct = plan("pkg.second")
+        self.assertEqual(
+            direct.targets, {"consumer": 1, "pkg.first": 2, "pkg.second": 1}
+        )
+        self.assertFalse(direct.verified_siblings)
+        self.module("pkg.third", count=0)
+        update = plan("goal")
+        self.assertEqual(update.verified_siblings, {"pkg.first", "pkg.second"})
+        self.assertEqual(update.targets, {"goal": 1, "pkg.third": 0, "consumer": 1})
+
+    def test_distinct_packages_keep_distinct_private_keys(self):
+        self.package()
+        before = self.snapshot()
+        self.module("external", interface=True)
+        self.module("external_user", deps=["external"])
+        self.module("external.first")
+        self.module("external.second", deps=["external.first"])
+        self.module("pkg.second", deps=["pkg.first", "external"])
+        self.manifests["pkg"]["dependencies"]["external"] = self.metadata["external"][
+            "source"
+        ]
+        after = self.snapshot()
+        self.assertEqual(
+            before["pkg"].private["pkg.first"], after["pkg"].private["pkg.first"]
+        )
+        self.module("external.second", deps=["external.first"], revision="changed")
+        latest = self.snapshot()
+        self.assertNotEqual(
+            after["pkg"].private["pkg.second"], latest["pkg"].private["pkg.second"]
+        )
+
+    def test_flat_extraction_reuses_only_private_to_standalone(self):
+        from cloud.reuse import SharedProofs
+
+        self.module("pkg.first", count=2)
+        self.module("pkg.second", deps=["pkg.first"])
+        self.module("pkg.end")
+        self.metadata["pkg.end"]["certificate_dependencies"] = ["pkg.second"]
+        flat = self.snapshot()
+        for name in ("first", "second", "end"):
+            self.manifests[""]["implementation"].pop(f"pkg/{name}.ac")
+        self.package()
+        self.module("pkg.end")
+        self.metadata["pkg.end"]["certificate_dependencies"] = ["pkg.second"]
+        package = self.snapshot()
+
+        def plan(store, index, name="goal"):
+            counts = {m: v for u in index.values() for m, v in u.checks.items()}
+            spec = dict(implementations=len(counts), checks=sum(counts.values()))
+            with (
+                patch.object(store, "_run"),
+                patch("cloud.reuse.units", return_value=index),
+            ):
+                return store.plan(
+                    self.root, spec, dict(module=name, checks=counts[name])
+                )
+
+        store = SharedProofs(sys.executable, sys.executable)
+        store.publish(plan(store, package).identities)
+        self.assertEqual(plan(store, flat).targets, {"goal": 1})
+        self.assertEqual(plan(store, flat, "pkg.end").targets, {"pkg.end": 1})
+        self.module("pkg.first", count=2, revision="changed")
+        revised = self.snapshot()
+        other = SharedProofs(sys.executable, sys.executable)
+        other.publish(plan(other, revised).identities)
+        expected = {"pkg.first": 2, "pkg.second": 1, "pkg.end": 1, "goal": 1}
+        self.assertEqual(plan(other, flat).targets, expected)
+        inverse = SharedProofs(sys.executable, sys.executable)
+        inverse.publish(plan(inverse, flat).identities)
+        self.assertEqual(plan(inverse, package).targets, {**expected, "consumer": 1})
+
 
 class TestPublication(TestCase):
     """No proof status escapes the signed catalog or a failing request."""
@@ -230,13 +357,15 @@ class TestPublication(TestCase):
         )
 
     def test_strict_evidence_and_exact_repeat_are_separate(self):
-        with patch.object(
-            self.store,
-            "plan",
-            return_value=self.plan(),
-        ), patch.object(
-            self.store.worker, "check", return_value=(1, 1)
-        ) as native, patch.object(self.view, "replay", return_value=1) as pinned:
+        with (
+            patch.object(
+                self.store,
+                "plan",
+                return_value=self.plan(),
+            ),
+            patch.object(self.store.worker, "check", return_value=(1, 1)) as native,
+            patch.object(self.view, "replay", return_value=1) as pinned,
+        ):
             first = self.view.check(2)
             self.assertEqual(
                 (first["reuse"], first["shared_checks"], first["replayed_now"]),
@@ -255,9 +384,10 @@ class TestPublication(TestCase):
 
     def test_failed_replay_does_not_publish_or_retry(self):
         self.store.publish({"prior"})
-        with patch.object(
-            self.store, "plan", return_value=self.plan("new")
-        ), patch.object(self.view, "replay") as full:
+        with (
+            patch.object(self.store, "plan", return_value=self.plan("new")),
+            patch.object(self.view, "replay") as full,
+        ):
             name = self.entry["module"]
             for report in (
                 {},
@@ -266,23 +396,27 @@ class TestPublication(TestCase):
                 {name: 1, "extra": 0},
                 {name: 0},
             ):
-                with patch.object(
-                    self.store.worker,
-                    "_exchange",
-                    return_value={
-                        "id": self.store.worker.sequence + 1,
-                        "checks": report,
-                        "imports_reused": 0,
-                    },
-                ), self.assertRaises(ProofError):
+                with (
+                    patch.object(
+                        self.store.worker,
+                        "_exchange",
+                        return_value={
+                            "id": self.store.worker.sequence + 1,
+                            "checks": report,
+                            "imports_reused": 0,
+                        },
+                    ),
+                    self.assertRaises(ProofError),
+                ):
                     self.view.check(2)
                 self.assertFalse(self.view.verified)
                 self.assertEqual(self.store.verified, {"prior"})
             full.assert_not_called()
 
     def test_inspection_failure_falls_back_without_sharing(self):
-        with patch.object(self.store, "_run", side_effect=ProofError()), patch.object(
-            self.view, "replay", return_value=5
+        with (
+            patch.object(self.store, "_run", side_effect=ProofError()),
+            patch.object(self.view, "replay", return_value=5),
         ):
             result = self.view.check(2)
             self.assertEqual((result["replayed_now"], result["reuse"]), (5, "none"))
@@ -295,14 +429,13 @@ class TestPublication(TestCase):
             store.parent.mkdir(parents=True)
             store.write_text("original")
 
-        with patch("cloud.extended.unpack", side_effect=materialize), patch.object(
-            self.store, "plan", return_value=self.plan("new")
-        ), patch.object(self.store.worker, "check", return_value=(1, 0)), patch.object(
-            self.store.worker, "close"
-        ) as release, patch(
-            "cloud.extended._run", side_effect=ProofError()
-        ), self.assertRaises(
-            ProofError
+        with (
+            patch("cloud.extended.unpack", side_effect=materialize),
+            patch.object(self.store, "plan", return_value=self.plan("new")),
+            patch.object(self.store.worker, "check", return_value=(1, 0)),
+            patch.object(self.store.worker, "close") as release,
+            patch("cloud.extended._run", side_effect=ProofError()),
+            self.assertRaises(ProofError),
         ):
             self.view.check(2, prove=True)
         release.assert_called_once_with()
@@ -333,11 +466,15 @@ class TestPublication(TestCase):
             self.assertEqual(full.call_count, 2)
 
     def test_warm_proof_still_checks_signed_target_and_fails_closed(self):
-        with patch.object(self.store, "plan", return_value=self.plan()), patch.object(
-            self.store.worker,
-            "check",
-            side_effect=[(1, 0), ProofError("bad certificate")],
-        ) as helper, patch.object(self.view, "replay") as fallback:
+        with (
+            patch.object(self.store, "plan", return_value=self.plan()),
+            patch.object(
+                self.store.worker,
+                "check",
+                side_effect=[(1, 0), ProofError("bad certificate")],
+            ) as helper,
+            patch.object(self.view, "replay") as fallback,
+        ):
             self.view.check(2)
             with self.assertRaises(ProofError):
                 self.view.check(2)
@@ -354,9 +491,11 @@ class TestPublication(TestCase):
             {"id": 3, "checks": self.plan().targets, "imports_reused": False},
             {"id": 4, "checks": self.plan().targets, "imports_reused": 2},
         ]:
-            with self.subTest(reply=reply), patch.object(
-                w, "_exchange", return_value=reply
-            ), self.assertRaises(ProofError):
+            with (
+                self.subTest(reply=reply),
+                patch.object(w, "_exchange", return_value=reply),
+                self.assertRaises(ProofError),
+            ):
                 w.check(Path("."), self.plan())
 
     def test_package_repeat_keeps_siblings_and_interface(self):
@@ -369,8 +508,9 @@ class TestPublication(TestCase):
             "top100": Unit("package", package),
             "dependency": Unit("dep", {"dependency": 3}),
         }
-        with patch.object(self.store, "_run"), patch(
-            "cloud.reuse.units", return_value=index
+        with (
+            patch.object(self.store, "_run"),
+            patch("cloud.reuse.units", return_value=index),
         ):
             plan = self.store.plan(None, spec, self.entry)
         self.assertEqual(plan.targets, {**package, "dependency": 3})
@@ -423,9 +563,14 @@ class TestReplayPipe(TestCase):
 
         self.program("time.sleep(60)")
         exchange = self.worker._exchange
-        with patch.object(
-            self.worker, "_exchange", side_effect=lambda frame, _: exchange(frame, 0.25)
-        ), self.assertRaises(ProverTimeout):
+        with (
+            patch.object(
+                self.worker,
+                "_exchange",
+                side_effect=lambda frame, _: exchange(frame, 0.25),
+            ),
+            self.assertRaises(ProverTimeout),
+        ):
             self.worker.check(self.root, self.plan)
         self.assertIsNone(self.worker.process)
 

@@ -5,6 +5,7 @@ use std::collections::HashSet as StdHashSet;
 use im::HashMap as ImHashMap;
 use im::Vector as ImVector;
 
+use super::merge_nested_vecs;
 use crate::elaborator::acorn_type::{
     AcornType, Datatype, DependentTypeArg, FunctionType, TypeParam, Typeclass,
 };
@@ -1730,29 +1731,6 @@ impl TypeStore {
                 merged
             },
         );
-    }
-}
-
-/// Merge entries from `source` into `target`, extending as needed.
-/// Entries are expected to be contiguous (no gaps).
-fn merge_vec<T: Clone>(target: &mut ImVector<T>, source: &ImVector<T>) {
-    for (idx, item) in source.iter().enumerate() {
-        if idx < target.len() {
-            target.set(idx, item.clone());
-        } else {
-            debug_assert_eq!(idx, target.len());
-            target.push_back(item.clone());
-        }
-    }
-}
-
-/// Merge nested vectors: outer is indexed by module_id, inner by local_id.
-fn merge_nested_vecs<T: Clone>(target: &mut ImVector<ImVector<T>>, source: &ImVector<ImVector<T>>) {
-    while target.len() < source.len() {
-        target.push_back(ImVector::new());
-    }
-    for (mod_idx, source_inner) in source.iter().enumerate() {
-        merge_vec(&mut target[mod_idx], source_inner);
     }
 }
 

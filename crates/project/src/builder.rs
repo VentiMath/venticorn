@@ -3043,18 +3043,9 @@ impl<'a> Builder<'a> {
     }
 
     fn check_module_work_estimate(&self, lowered: &LoweredModule) -> usize {
-        let mut imported_modules = HashSet::new();
-        for dep_id in lowered.initial_bindings.direct_dependencies() {
-            for module_id in self
-                .project()
-                .all_dependencies(dep_id)
-                .into_iter()
-                .chain(std::iter::once(dep_id))
-            {
-                imported_modules.insert(module_id);
-            }
-        }
-        let imported_facts = imported_modules
+        let imported_facts = self
+            .project()
+            .imports_in_order(&lowered.initial_bindings)
             .into_iter()
             .filter_map(|module_id| self.project().get_module_export(module_id))
             .map(|export| export.fact_count())

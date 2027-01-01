@@ -237,8 +237,8 @@ impl Project {
             let mut store = scope.store.lock().unwrap();
             for (id, key) in scope.keys {
                 // Package implementations are private to their own package.
-                // Selecting any member replays every member. Only the interface
-                // can satisfy an import from an unrelated module.
+                // Only the interface can satisfy an unrelated module's import.
+                // Never expose a private export from a different package layout.
                 if self.package_role_for_module(id) == PackageRole::Implementation {
                     continue;
                 }
@@ -251,6 +251,7 @@ impl Project {
 }
 
 struct ParallelModuleLoadJob {
+    work_estimate: usize,
     descriptor: ModuleDescriptor,
     module_id: ModuleId,
     parsed: Option<ParsedModule>,
@@ -695,6 +696,19 @@ impl ProjectView {
 
         self.descriptor_from_path(&path)
             .unwrap_or_else(|_| descriptor.clone())
+    }
+
+    /// Same first-visit postorder as traversing each sorted root independently
+    /// and then deduplicating. Shared subtrees only need one walk.
+    pub(crate) fn imports_in_order(&self, bindings: &BindingMap) -> Vec<ModuleId> {
+        let mut result = Vec::new();
+        let mut seen = HashSet::new();
+        for root in bindings.direct_dependencies() {
+            if self.append_dependencies(&mut seen, &mut result, root) {
+                result.push(root);
+            }
+        }
+        result
     }
 
     pub fn all_dependencies(&self, original_module_id: ModuleId) -> Vec<ModuleId> {
@@ -2777,6 +2791,7 @@ impl Project {
         }
 
         Ok(Some(ParallelModuleLoadJob {
+            work_estimate: self.cached_module_work_estimate(descriptor),
             descriptor: descriptor.clone(),
             module_id,
             parsed: Some(parsed),
@@ -2793,8 +2808,9 @@ impl Project {
         jobs: &[ParallelModuleLoadJob],
     ) -> Option<usize> {
         let (ready_index, _) = ready.iter().enumerate().max_by(|(_, left), (_, right)| {
-            self.cached_module_work_estimate(&jobs[**left].descriptor)
-                .cmp(&self.cached_module_work_estimate(&jobs[**right].descriptor))
+            jobs[**left]
+                .work_estimate
+                .cmp(&jobs[**right].work_estimate)
                 .then_with(|| jobs[**right].descriptor.cmp(&jobs[**left].descriptor))
         })?;
         Some(ready.swap_remove(ready_index))
@@ -2814,8 +2830,8 @@ impl Project {
             .expect("parallel load job should only be enqueued once");
         let worker_job = ParallelModuleWorkerJob {
             // Only the private replay session has previously checked import-only
-            // proofs. All targets, including every sibling in a selected package,
-            // still need complete elaboration and strict certificate replay.
+            // proofs. Selected implementations and the package interface still
+            // require complete elaboration and strict certificate replay.
             verified_import: self.replay.is_some() && !self.targets.contains(&job.descriptor),
             index: job_index,
             module_id: job.module_id,
@@ -3513,6 +3529,10 @@ impl Project {
         let package_root = self.nearest_package_root_for_path(path)?;
         self.descriptor_from_path(&package_root.join(PACKAGE_INTERFACE_FILE))
             .ok()
+    }
+
+    pub(crate) fn is_package_implementation(&self, descriptor: &ModuleDescriptor) -> bool {
+        self.package_role_for_descriptor(descriptor) == PackageRole::Implementation
     }
 
     pub fn build_descriptors_for_target(
