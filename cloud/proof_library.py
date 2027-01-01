@@ -168,16 +168,27 @@ def _candidate(exe, root, target, n):
     """Generate untrusted rows only. A separate process must replay them."""
     try:
         with TemporaryFile(dir=root) as log:
-            subprocess.run(
-                [exe, "--cloud-candidate", target, str(n)],
-                cwd=root,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.DEVNULL,
-                env={"HOME": str(root), "PATH": os.defpath},
-                timeout=30,
-                check=True,
-            )
+            try:
+                subprocess.run(
+                    [exe, "--cloud-candidate", target, str(n)],
+                    cwd=root,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=subprocess.DEVNULL,
+                    env={"HOME": str(root), "PATH": os.defpath},
+                    timeout=30,
+                    check=True,
+                )
+            except subprocess.CalledProcessError as exc:
+                # Never accept candidate rows from an unsuccessful process.
+                log.seek(0)
+                report = log.read(65537)
+                marker = f"VENTICORN_CANDIDATE_TIMEOUT {target} {n}\n".encode()
+                if len(report) <= 65536 and (
+                    report == marker or report.endswith(b"\n" + marker)
+                ):
+                    raise ProverTimeout("Candidate goal timed out.") from exc
+                raise
             log.seek(0)
             report = log.read(65537)
         marker = b"VENTICORN_CANDIDATE "
@@ -399,7 +410,7 @@ class Library:
                         "--jobs",
                         "1",
                         "--timeout",
-                        "1",
+                        "3",
                         "--activations",
                         "2000",
                     ],

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cloud.proof_library import Library, ProofError
+from cloud.proof_library import Library, ProofError, ProverTimeout
 from cloud.server import LiveCatalog, create_app
 
 
@@ -65,6 +65,13 @@ class ProofServerTest(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertNotIn("Access-Control-Allow-Origin", response.headers)
         self.assertEqual(self.library.method_calls, [])
+
+    def test_timed_out_catalog_goal_is_unverified(self):
+        self.library.prove.side_effect = ProverTimeout("private worker detail")
+        response = self.client.post("/v1/theorems/23/prove")
+        self.assertEqual(response.status_code, 504)
+        self.assertEqual(response.json["status"], "unverified")
+        self.assertNotIn(b"private worker detail", response.data)
 
     def test_unknown_theorems_and_failures_are_sanitized(self):
         self.library.theorem.side_effect = KeyError("secret")
