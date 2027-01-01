@@ -164,8 +164,62 @@ def _run(exe, root, args, expected, *, submitted=False, timeout=30):
     _confirm(_execute(exe, root, args, submitted=submitted, timeout=timeout), expected)
 
 
+def _check_replacement(helper, root, modules, digest, target, n):
+    """Strictly check one generated module after verifying its entire project.
+
+    A single frame followed by EOF enables statement-only loading of imports
+    already checked on these exact bytes. The Rust worker fully checks the
+    target and rejects skips, searches, unused certificates and count errors.
+    No exports can enter or leave this disposable process.
+    """
+    from cloud.reuse import _unique
+
+    if target not in modules or not target.startswith("top100.theorem_"):
+        raise ProofError("Missing selected proof target.")
+    request = dict(
+        id=1,
+        root=str(root.resolve()),
+        contexts=dict.fromkeys(modules, digest),
+        targets={target: n},
+    )
+    try:
+        with TemporaryFile(dir=root) as log:
+            subprocess.run(
+                [helper, "serve"],
+                cwd=root,
+                input=json.dumps(request).encode() + b"\n",
+                stdout=log,
+                stderr=subprocess.DEVNULL,
+                env={"HOME": str(root), "PATH": os.defpath},
+                timeout=30,
+                check=True,
+            )
+            log.seek(0)
+            output = log.read(65537)
+        if not output or len(output) > 65536 or not output.endswith(b"\n"):
+            raise ProofError("Invalid replacement proof report.")
+        marker = b"VENTICORN_REPLAY "
+        lines = output.splitlines()
+        if not lines[-1].startswith(marker) or output.count(marker) != 1:
+            raise ProofError("Missing replacement proof report.")
+        report = json.loads(lines[-1][len(marker) :], object_pairs_hook=_unique)
+        # JSON booleans and floats can compare equal to Python integers.
+        if (
+            report != dict(id=1, checks={target: n}, imports_reused=0)
+            or type(report["id"]) is not int
+            or type(report["imports_reused"]) is not int
+            or type(report["checks"][target]) is not int
+        ):
+            raise ProofError("Incomplete replacement proof report.")
+    except subprocess.TimeoutExpired as exc:
+        raise ProverTimeout("Replacement proof timed out.") from exc
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise ProofError("Replacement proof failed.") from exc
+
+
 class Library:
-    def __init__(self, data, checker, catalog):
+    def __init__(self, data, checker, catalog, *, selected_modules=None):
+        self._selected_modules = selected_modules
         self._data = validate(data, catalog)
         self.checker = str(Path(checker).resolve(strict=True))
         self._catalog = catalog
@@ -290,7 +344,19 @@ class Library:
             replay = Path(clean)
             self.unpack(replay)
             (replay / "src/top100/certs" / cert.name).write_bytes(replacement)
-            self._replay(replay, "top100." + module, n)
+            target = "top100." + module
+            helper = os.getenv("VENTICORN_REPLAY")
+            if helper and self._selected_modules is not None:
+                _check_replacement(
+                    helper,
+                    replay,
+                    self._selected_modules,
+                    self._catalog["sha256"],
+                    target,
+                    n,
+                )
+            else:
+                self._replay(replay, target, n)
         return {
             "number": number,
             "module": module,
