@@ -17,14 +17,14 @@ def create_app(library=None):
 
     provider = None
 
-    def backend():
+    def backend(**selection):
         nonlocal provider
         if library is not None:
             return library
         with init_lock:
             if provider is None:
                 provider = LiveCatalog.from_env()
-        return provider.current()
+        return provider.current(**selection)
 
     @app.before_request
     def reject_inputs():
@@ -58,7 +58,9 @@ def create_app(library=None):
         if len(data) > submission.MAX_SOURCE:
             return too_large(None)
         claim = submission.parse(data)
-        return submission.run(backend(), claim, shallow=request.endpoint == "review")
+        return submission.run(
+            backend(imports=claim.imports), claim, shallow=request.endpoint == "review"
+        )
 
     @app.errorhandler(ProverTimeout)
     def timed_out(error):
@@ -80,7 +82,7 @@ def create_app(library=None):
 
     @app.get("/v1/library")
     def catalog():
-        lib = backend()
+        lib = backend(metadata=True)
         info = lib.catalog()
         extra = getattr(lib, "extended", None)
         if extra is None:
@@ -122,7 +124,7 @@ def create_app(library=None):
     @app.get("/v1/extended/library.zip.xz")
     @app.get("/v1/extended/theorems/<int:number>/library.zip.xz")
     def extended_archive(number=None):
-        extra = getattr(backend(), "extended", None)
+        extra = getattr(backend(metadata=True), "extended", None)
         if extra is None or (number is not None and number not in extra.entries):
             return {"error": "Missing project"}, 404
         return Response(
@@ -135,7 +137,7 @@ def create_app(library=None):
 
     @app.post("/v1/extended/check")
     def full_replay():
-        extra = getattr(backend(), "extended", None)
+        extra = getattr(backend(metadata=True), "extended", None)
         if extra is None:
             return {"error": "Missing project"}, 404
         return extra.check()
@@ -144,7 +146,7 @@ def create_app(library=None):
     @app.post("/v1/extended/theorems/<int:number>/check", endpoint="extended_check")
     @app.post("/v1/extended/theorems/<int:number>/prove", endpoint="extended_prove")
     def extended_theorem(number):
-        extra = getattr(backend(), "extended", None)
+        extra = getattr(backend(metadata=True), "extended", None)
         if extra is None or number not in extra.entries:
             return {"error": "Unknown extended theorem"}, 404
         if request.method != "POST":
@@ -154,7 +156,7 @@ def create_app(library=None):
     @app.get("/v1/theorems/<int:number>")
     @app.post("/v1/theorems/<int:number>/prove")
     def theorem(number):
-        lib = backend()
+        lib = backend(number=number, metadata=request.method != "POST")
         extra = getattr(lib, "extended", None)
         if extra and number in extra.entries and number not in lib.theorems:
             return (

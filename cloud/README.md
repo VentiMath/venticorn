@@ -30,9 +30,11 @@ curl --fail -X POST http://127.0.0.1:8080/v1/check
 
 Use the theorem numbers returned by `GET /v1/library` to select a theorem on the deployed service. Catalog requests take no body or query string. The prover removes the selected module’s certificates from a temporary copy. It searches from the original proof outline, then strictly checks the new certificates against a separate, pristine copy of the signed sources. No request changes the saved proofs.
 
-The first compact proof request on a worker requires a strict check of the compact project. Later requests on that worker reuse the result for the exact same signed catalog. For example, the half-angle construction for #23 has 258 steps. Once the worker has verified those steps, it only needs to regenerate and check the three goals in the final module. A new index or worker starts with no verified result. `POST /v1/check` clears the previous compact result before starting. The compact project check has a 45-second limit. Strict replay of a single compact module retains its 30-second limit.
+A compact proof request loads the named module and its transitive dependencies. A submission starts from its imports. Both include the prelude, references that occur only in certificates and complete packages when an interface is used. The checker verifies the selected project once and reuses the result for the same set of modules on that worker. It always checks the new certificates in a clean project. A new signed index starts with no verified scopes. Eviction also requires a new check.
 
-Proof responses report `checked` for the resulting project, including previously checked prerequisites. `base_reused` tells you whether a prior full check was reused. `module_checked` counts the certificates replayed for this request’s new or replacement module. A replacement keeps the project total unchanged. A student submission increases it by the number of new obligations.
+`checked` counts the obligations in the selected project, including verified prerequisites. A replacement keeps this count unchanged and a submission adds its new obligations. `catalog_checks` gives the total in the signed compact catalog. `module_checked` counts the newly generated certificates. `replayed_now` counts actual checks on this request, including the saved module and its replacement on first use. `base_reused` indicates a previously verified selection. `base_sha256` always identifies the complete signed export.
+
+`GET /v1/library.zip` still downloads the whole compact archive. `POST /v1/check` always replays it from scratch. The 45-second project and 30-second single-module deadlines are unchanged.
 
 A missing theorem returns 404. A failed check returns 422. A checker timeout returns 504 with status `unverified`. Unknown server errors return 500. User-supplied archives, checker options, paths and database IDs are never accepted.
 
@@ -101,7 +103,7 @@ curl --fail-with-body http://127.0.0.1:8080/v1/review \
 
 Start from the current export. Work in a clean directory, keep the license and earlier sources and certificates intact, and add the new Acorn modules under `src/`. For each Top 100 entry, use a path such as `src/top100/theorem_089_factor_and_remainder.ac` and end the module with the corresponding `top100_089_factor_and_remainder` theorem. Keep the `submission` module name free. Check the statement against the intended mathematical result before signing. A successful proof establishes the encoded statement.
 
-The following example illustrates adding #89 to a project that lacks it. Set `VENTICORN_CHECKER` to the absolute path to the 0.3.0 release for the publisher's machine. Use the proxy above and an account with read and write access to the catalog. The signing key is a separate owner-only file outside the project and repository.
+The following example illustrates adding #89 to a project that lacks it. Build the checker and replay helper from the same checkout. Set `VENTICORN_CHECKER` and `VENTICORN_REPLAY` to their absolute paths. The publisher uses the replay helper to parse imports and certificate references before signing. Use the proxy above and an account with read and write access to the catalog. The signing key is a separate owner-only file outside the project and repository.
 
 ```sh
 work="$(mktemp -d)"
@@ -116,7 +118,7 @@ python3 -m cloud.publish --project ventimath --checker "$VENTICORN_CHECKER" \
 curl --fail http://127.0.0.1:8080/v1/theorems/89
 ```
 
-Generate certificates for new prerequisites first. Repeat `--name` for multiple additions. A project ZIP also works. The publisher uses application default credentials or an explicit `--gcloud-account`. It preserves previous files except certificate manifests, checks the complete project, then regenerates each new theorem's certificates in a temporary copy and strictly replays the result. Publication commits the signed index and changed parts together, conditional on the catalog still matching the original read. If another publisher got there first, start with a new export and reapply the additions. An identical retry writes nothing. After the commit, the publisher reads back, compares the bytes and checks the saved project.
+Generate certificates for new prerequisites first. Repeat `--name` for multiple additions. A project ZIP also works. The publisher uses application default credentials or an explicit `--gcloud-account`. It preserves previous files except certificate manifests, checks the complete project, then regenerates and strictly replays each new theorem using only the dependencies the live service would select. Publication commits the signed index and changed parts together, conditional on the catalog still matching the original read. If another publisher got there first, start with a new export and reapply the additions. An identical retry writes nothing. After the commit, the publisher reads back, compares the bytes and checks the saved project.
 
 ## Foundations
 
@@ -180,17 +182,19 @@ the same publication requires no writes. No runtime deployment is needed.
 
 ## Storage and trust
 
-The service reads `proofCatalog/live` from the default Firestore database. This document contains the signed index. Its `parts` subcollection stores shared prerequisites, the ZIP directory and root certificate manifest, and one document per Top 100 module containing its source and certificates. The SHA-256 value returned by the API identifies the exact exported ZIP. There is one current copy of each part. Adding a theorem with existing dependencies updates the index and ZIP layout and writes its new module.
+The service verifies the signed index at `proofCatalog/live` in the default Firestore database. The index holds a module dependency graph and the layout of a single downloadable ZIP. Modules used by the same numbered theorems share documents under `parts`. Each numbered module keeps its own document. Only the document hashes and membership determine which bytes can be reused. A new theorem may split existing groups when it needs only some of their modules.
 
-Each request that needs proofs reads the current index and verifies its Ed25519 signature using the configured public key. Workers fetch only missing or changed parts and verify their hashes and the assembled ZIP. A concurrent update can trigger one retry. A request already in progress finishes with the library it started with. Downloads, proofs, replay and submissions use that same request-level view. The service rejects unverifiable data. Every strict replay must report all expected checks and rebuilt implementations with zero searches, skips or unused certificates.
+Listing the catalog reads only the index. A source lookup reads the ZIP directory and the requested theorem document. For verification the worker finds the selected file offsets in that directory, fetches missing groups and authenticates each group against the index. An arbitrary submission may need only some files in a group. Only the selected files enter its temporary project. Full downloads check the assembled ZIP digest as well. The worker retries once if the index changes during a read and never mixes two signed projects. Each strict replay requires every expected implementation, zero searches, zero skipped modules and no unused certificates.
+
+Deploy the new reader before publishing with this layout. It also reads the previous format, which requires full replay. To migrate an existing signed project without adding a theorem, publish the identical ZIP and unchanged metadata once with the current publisher. Use this publisher for all subsequent updates. Keep the previous service revision off the new layout.
 
 Keep the private signing key backed up securely. Use distinct keys for production and testing. The signature authenticates content. Restrict writes to trusted publishers to prevent restoration of an older signed index. The runtime service account uses only `datastore.entities.get` on the default database. This role permits individual document reads throughout that database. The publisher needs get, create and update permissions, plus delete permission to retire obsolete shared parts when the ZIP shrinks. Only the public verification key goes to Cloud Run. See [Firestore IAM permissions](https://cloud.google.com/firestore/docs/security/iam) and [Cloud Run developer authentication](https://cloud.google.com/run/docs/authenticating/developers).
 
-The compact project uses format 27, up to 768 ZIP entries, 16 MiB uncompressed, 4 MiB compressed and 900 KiB per part. Shared prerequisites use up to five documents, each at most 900 KiB. The signed layout preserves the original ZIP bytes even if a record spans two documents. The worker keeps the current library bytes and the outcome of its last successful full check in memory. User submissions remain temporary.
+The compact project uses format 27. The byte limits are 16 MiB expanded, 4 MiB compressed and 900 KiB per stored part or signed index. There is no separate file count limit. User submissions remain temporary.
 
 ## Local checks
 
-From the repository root, use a Python 3.12 environment with the optional dependencies. Set VENTICORN_CHECKER to the path of a VentiCorn 0.3.0 executable for this host.
+From the repository root, use a Python 3.12 environment with the optional dependencies. Set VENTICORN_CHECKER and VENTICORN_REPLAY to the checker and replay helper built for this host.
 
 ```sh
 python3 -m pip install -r cloud/requirements.txt
@@ -203,6 +207,9 @@ python3 -c 'import json; print(json.dumps({k:v for k,v in json.load(open("live.j
 export VENTICORN_TEST_CATALOG="$PWD/catalog.json"
 export VENTICORN_TEST_ZIP="$PWD/library.zip"
 python3 -B tests/proof_library_test.py
+python3 -B -m unittest discover -s tests -p 'proof_compact_test.py'
+python3 -B -m unittest discover -s tests -p 'proof_plan_test.py'
+python3 -B -m unittest discover -s tests -p 'proof_catalog_layout_test.py'
 python3 -B tests/proof_submission_test.py
 cargo test --release --locked -p venticorn-project --no-default-features --lib
 cargo build --release --locked -p venticorn-project --no-default-features --bin venticorn-replay
