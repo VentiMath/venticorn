@@ -6,14 +6,16 @@ use std::io::BufRead;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
+use crate::build_cache::BuildCache;
 use crate::builder::{
     BuildEvent, BuildMetrics, BuildStatus, Builder, LoadedModuleWorkBatch, ModuleTiming,
 };
-use crate::module::ModuleDescriptor;
+use crate::module::{LoadState, ModuleDescriptor};
 use crate::project::{
     ImportError, ParallelProjectLoader, Project, ProjectConfig, ProjectError, ProjectView,
     UsageMode,
@@ -307,6 +309,9 @@ enum TargetSpec {
     All,
     Path(PathBuf),
     Name(String),
+    // One load per independent module or package. The complete, expanded set
+    // of modules whose proofs must be replayed lives in project.targets.
+    Modules(Vec<ModuleDescriptor>),
 }
 
 /// The Verifier manages the run of a single build.
@@ -315,8 +320,7 @@ pub struct Verifier {
     /// The loader owns the mutable project. Workers see owned snapshots.
     project: Project,
 
-    /// The target module to verify.
-    /// If None, all modules are verified.
+    /// Single target for line selection. Absent for a batch or a full build.
     target: Option<String>,
 
     target_spec: TargetSpec,
@@ -370,6 +374,69 @@ impl Verifier {
         Self::new_inner(start_path, config, target, None, true, true)
     }
 
+    /// Strictly replay a nonempty set of named modules against a single project.
+    /// An explicit package is always checked as a unit. Other imported modules
+    /// are elaborated, but their proofs must already be verified by the caller.
+    pub fn new_for_modules(
+        start_path: PathBuf,
+        mut names: Vec<String>,
+    ) -> Result<Self, VerifierSetupError> {
+        if names.is_empty() {
+            return Err("Expected at least one module to replay".to_string().into());
+        }
+        let setup_start = std::time::Instant::now();
+        let mut project = Project::new_local(
+            &start_path,
+            ProjectConfig {
+                usage_mode: UsageMode::Check,
+                use_filesystem: true,
+                read_cache: false,
+                write_cache: false,
+                update_version: false,
+            },
+        )?;
+        names.sort();
+        names.dedup();
+        let mut loads = Vec::new();
+        for name in names {
+            let path = project.path_from_module_name(&name)?;
+            let descriptor = ModuleDescriptor::name(&name);
+            if !path.is_file()
+                || name.split('.').any(|part| part == "certs")
+                || project.descriptor_from_path(&path)? != descriptor
+            {
+                return Err(format!("Expected a canonical module name: {name}").into());
+            }
+            // Loading a member also loads and validates its package. Do that
+            // only once even when several members were requested explicitly.
+            if !project.targets.contains(&descriptor) {
+                loads.push(project.add_unloaded_target_by_descriptor(&descriptor));
+            }
+        }
+        let cache_start = std::time::Instant::now();
+        let src_dir = ProjectView::new_without_lowered(&project).src_dir().clone();
+        project.build_cache = Arc::new(
+            BuildCache::load_selected(src_dir, Some(&project.targets))
+                .map_err(ProjectError::from)?,
+        );
+        project.config.read_cache = true;
+        project.cache_load_time = cache_start.elapsed();
+        let mut verifier = Self::from_project(
+            project,
+            None,
+            TargetSpec::Modules(loads),
+            false,
+            false,
+            setup_start,
+        );
+        verifier.builder.check_mode = true;
+        verifier.builder.strict = true;
+        verifier.builder.check_hashes = false;
+        verifier.builder.check_jobs = 2;
+        verifier.builder.operation_verb = "checked";
+        Ok(verifier)
+    }
+
     fn new_inner(
         start_path: PathBuf,
         config: ProjectConfig,
@@ -419,10 +486,30 @@ impl Verifier {
             let descriptor = match &target_spec {
                 TargetSpec::Name(name) => ModuleDescriptor::name(name),
                 TargetSpec::Path(path) => project.descriptor_from_path(path)?,
-                TargetSpec::All => unreachable!("explicit check target required"),
+                TargetSpec::All | TargetSpec::Modules(_) => {
+                    unreachable!("explicit check target required")
+                }
             };
             project.load_check_cache(&descriptor)?;
         }
+        Ok(Self::from_project(
+            project,
+            normalized_target,
+            target_spec,
+            include_surface_check_dirs,
+            surface_check_explicit_targets,
+            setup_start,
+        ))
+    }
+
+    fn from_project(
+        project: Project,
+        target: Option<String>,
+        target_spec: TargetSpec,
+        include_surface_check_dirs: bool,
+        surface_check_explicit_targets: bool,
+        setup_start: std::time::Instant,
+    ) -> Self {
         let cache_load_time = project.cache_load_time;
         let target_load_time = Duration::default();
 
@@ -443,13 +530,13 @@ impl Verifier {
             },
         );
 
-        if target.is_none() {
+        if matches!(target_spec, TargetSpec::All) {
             builder.log_secondary_errors = false;
         }
 
-        Ok(Self {
+        Self {
             project,
-            target: normalized_target,
+            target,
             target_spec,
             include_surface_check_dirs,
             surface_check_explicit_targets,
@@ -461,7 +548,7 @@ impl Verifier {
             setup_time: setup_start.elapsed(),
             cache_load_time,
             target_load_time,
-        })
+        }
     }
 
     #[cfg(test)]
@@ -489,6 +576,10 @@ impl Verifier {
         let mut load_order = Vec::new();
 
         match target_spec {
+            TargetSpec::Modules(loads) => {
+                targets.extend(project.targets.iter().cloned());
+                load_order = loads;
+            }
             TargetSpec::All => {
                 for descriptor in project.src_target_descriptors() {
                     let descriptor = project.add_unloaded_target_by_descriptor(&descriptor);
@@ -548,6 +639,9 @@ impl Verifier {
         let surface_check_explicit_targets = self.surface_check_explicit_targets;
         let project = self.project_mut();
         match target_spec {
+            TargetSpec::Modules(_) => {
+                return Err("Module batches require full-module replay".to_string());
+            }
             TargetSpec::All => {
                 project.add_src_targets();
                 if include_surface_check_dirs {
@@ -583,7 +677,7 @@ impl Verifier {
         self.builder.begin_module_work_build(targets.len());
 
         if self.builder.can_pipeline_module_work(targets.len()) {
-            if matches!(self.target_spec, TargetSpec::All) {
+            if matches!(self.target_spec, TargetSpec::All | TargetSpec::Modules(_)) {
                 // Elaboration/lowering has higher per-worker memory pressure than certificate
                 // checking, so use a smaller loader pool and let the checker consume with
                 // its normal --jobs parallelism.
@@ -591,8 +685,12 @@ impl Verifier {
                 let loading = &mut self.project;
                 let mut loader = {
                     let project = &mut *loading;
-                    ParallelProjectLoader::new(project, &targets, &load_order, loader_jobs)
-                        .map_err(|error| format!("Error loading targets: {}", error))?
+                    if matches!(self.target_spec, TargetSpec::Modules(_)) {
+                        ParallelProjectLoader::for_module_batch(project, &targets, loader_jobs)
+                    } else {
+                        ParallelProjectLoader::new(project, &targets, &load_order, loader_jobs)
+                    }
+                    .map_err(|error| format!("Error loading targets: {}", error))?
                 };
                 let (load_elapsed, processed) =
                     self.builder.process_module_work_pipeline(|| {
@@ -741,6 +839,22 @@ impl Verifier {
     /// Returns VerifierOutput on success or clean failure.
     /// Returns an error string if verification fails during setup.
     pub fn run(mut self) -> Result<VerifierOutput, String> {
+        let batch = matches!(self.target_spec, TargetSpec::Modules(_));
+        if batch
+            && (!self.builder.check_mode
+                || !self.builder.strict
+                || self.builder.check_jobs != 2
+                || self.builder.check_hashes
+                || self.builder.force_search
+                || self.builder.eval_mode
+                || self.builder.shorten_certificates
+                || self.builder.cert_override.is_some()
+                || self.builder.goal_filter.is_some()
+                || self.line_selection.is_some()
+                || self.goal_index.is_some())
+        {
+            return Err("Module batches require strict, read-only replay".to_string());
+        }
         self.builder.exit_on_warning = self.exit_on_warning;
 
         let can_stream_module_work = self.project.config.usage_mode.is_batch()
@@ -785,9 +899,18 @@ impl Verifier {
             self.builder.build();
         }
         self.validate_changed_packages();
-        let is_partial_build = self.target.is_some();
+        let is_partial_build = !matches!(self.target_spec, TargetSpec::All);
         self.builder
             .validate_strict_dependency_manifests(is_partial_build);
+        if batch && self.builder.status.is_good() {
+            // An interface may have been loaded by an earlier import before
+            // validation of its implementations. Check its final state too.
+            for target in &self.project.targets {
+                if !matches!(self.project.get_module(target), LoadState::Ok(_)) {
+                    return Err(format!("Module {target} failed to load or validate"));
+                }
+            }
+        }
         let build_total = build_start.elapsed();
         self.builder.validate_goal_filter()?;
         if self.builder.shorten_certificates && self.builder.status.is_good() {
@@ -1461,6 +1584,152 @@ mod tests {
     }
 
     #[test]
+    fn module_batch_checks_the_selected_package_once_and_loads_other_imports() {
+        let (root, src, _) = setup();
+        src.child("pkg").create_dir_all().unwrap();
+        src.child("pkg/interface.ac")
+            .write_str("theorem public { true }\n")
+            .unwrap();
+        for (file, name) in [
+            ("pkg/first.ac", "public"),
+            ("pkg/second.ac", "sibling"),
+            ("base.ac", "helper"),
+        ] {
+            src.child(file)
+                .write_str(&format!("theorem {name} {{ true }}\n"))
+                .unwrap();
+        }
+        src.child("client.ac")
+            .write_str(
+                "from base import helper\nfrom pkg import public\ntheorem client_result { true }\n",
+            )
+            .unwrap();
+        let mut seed =
+            Verifier::new(root.path().to_path_buf(), ProjectConfig::default(), None).unwrap();
+        seed.builder.check_hashes = false;
+        let seeded = seed.run().unwrap();
+        assert!(seeded.is_success(), "{}", log_text(&seeded));
+        let manifest = manifest_for_package(&src, "");
+        let before = std::fs::read(manifest.path()).unwrap();
+        let batch = || {
+            Verifier::new_for_modules(
+                root.path().to_path_buf(),
+                ["client", "pkg", "pkg.first", "pkg.second", "client"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            )
+            .unwrap()
+        };
+        let verifier = batch();
+        assert_eq!(verifier.builder.check_jobs, 2);
+        assert!(verifier.builder.strict && verifier.builder.check_mode);
+        assert!(!verifier.builder.check_hashes && !verifier.project.config.write_cache);
+        assert!(verifier
+            .project
+            .build_cache
+            .get_certificates(&ModuleDescriptor::name("base"))
+            .is_none());
+        let output = verifier.run().unwrap();
+        assert!(output.is_success(), "{}", log_text(&output));
+        assert_eq!(output.metrics.searches_total, 0);
+        assert_eq!(output.metrics.certs_cached, 3);
+        assert_eq!(output.module_timings.len(), 3);
+        assert!(output.module_timings.iter().all(|t| !t.skipped));
+        assert_eq!(
+            output
+                .module_timings
+                .iter()
+                .map(|t| t.module.to_string())
+                .collect::<HashSet<_>>(),
+            ["client", "pkg.first", "pkg.second"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        );
+
+        // An imported package's interface suffices if the caller already
+        // verified it elsewhere. Selecting the same package must still fail
+        // when its implementation is unavailable.
+        let first = src.child("pkg/first.ac");
+        let original = std::fs::read_to_string(first.path()).unwrap();
+        std::fs::remove_file(first.path()).unwrap();
+        let clients = Verifier::new_for_modules(
+            root.path().to_path_buf(),
+            vec!["client".into(), "base".into()],
+        )
+        .unwrap()
+        .run()
+        .unwrap();
+        assert!(clients.is_success(), "{}", log_text(&clients));
+        assert_eq!(clients.module_timings.len(), 2);
+        assert_eq!(clients.metrics.searches_total, 0);
+        assert_eq!(clients.metrics.certs_cached, 2);
+        let incomplete = Verifier::new_for_modules(root.path().to_path_buf(), vec!["pkg".into()])
+            .unwrap()
+            .run()
+            .unwrap();
+        assert_eq!(incomplete.status, BuildStatus::Error);
+        assert!(log_text(&incomplete).contains("missing implementation"));
+        first.write_str(&original).unwrap();
+
+        // A member target still replays the sibling, even with unchanged
+        // source hashes. Missing proof data must never trigger search.
+        let sibling = cert_for_source(&src, "pkg/second.ac");
+        sibling.write_str("invalid json\n").unwrap();
+        let broken = Verifier::new_for_modules(root.path().to_path_buf(), vec!["pkg.first".into()])
+            .unwrap()
+            .run()
+            .unwrap();
+        assert_eq!(broken.status, BuildStatus::Error);
+        assert_eq!(broken.metrics.searches_total, 0);
+        assert_eq!(
+            std::fs::read_to_string(sibling.path()).unwrap(),
+            "invalid json\n"
+        );
+        assert_eq!(std::fs::read(manifest.path()).unwrap(), before);
+    }
+
+    #[test]
+    fn module_batch_rejects_empty_invalid_and_noncanonical_targets() {
+        let (root, src, _) = setup();
+        src.child("pkg").create_dir_all().unwrap();
+        src.child("pkg/interface.ac").write_str("").unwrap();
+        assert!(Verifier::new_for_modules(root.path().to_path_buf(), vec![]).is_err());
+        for name in [
+            "",
+            "missing",
+            "pkg.interface",
+            "../pkg",
+            "-",
+            "pkg:1",
+            "pkg..m",
+        ] {
+            assert!(
+                Verifier::new_for_modules(root.path().to_path_buf(), vec![name.into()]).is_err(),
+                "unexpectedly accepted {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn module_batch_requires_strict_replay() {
+        let (root, src, _) = setup();
+        src.child("bad.ac")
+            .write_str("axiom bad { true }\n")
+            .unwrap();
+        let batch =
+            || Verifier::new_for_modules(root.path().to_path_buf(), vec!["bad".into()]).unwrap();
+        let mut relaxed = batch();
+        relaxed.builder.strict = false;
+        assert!(relaxed.run().is_err());
+        let output = batch().run().unwrap();
+        assert_eq!(output.status, BuildStatus::Error);
+        assert_eq!(output.metrics.searches_total, 0);
+        assert!(log_text(&output).contains("axiom keyword"));
+    }
+
+    #[test]
     fn test_strict_check_rejects_stale_dependency_hashes() {
         let (acornlib, src, _build) = setup();
         src.child("pkg").create_dir_all().unwrap();
@@ -1552,6 +1821,14 @@ mod tests {
         assert!(
             log_text(&result).contains("dependency hashes in package manifests are out of date")
         );
+
+        let batch =
+            Verifier::new_for_modules(acornlib.path().to_path_buf(), vec!["use_public".into()])
+                .unwrap()
+                .run()
+                .unwrap();
+        assert_eq!(batch.status, BuildStatus::Error);
+        assert!(log_text(&batch).contains("dependency hashes in package manifests are out of date"));
 
         let mut check =
             Verifier::new_for_check(acornlib.path().to_path_buf(), check_config, None).unwrap();

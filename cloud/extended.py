@@ -4,6 +4,7 @@ from hashlib import sha256
 import io
 import json
 import lzma
+import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -11,6 +12,7 @@ from threading import Lock
 import time
 from zipfile import ZipFile, ZIP_STORED
 
+from cloud.reuse import SharedProofs
 from cloud.proof_library import ProofError, _run
 
 LIMIT = 8 * 1024**2
@@ -208,6 +210,7 @@ class Extended:
         self.load_lock = Lock()
         self.data = None
         self.verified = False
+        self.shared = None
 
     @classmethod
     def from_catalog(cls, db, ref, spec, checker):
@@ -219,6 +222,10 @@ class Extended:
             )
 
         main = create(spec)
+        helper = os.environ.get("VENTICORN_REPLAY")
+        shared = (
+            SharedProofs(checker, helper) if helper and spec.get("scopes") else None
+        )
         for k, descriptor in spec.get("scopes", {}).items():
             number = int(k)
             if (
@@ -229,6 +236,7 @@ class Extended:
             ):
                 raise ProofError("Mismatched proof scope.")
             main.scopes[number] = create(descriptor)
+            main.scopes[number].shared = shared
         return main
 
     def select(self, number):
@@ -305,24 +313,35 @@ class Extended:
             raise ProofError("Only replay is supported for this entry.")
         start = time.monotonic()
         with self.lock:
+            if self.shared:
+                self.shared.validate()
             before = self.status()
+            evidence, shared_checks, replayed = frozenset(), 0, 0
             reused = bool(entry and self.verified)
             if not reused:
                 self.verified = False
                 with TemporaryDirectory() as tmp:
                     root = Path(tmp)
                     unpack(root, self.archive(), self.spec)
-                    self.replay(root)
-                self.verified = True
+                    targets = {}
+                    if self.shared and entry:
+                        evidence, targets = self.shared.plan(root, self.spec, entry)
+                    if targets and sum(targets.values()) < self.spec["checks"]:
+                        replayed = self.shared.replay(root, targets)
+                        shared_checks = self.spec["checks"] - replayed
+                    else:
+                        replayed = self.replay(root)
             result = dict(
                 sha256=self.spec["sha256"],
-                base_reused=reused,
+                base_reused=reused or bool(shared_checks),
+                reuse="project" if reused else ("shared" if shared_checks else "none"),
+                shared_checks=shared_checks,
                 cache_before=before,
-                cache=self.status(),
+                cache="verified",
                 prerequisites_checked=True,
                 checked=self.spec["checks"],
                 searches=0,
-                replayed_now=entry["checks"] if reused else self.spec["checks"],
+                replayed_now=replayed,
             )
             if entry:
                 n = entry["checks"]
@@ -382,8 +401,11 @@ class Extended:
                         unpack(root, self.archive(), self.spec)
                         if prove:
                             (root / f).write_bytes(replacement)
-                        result["replayed_now"] = self.replay(root, entry) + (
-                            0 if reused else self.spec["checks"]
-                        )
+                        result["replayed_now"] += self.replay(root, entry)
+            # Commit only after the entire request succeeds. Evidence always
+            # describes the signed original, never generated replacements.
+            if self.shared:
+                self.shared.publish(evidence)
+            self.verified = True
             result["elapsed_ms"] = round((time.monotonic() - start) * 1000, 1)
             return result

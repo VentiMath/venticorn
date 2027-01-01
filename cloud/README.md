@@ -38,20 +38,24 @@ A missing theorem returns 404. A failed check returns 422. A checker timeout ret
 
 ## Larger proofs
 
-The signed index can also describe an extended proof project. This project has its own definitions and package interfaces. The general download contains all ten large results. Each numbered request uses the smaller project in the signed index. Ordinary submissions and the original ZIP keep using the compact project.
+The signed index can also describe an extended proof project. This project has its own definitions and package interfaces. It shares one set of prerequisites across the larger results. Ordinary submissions and the original ZIP keep using the compact project.
 
 - `GET /v1/library` gives the full list in `topics` and its distinct count in `topic_count`. For compatibility, `theorems` and the top-level counters still describe the compact ZIP. The `extended` field gives the other entries, their imported modules, named conclusions and certificate counts.
 - `GET /v1/extended/theorems/96` shows the finite-family proof. An existing compact version stays available at its original route. A number available only in the extended project also works on the original numbered route.
-- `POST /v1/extended/theorems/2/check` replays the saved proof. A cold worker checks every implementation in the selected project first. A warm worker rechecks the module or its enclosing package. `POST /v1/extended/check` forces the general project to be checked again.
+- `POST /v1/extended/theorems/2/check` replays the saved proof. The first project on a worker checks every implementation. For subsequent projects the worker can reuse identical verified prerequisites. It always rechecks the requested module or its enclosing package. `POST /v1/extended/check` forces the general project to be checked again.
 - `POST /v1/extended/theorems/2/prove` regenerates the final module where `fresh_search` is true. The worker removes its saved certificates in a temporary directory, regenerates them from the outline, then checks them in another clean copy. The calculus entry in `real.ftc` supports replay only. The compact Part I entry still supports fresh search.
 - `GET /v1/extended/library.zip.xz` downloads the signed project's compressed bytes. Decompress with `xz -dk`, unzip to an empty directory, then use `venticorn check --lib <directory> --strict --jobs 2 --timing`.
 - `GET /v1/extended/theorems/15/library.zip.xz` downloads the smaller project used for both parts of the fundamental theorem of calculus. `POST /v1/extended/theorems/15/check` verifies that project on its first use, then replays just the FTC module on repeat requests. No unrelated sibling files from the real number package are required. The ordinary `/v1/theorems/15` entry still covers Part I.
 
-For a numbered request, look up its number as a string in `extended.scopes`. When present, that entry supplies the digest, size, counts and layout for the selected project. Read its state in `extended.scope_cache`. Other numbered requests use the general `extended` digest and cache. Each project has its own verification result. They can reuse identical downloaded pages, but a check of one project never marks another project verified.
+For a numbered request, look up its number as a string in `extended.scopes`. When present, that entry supplies the digest, size, counts and layout for the selected project. Read its state in `extended.scope_cache`. Other numbered requests use the general `extended` digest and cache. Each project has its own verification result. Downloaded pages can be shared immediately after their hashes match. Verification takes a separate step.
 
-Each signed layout lists page IDs in `blocks` and the corresponding digests in `pages`. The physical documents are named `data00`, `data01` and so on. When a layout has a `split`, its first bytes form a shared XZ stream of ZIP records. Its second stream contains the remaining records, project-specific manifest and ZIP directory. The decoded project must match its own signed digest and inventory. A request downloads only the pages for its selected project, skipping cached pages. The signed index and compact library are separate.
+Within a single signed catalog, the worker remembers which prerequisite proofs have passed. A match requires identical module paths, sources, certificates, prelude, package boundaries, interfaces and transitive dependencies. The native parser finds imports inside proofs and the worker includes library references in the certificates. It validates the project manifests before matching. A package with a public interface must match as a whole. Adding an unrelated file to the root manifest leaves independent proofs reusable.
 
-The status `not_loaded` means this worker has not loaded the larger project. The status `loaded` means it has the bytes but has not finished checking the prerequisites. Only a successful strict replay of this exact project gives `verified`. The status can change on a new worker or a catalog update. The `checked` total includes verified prerequisites. Use `replayed_now` for the work done on this request, `module_checked` for the requested module and `base_reused` for reuse of the prior check.
+The selected project still has to pass its own inventory and signature checks. The worker checks all outstanding files together with the requested result. It requires an exact per-file certificate count, zero searches and zero skips. A failed request adds no evidence. Generated proofs, student submissions and the compact library never supply prerequisites. A different signed index or a new worker starts empty. No verification status is written to Firestore. The general audit always runs in full.
+
+Each signed layout lists page IDs in `blocks` and the corresponding digests in `pages`. The physical documents are named `data00`, `data01` and so on. When a layout has a `split`, its first bytes form a shared XZ stream of ZIP records. Its second stream contains the remaining records, project-specific manifest and ZIP directory. The decoded project must match its own signed digest and inventory. The service can fetch only the pages named by the FTC scope without loading the general archive. The signed index and compact library are separate.
+
+The status `not_loaded` means this worker has not loaded the larger project. The status `loaded` means it has the bytes but has not finished checking the prerequisites. A project becomes `verified` once every obligation has strict replay evidence and the current request succeeds. The status can change on a new worker or a catalog update. The `checked` total includes verified prerequisites. Use `replayed_now` for the work done on this request, `module_checked` for the requested module and `base_reused` for reuse of prior work. For larger proofs, `reuse` is `none`, `shared` for a first check using another project's results, or `project` for a repeat. `shared_checks` counts checks saved by another project on this request. A fresh search also replays the generated proof, so `replayed_now` can include both the original and the replacement.
 
 A catalog update must retain the signed `extended` field when adding compact entries. Use the publisher accompanying this service. A publisher from before extended support would drop the field. The on-demand data sits in `proofCatalog/live/extended` and is read only as needed. Proof pages have an 850 KiB limit, with a total compressed limit of 8 MiB. Only the signed extension may use the larger archive and replay budgets. Anonymous access, submission size and time limits, and the compact proof limits stay the same.
 
@@ -182,6 +186,7 @@ From the repository root, use a Python 3.12 environment with the optional depend
 python3 -m pip install -r cloud/requirements.txt
 python3 -B tests/proof_server_test.py
 python3 -B -m unittest discover -s tests -p proof_extended_test.py
+python3 -B -m unittest discover -s tests -p proof_reuse_test.py
 curl --fail http://127.0.0.1:8080/v1/library.zip -o library.zip
 curl --fail http://127.0.0.1:8080/v1/library -o live.json
 python3 -c 'import json; print(json.dumps({k:v for k,v in json.load(open("live.json")).items() if k not in ("extended","topics","topic_count")}))' > catalog.json
@@ -189,6 +194,8 @@ export VENTICORN_TEST_CATALOG="$PWD/catalog.json"
 export VENTICORN_TEST_ZIP="$PWD/library.zip"
 python3 -B tests/proof_library_test.py
 python3 -B tests/proof_submission_test.py
+cargo test --release --locked -p venticorn-project --no-default-features --lib
+cargo build --release --locked -p venticorn-project --no-default-features --bin venticorn-replay
 ```
 
 Use an empty, disposable Firestore emulator for `demo-venticorn`. Set `FIRESTORE_EMULATOR_HOST` to its loopback address and port before running the library tests. The integration test modifies only the emulator and exercises concurrent publication and invalid signatures. Release tests require all three paths. If the library changes during download, fetch the catalog and archive again.
@@ -203,7 +210,7 @@ For an empty database only, initialize from a trusted catalog JSON and correspon
 
 ## Deploy the service
 
-Deploy only for runtime or configuration changes. Set `VENTICORN_CATALOG_KEY` to the signing key's 32-byte public key in hexadecimal. The staged build uses the Linux x64 VentiCorn 0.3.0 executable. Both the preparation script and the container build check the release hash. The source context excludes credentials, proof archives, the publisher and build products other than the release checker. Use the existing service account and project. Set `VENTICORN_LINUX_CHECKER` to the path of `venticorn-v0.3.0-linux-x64` from the [v0.3.0 release](https://github.com/VentiMath/venticorn/releases/tag/v0.3.0). The commands below incur cloud build and hosting costs.
+Deploy only for runtime or configuration changes. Set `VENTICORN_CATALOG_KEY` to the signing key's 32-byte public key in hexadecimal. The staged build uses the Linux x64 VentiCorn 0.3.0 executable. Both the preparation script and the container build check the release hash. The image builds a second executable, `venticorn-replay`, from the locked Rust project with default features disabled. This helper inspects imports and checks batches of signed prerequisites. The pinned release handles full replays, repeat requests, submissions and search. For local use, set `VENTICORN_REPLAY` to the absolute path of the built helper. Leaving it unset disables sharing between projects. The source context excludes credentials, proof archives, the publisher and build products other than the release checker. Use the existing service account and project. Set `VENTICORN_LINUX_CHECKER` to the path of `venticorn-v0.3.0-linux-x64` from the [v0.3.0 release](https://github.com/VentiMath/venticorn/releases/tag/v0.3.0). The commands below incur cloud build and hosting costs.
 
 ```sh
 context="$(mktemp -d)/runtime"
