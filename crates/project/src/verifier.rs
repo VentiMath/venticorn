@@ -374,24 +374,77 @@ pub fn generate_candidate() -> Result<(), String> {
         return Err("invalid compact target".into());
     }
     let root = std::env::current_dir().map_err(|e| e.to_string())?;
+    let cache = candidate_search(&root, target, n)?;
+    let store = cache
+        .get_certificates(&ModuleDescriptor::name(target))
+        .ok_or("missing target")?;
+    if store.certs.len() != n as usize {
+        return Err("incorrect candidate count".into());
+    }
+    let file = std::fs::File::create_new("candidate.jsonl").map_err(|e| e.to_string())?;
+    store.write_to(file).map_err(|e| e.to_string())?;
+    println!("VENTICORN_CANDIDATE {target} {n}");
+    Ok(())
+}
+
+#[cfg(feature = "cloud-search")]
+fn candidate_search(root: &std::path::Path, target: &str, n: i32) -> Result<BuildCache, String> {
+    // The parent enforces one 30s process deadline for both attempts together.
+    // A second attempt starts with a new project and no results from the first.
+    if let Some(cache) = candidate_attempt(root, target, n, true)? {
+        return Ok(cache);
+    }
+    eprintln!("Retrying candidate search with all imports.");
+    candidate_attempt(root, target, n, false)?.ok_or("incomplete fresh search".into())
+}
+
+#[cfg(feature = "cloud-search")]
+fn candidate_attempt(
+    root: &std::path::Path,
+    target: &str,
+    n: i32,
+    prune: bool,
+) -> Result<Option<BuildCache>, String> {
     let config = ProjectConfig {
         read_cache: false,
         write_cache: false,
         ..ProjectConfig::default()
     };
-    let mut verifier =
-        Verifier::new(root, config, Some(target.clone())).map_err(|e| e.to_string())?;
+    let mut verifier = Verifier::new(root.to_owned(), config, Some(target.to_owned()))
+        .map_err(|e| e.to_string())?;
     let descriptor = ModuleDescriptor::name(target);
     if verifier.project.build_descriptors_for_target(&descriptor) != [descriptor.clone()] {
         return Err("candidate target must be a single implementation".into());
     }
-    verifier.project.candidate_target = Some(descriptor.clone());
+    verifier.project.candidate = Some(crate::project::CandidateSearch {
+        target: descriptor.clone(),
+        prune,
+        pruned: false,
+    });
     verifier.builder.force_search = true;
+    verifier.builder.exit_on_warning = true;
     verifier.builder.check_hashes = false;
     verifier.builder.check_jobs = 1;
     verifier.builder.timeout_secs = 1.0;
     verifier.builder.activation_limit = 2000;
     verifier.load_and_build_streaming()?;
+    let m = &verifier.builder.metrics;
+    // Retry only a failed load or an exhausted search with reduced premises.
+    // Never retry validation, inventory, certificate or protocol failures.
+    let load_failed = matches!(
+        verifier.project.get_module(&descriptor),
+        LoadState::Error(_)
+    );
+    let exhausted = verifier.builder.status == BuildStatus::Warning
+        && (m.searches_timeout > 0 || m.searches_exhausted > 0 || m.searches_activation_cap > 0);
+    let reduced = verifier
+        .project
+        .candidate
+        .as_ref()
+        .is_some_and(|c| c.pruned);
+    if reduced && (load_failed || exhausted) {
+        return Ok(None);
+    }
     verifier.validate_changed_packages();
     let m = &verifier.builder.metrics;
     let [row] = verifier.builder.module_timings.as_slice() else {
@@ -413,16 +466,7 @@ pub fn generate_candidate() -> Result<(), String> {
         return Err("incomplete fresh search".into());
     }
     let cache = verifier.builder.take_build_cache().ok_or("no candidates")?;
-    let store = cache
-        .get_certificates(&descriptor)
-        .ok_or("missing target")?;
-    if store.certs.len() != n as usize {
-        return Err("incorrect candidate count".into());
-    }
-    let file = std::fs::File::create_new("candidate.jsonl").map_err(|e| e.to_string())?;
-    store.write_to(file).map_err(|e| e.to_string())?;
-    println!("VENTICORN_CANDIDATE {target} {n}");
-    Ok(())
+    Ok(Some(cache))
 }
 
 impl Verifier {
@@ -1838,6 +1882,91 @@ mod tests {
                 "unexpectedly accepted {name:?}"
             );
         }
+    }
+
+    #[cfg(feature = "cloud-search")]
+    #[test]
+    fn candidate_retries_with_hidden_transitive_premise_and_replays_every_goal() {
+        let (root, src, _) = setup();
+        let target = "top100.theorem_001_test";
+        src.child("top100").create_dir_all().unwrap();
+        src.child("basic.ac")
+            .write_str(indoc::indoc! {"
+            inductive Nat {
+                zero
+                suc(Nat)
+            }
+            define copy(n: Nat) -> Nat {
+                match n {
+                    Nat.zero { Nat.zero }
+                    Nat.suc(k) { copy(k).suc }
+                }
+            }
+        "})
+            .unwrap();
+        src.child("identity.ac")
+            .write_str(indoc::indoc! {"
+            from basic import Nat, copy
+            theorem copy_id(n: Nat) { copy(n) = n } by {
+                define p(k: Nat) -> Bool { copy(k) = k }
+                p(Nat.zero)
+                forall(k: Nat) {
+                    if p(k) { p(k.suc) }
+                }
+                Nat.induction(p)
+                p(n)
+            }
+        "})
+            .unwrap();
+        src.child("bridge.ac")
+            .write_str(indoc::indoc! {"
+            from basic import Nat, copy
+            from identity import copy_id
+            theorem same(n: Nat) { copy(n) = copy(n) } by { copy_id(n) }
+        "})
+            .unwrap();
+        src.child("top100/theorem_001_test.ac")
+            .write_str(indoc::indoc! {"
+            from basic import Nat, copy
+            from bridge import same
+            theorem top100_001_test(n: Nat) { n = n } by {
+                copy(n) = n
+            }
+        "})
+            .unwrap();
+
+        let root = root.path();
+        let seed = Verifier::new(root.to_owned(), ProjectConfig::default(), None)
+            .unwrap()
+            .run()
+            .unwrap();
+        assert!(seed.is_success(), "{}", log_text(&seed));
+        let certs = cert_for_source(&src, "top100/theorem_001_test.ac");
+        std::fs::remove_file(certs.path()).unwrap();
+        // The target never names copy_id, but its intermediate goal needs that
+        // fact. No candidate rows from the failed attempt may be reused.
+        assert!(candidate_attempt(root, target, 2, true).unwrap().is_none());
+        let cache = candidate_search(root, target, 2).unwrap();
+        assert!(!certs.path().exists());
+        let store = cache
+            .get_certificates(&ModuleDescriptor::name(target))
+            .unwrap();
+        assert_eq!(store.certs.len(), 2);
+        store.save(certs.path()).unwrap();
+        let config = ProjectConfig {
+            read_cache: true,
+            write_cache: false,
+            ..ProjectConfig::default()
+        };
+        let mut check = Verifier::new_for_check(root.to_owned(), config, None).unwrap();
+        check.builder.check_mode = true;
+        check.builder.strict = true;
+        check.builder.check_hashes = false;
+        let replay = check.run().unwrap();
+        assert!(replay.is_success(), "{}", log_text(&replay));
+        assert_eq!(replay.metrics.searches_total, 0);
+        assert_eq!(replay.metrics.certs_cached, seed.metrics.goals_total);
+        assert!(candidate_search(root, target, 1).is_err());
     }
 
     #[test]
