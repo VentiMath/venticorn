@@ -1232,7 +1232,9 @@ impl Environment {
         let prop =
             Proposition::new(external_claim, type_params.clone(), source).with_arg_count(arg_count);
 
-        let node = if already_proven {
+        // A verified import needs the same canonical external proposition
+        // as Node::block, but its local proof environment cannot escape.
+        let node = if already_proven || self.verified_import {
             Node::structural(project, self, prop)
         } else {
             let block = Block::new(

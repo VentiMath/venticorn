@@ -56,6 +56,8 @@ pub struct ImportBindingInfo {
 /// It creates subenvironments for nested blocks.
 /// It does not have to be efficient enough to run in the inner loop of the prover.
 pub struct Environment {
+    /// Import-only environment for a previously checked proof in a replay batch.
+    pub(crate) verified_import: bool,
     pub module_id: ModuleId,
 
     /// What all the names mean in this environment
@@ -121,6 +123,7 @@ pub struct Environment {
 impl Environment {
     pub fn new(module_id: ModuleId) -> Self {
         Environment {
+            verified_import: false,
             module_id,
             bindings: BindingMap::new(module_id),
             binding_states: vec![BindingMap::new(module_id)],
@@ -144,6 +147,7 @@ impl Environment {
     /// Create a child environment.
     pub fn create_child(&self, first_line: u32) -> Self {
         Environment {
+            verified_import: false,
             module_id: self.module_id,
             bindings: self.bindings.clone(),
             binding_states: vec![self.bindings.clone()],
@@ -868,16 +872,16 @@ impl Environment {
         // Now lower goals. For each goal, we compute the kernel_context state that matches
         // what verification sees. This iterates through nodes in order, adding facts to
         // the kernel_context as we go (mirroring verify_node behavior).
-        let binding_states = self.binding_states.clone();
         let items = Self::lower_nodes_pass(
             &mut self.nodes,
-            &binding_states,
+            &self.binding_states,
             &kernel_context,
             &imported_modules,
             project,
             &mut first_error,
             &mut lowered_module,
             true,
+            self.verified_import,
         );
         lowered_module.items = items;
 
@@ -910,6 +914,7 @@ impl Environment {
         first_error: &mut Option<String>,
         lowered_module: &mut LoweredModule,
         top_level: bool,
+        verified_import: bool,
     ) -> Vec<LoweredItem> {
         // Clone the kernel_context to track state as we process nodes.
         // We need to track state for this level only.
@@ -918,12 +923,16 @@ impl Environment {
         let mut items = Vec::new();
 
         for (index, node) in nodes.iter_mut().enumerate() {
-            Self::merge_imported_modules(
-                &binding_states[index],
-                project,
-                &mut imported_modules,
-                &mut current_kernel_context,
-            );
+            // The import set only grows. Consecutive snapshots typically
+            // share the same dependency map, so no new module can be pending.
+            if index == 0 || !binding_states[index].same_dependencies(&binding_states[index - 1]) {
+                Self::merge_imported_modules(
+                    &binding_states[index],
+                    project,
+                    &mut imported_modules,
+                    &mut current_kernel_context,
+                );
+            }
             match node {
                 Node::Structural(fact) => {
                     // Lower the fact and store it
@@ -1008,16 +1017,23 @@ impl Environment {
                 Node::Block(block, external_fact) => {
                     // Recurse into the block's nodes with current kernel_context state.
                     // This mirrors how verify_node clones the processor when entering a block.
-                    let block_items = Self::lower_nodes_pass(
-                        &mut block.env.nodes,
-                        &block.env.binding_states.clone(),
-                        &current_kernel_context,
-                        &imported_modules,
-                        project,
-                        first_error,
-                        lowered_module,
-                        false,
-                    );
+                    // Local proof nodes affect only the cloned child kernel.
+                    // Importers see the external fact, lowered below in both modes.
+                    let block_items = if verified_import {
+                        Vec::new()
+                    } else {
+                        Self::lower_nodes_pass(
+                            &mut block.env.nodes,
+                            &block.env.binding_states,
+                            &current_kernel_context,
+                            &imported_modules,
+                            project,
+                            first_error,
+                            lowered_module,
+                            false,
+                            false,
+                        )
+                    };
                     // After the block, add the external fact (if any) for subsequent nodes
                     let mut external_fact_id = None;
                     if let Some(fact) = external_fact {

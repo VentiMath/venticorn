@@ -6,7 +6,10 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import select
 import subprocess
+import time
+import weakref
 from tempfile import TemporaryFile
 from threading import Lock
 
@@ -121,6 +124,129 @@ def _stamp(path):
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
+@dataclass(frozen=True)
+class ReplayPlan:
+    identities: frozenset[str]
+    targets: dict[str, int]
+    contexts: dict[str, str]
+    requested: dict[str, int]
+
+    def repeat(self):
+        # Keep the entire requested package even when all its proofs are known.
+        return ReplayPlan(frozenset(), self.requested, self.contexts, self.requested)
+
+
+def _stop(process):
+    if process.poll() is None:
+        process.kill()
+    process.wait()
+    process.stdin.close()
+    process.stdout.close()
+
+
+class ReplayWorker:
+    """One private, serialized, bounded pipe per signed catalog.
+
+    Only the service constructs requests. Neither user code nor generated
+    certificates are admitted. A failed exchange drops all in-memory exports.
+    """
+
+    def __init__(self, helper):
+        self.helper = helper
+        self.process = None
+        self.lock = Lock()
+        self.sequence = 0
+
+    def close(self):
+        with self.lock:
+            self._close()
+
+    def _close(self):
+        if self.process is not None:
+            self.cleanup()
+            self.process = None
+
+    def _exchange(self, frame, timeout):
+        proc = self.process
+        if proc is None or proc.poll() is not None:
+            self._close()
+            proc = subprocess.Popen(
+                [str(self.helper), "serve"],
+                cwd="/",
+                env={"HOME": "/", "PATH": os.defpath},
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                bufsize=0,
+            )
+            self.process = proc
+            self.cleanup = weakref.finalize(self, _stop, proc)
+            os.set_blocking(proc.stdin.fileno(), False)
+        # Bound both writes and reads. Rust emits ordinary progress lines
+        # before its single, numbered response, which can cross pipe buffers.
+        deadline = time.monotonic() + timeout
+        data = bytearray()
+        while True:
+            readers = [] if frame else [proc.stdout]
+            writers = [proc.stdin] if frame else []
+            left = deadline - time.monotonic()
+            if left <= 0 or not any(select.select(readers, writers, [], left)[:2]):
+                raise ProverTimeout("Replay worker timed out.")
+            if frame:
+                count = os.write(proc.stdin.fileno(), frame)
+                frame = frame[count:]
+            else:
+                chunk = os.read(proc.stdout.fileno(), 65536)
+                if not chunk or len(data) + len(chunk) > 2**20:
+                    raise ProofError("Invalid replay worker output.")
+                data.extend(chunk)
+                if data.endswith(b"\n"):
+                    last = data.splitlines()[-1]
+                    marker = b"VENTICORN_REPLAY "
+                    if last.startswith(marker):
+                        return json.loads(
+                            last[len(marker) :], object_pairs_hook=_unique
+                        )
+
+    def check(self, root, plan):
+        with self.lock:
+            self.sequence += 1
+            frame = (
+                json.dumps(
+                    dict(
+                        id=self.sequence,
+                        root=str(root.resolve()),
+                        contexts=plan.contexts,
+                        targets=plan.targets,
+                    )
+                ).encode()
+                + b"\n"
+            )
+            try:
+                report = self._exchange(frame, 660)
+                if (
+                    not isinstance(report, dict)
+                    or type(report.get("id")) is not int
+                    or report["id"] != self.sequence
+                ):
+                    raise ProofError("Unexpected replay response.")
+                checks, hits = report["checks"], report["imports_reused"]
+                if (
+                    not plan.targets
+                    or checks != plan.targets
+                    or any(type(v) is not int for v in checks.values())
+                    or type(hits) is not int
+                    or not 0 <= hits <= len(plan.contexts) - len(checks)
+                ):
+                    raise ProofError("Incomplete prerequisite replay.")
+                return sum(checks.values()), hits
+            except (OSError, ValueError, KeyError, ProofError) as exc:
+                self._close()
+                if isinstance(exc, ProofError):
+                    raise
+                raise ProofError("Replay worker failed.") from exc
+
+
 class SharedProofs:
     """Owned by one signed catalog. Only successful replay can add evidence."""
 
@@ -129,6 +255,7 @@ class SharedProofs:
         self.stamps = tuple(map(_stamp, self.paths))
         self.lock = Lock()
         self.verified = set()
+        self.worker = ReplayWorker(self.paths[1])
 
     def validate(self):
         if tuple(map(_stamp, self.paths)) != self.stamps:
@@ -177,7 +304,7 @@ class SharedProofs:
             _require(checks.get(entry["module"]) == entry["checks"])
         except (ValueError, KeyError, TypeError, ProofError):
             # An unsupported layout cannot participate, even after a full replay.
-            return frozenset(), {}
+            return None
         with self.lock:
             known = self.verified.copy()
         targets = {
@@ -186,17 +313,13 @@ class SharedProofs:
             if entry["module"] in u.checks or u.identity not in known
             for m, n in u.checks.items()
         }
-        return frozenset(u.identity for u in index.values()), targets
-
-    def replay(self, root, targets):
-        report = self._run(root, "check", sorted(targets))
-        if (
-            not targets
-            or any(type(v) is not int for v in report.values())
-            or report != targets
-        ):
-            raise ProofError("Incomplete prerequisite replay.")
-        return sum(targets.values())
+        contexts = {
+            name: u.identity for key, u in index.items() for name in (key, *u.checks)
+        }
+        requested = next(
+            u.checks for u in index.values() if entry["module"] in u.checks
+        )
+        return ReplayPlan(frozenset(contexts.values()), targets, contexts, requested)
 
     def publish(self, identities):
         self.validate()

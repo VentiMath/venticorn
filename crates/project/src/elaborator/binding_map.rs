@@ -1249,6 +1249,11 @@ impl BindingMap {
         false
     }
 
+    /// Equal roots in the persistent map guarantee identical direct dependencies.
+    pub(crate) fn same_dependencies(&self, previous: &Self) -> bool {
+        self.module_id == previous.module_id && self.module_info.ptr_eq(&previous.module_info)
+    }
+
     /// All other modules that we directly depend on, besides this one.
     /// Sorted by the module name, so that the order will be consistent.
     pub fn direct_dependencies(&self) -> Vec<ModuleId> {

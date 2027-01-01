@@ -9,7 +9,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cloud.reuse import units
+from cloud.reuse import units, ReplayPlan
 from cloud.proof_library import ProofError
 
 
@@ -223,16 +223,20 @@ class TestPublication(TestCase):
         self.addCleanup(unpack.stop)
         unpack.start()
 
+    def plan(self, key="checked"):
+        name = self.entry["module"]
+        return ReplayPlan(
+            frozenset({key}), {name: 1}, {name: key, "dependency": "dep"}, {name: 1}
+        )
+
     def test_strict_evidence_and_exact_repeat_are_separate(self):
         with patch.object(
             self.store,
             "plan",
-            return_value=({"checked"}, {"top100.theorem_002_example": 1}),
+            return_value=self.plan(),
         ), patch.object(
-            self.store, "_run", return_value={"top100.theorem_002_example": 1}
-        ) as native, patch.object(
-            self.view, "replay", return_value=1
-        ) as pinned:
+            self.store.worker, "check", return_value=(1, 1)
+        ) as native, patch.object(self.view, "replay", return_value=1) as pinned:
             first = self.view.check(2)
             self.assertEqual(
                 (first["reuse"], first["shared_checks"], first["replayed_now"]),
@@ -244,23 +248,32 @@ class TestPublication(TestCase):
                 (repeat["reuse"], repeat["shared_checks"], repeat["replayed_now"]),
                 ("project", 0, 1),
             )
-            native.assert_called_once()
-            pinned.assert_called_once()
+            self.assertEqual(native.call_count, 2)
+            self.assertEqual(native.call_args.args[1], self.plan().repeat())
+            self.assertEqual(repeat["imports_reused"], 1)
+            pinned.assert_not_called()
 
     def test_failed_replay_does_not_publish_or_retry(self):
         self.store.publish({"prior"})
         with patch.object(
-            self.store, "plan", return_value=({"new"}, {"final": 1})
+            self.store, "plan", return_value=self.plan("new")
         ), patch.object(self.view, "replay") as full:
+            name = self.entry["module"]
             for report in (
                 {},
-                {"final": True},
+                {name: True},
                 {"bad": 1},
-                {"final": 1, "extra": 0},
-                {"final": 0},
+                {name: 1, "extra": 0},
+                {name: 0},
             ):
                 with patch.object(
-                    self.store, "_run", return_value=report
+                    self.store.worker,
+                    "_exchange",
+                    return_value={
+                        "id": self.store.worker.sequence + 1,
+                        "checks": report,
+                        "imports_reused": 0,
+                    },
                 ), self.assertRaises(ProofError):
                     self.view.check(2)
                 self.assertFalse(self.view.verified)
@@ -283,13 +296,16 @@ class TestPublication(TestCase):
             store.write_text("original")
 
         with patch("cloud.extended.unpack", side_effect=materialize), patch.object(
-            self.store, "plan", return_value=({"new"}, {"all": 5})
-        ), patch.object(self.view, "replay", return_value=5), patch(
+            self.store, "plan", return_value=self.plan("new")
+        ), patch.object(self.store.worker, "check", return_value=(1, 0)), patch.object(
+            self.store.worker, "close"
+        ) as release, patch(
             "cloud.extended._run", side_effect=ProofError()
         ), self.assertRaises(
             ProofError
         ):
             self.view.check(2, prove=True)
+        release.assert_called_once_with()
         self.assertFalse(self.store.verified)
         self.assertFalse(self.view.verified)
 
@@ -315,3 +331,108 @@ class TestPublication(TestCase):
             for _ in range(2):
                 self.assertEqual(a.check()["replayed_now"], 5)
             self.assertEqual(full.call_count, 2)
+
+    def test_warm_proof_still_checks_signed_target_and_fails_closed(self):
+        with patch.object(self.store, "plan", return_value=self.plan()), patch.object(
+            self.store.worker,
+            "check",
+            side_effect=[(1, 0), ProofError("bad certificate")],
+        ) as helper, patch.object(self.view, "replay") as fallback:
+            self.view.check(2)
+            with self.assertRaises(ProofError):
+                self.view.check(2)
+            self.assertEqual(helper.call_count, 2)
+            self.assertFalse(helper.call_args.args[1].identities)
+            fallback.assert_not_called()
+
+    def test_mismatched_worker_response_rejected(self):
+        w = self.store.worker
+        for reply in [
+            None,
+            {},
+            {"id": 0},
+            {"id": 3, "checks": self.plan().targets, "imports_reused": False},
+            {"id": 4, "checks": self.plan().targets, "imports_reused": 2},
+        ]:
+            with self.subTest(reply=reply), patch.object(
+                w, "_exchange", return_value=reply
+            ), self.assertRaises(ProofError):
+                w.check(Path("."), self.plan())
+
+    def test_package_repeat_keeps_siblings_and_interface(self):
+        from cloud.reuse import Unit
+
+        name = self.entry["module"]
+        package = {name: 1, "top100.other": 1}
+        spec = dict(self.view.spec, implementations=3)
+        index = {
+            "top100": Unit("package", package),
+            "dependency": Unit("dep", {"dependency": 3}),
+        }
+        with patch.object(self.store, "_run"), patch(
+            "cloud.reuse.units", return_value=index
+        ):
+            plan = self.store.plan(None, spec, self.entry)
+        self.assertEqual(plan.targets, {**package, "dependency": 3})
+        self.assertEqual(plan.contexts["top100"], plan.contexts["top100.other"])
+        self.assertEqual(plan.repeat().targets, package)
+        self.assertFalse(plan.repeat().identities)
+
+
+class TestReplayPipe(TestCase):
+    def setUp(self):
+        from cloud.reuse import ReplayWorker
+
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.binary = self.root / "testworker"
+        self.worker = ReplayWorker(self.binary)
+        self.addCleanup(self.worker.close)
+        self.plan = ReplayPlan(
+            frozenset({"unit"}), {"theorem": 1}, {"theorem": "unit"}, {"theorem": 1}
+        )
+
+    def program(self, body):
+        self.binary.write_text(
+            "#!" + sys.executable + "\nimport json,sys,time\n"
+            "for line in sys.stdin:\n"
+            "    req=json.loads(line)\n"
+            "    " + body + "\n"
+        )
+        self.binary.chmod(0o700)
+
+    def test_worker_exit_drops_exports_and_next_call_restarts(self):
+        self.program("sys.exit(1)")
+        with self.assertRaises(ProofError):
+            self.worker.check(self.root, self.plan)
+        self.assertIsNone(self.worker.process)
+        self.program(
+            "print('checking...',flush=True)\n"
+            "    print('VENTICORN_REPLAY',json.dumps(dict(id=req['id'],checks=req['targets'],imports_reused=0)),flush=True)"
+        )
+        self.assertEqual(self.worker.check(self.root, self.plan), (1, 0))
+        proc = self.worker.process
+        self.assertEqual(self.worker.check(self.root, self.plan), (1, 0))
+        self.assertIs(proc, self.worker.process)
+        self.worker.close()
+        self.assertIsNotNone(proc.poll())
+
+    def test_worker_timeout_is_bounded(self):
+        from cloud.proof_library import ProverTimeout
+
+        self.program("time.sleep(60)")
+        exchange = self.worker._exchange
+        with patch.object(
+            self.worker, "_exchange", side_effect=lambda frame, _: exchange(frame, 0.25)
+        ), self.assertRaises(ProverTimeout):
+            self.worker.check(self.root, self.plan)
+        self.assertIsNone(self.worker.process)
+
+    def test_duplicate_worker_fields_are_rejected(self):
+        self.program(
+            """print('VENTICORN_REPLAY {"id":1,"checks":{"theorem":0,"theorem":1},"imports_reused":0}',flush=True)"""
+        )
+        with self.assertRaises(ProofError):
+            self.worker.check(self.root, self.plan)
+        self.assertIsNone(self.worker.process)

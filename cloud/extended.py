@@ -211,6 +211,8 @@ class Extended:
         self.data = None
         self.verified = False
         self.shared = None
+        self.repeat_plan = None
+        self.audit_worker = None
 
     @classmethod
     def from_catalog(cls, db, ref, spec, checker):
@@ -226,6 +228,10 @@ class Extended:
         shared = (
             SharedProofs(checker, helper) if helper and spec.get("scopes") else None
         )
+        if shared:
+            # Only one memory-intensive replay at a time on the small instance.
+            # Downloads, details and compact requests remain independent.
+            main.audit_worker = shared.worker
         for k, descriptor in spec.get("scopes", {}).items():
             number = int(k)
             if (
@@ -237,6 +243,8 @@ class Extended:
                 raise ProofError("Mismatched proof scope.")
             main.scopes[number] = create(descriptor)
             main.scopes[number].shared = shared
+            if shared:
+                main.scopes[number].lock = main.lock
         return main
 
     def select(self, number):
@@ -313,29 +321,39 @@ class Extended:
             raise ProofError("Only replay is supported for this entry.")
         start = time.monotonic()
         with self.lock:
+            if self.audit_worker:
+                # Leave room for the independent, full-library checker. Its
+                # result never seeds the numbered proof sessions.
+                self.audit_worker.close()
             if self.shared:
                 self.shared.validate()
             before = self.status()
-            evidence, shared_checks, replayed = frozenset(), 0, 0
+            shared_checks = replayed = imports_reused = 0
             reused = bool(entry and self.verified)
-            if not reused:
-                self.verified = False
+            plan = self.repeat_plan if reused else None
+            if not reused or (not prove and plan is not None):
+                if not reused:
+                    self.verified = False
+                    self.repeat_plan = None
                 with TemporaryDirectory() as tmp:
                     root = Path(tmp)
                     unpack(root, self.archive(), self.spec)
-                    targets = {}
-                    if self.shared and entry:
-                        evidence, targets = self.shared.plan(root, self.spec, entry)
-                    if targets and sum(targets.values()) < self.spec["checks"]:
-                        replayed = self.shared.replay(root, targets)
-                        shared_checks = self.spec["checks"] - replayed
+                    if not reused and self.shared and entry:
+                        plan = self.shared.plan(root, self.spec, entry)
+                    if plan is not None:
+                        replayed, imports_reused = self.shared.worker.check(root, plan)
+                        if not reused:
+                            shared_checks = self.spec["checks"] - replayed
                     else:
+                        if self.shared:
+                            self.shared.worker.close()
                         replayed = self.replay(root)
             result = dict(
                 sha256=self.spec["sha256"],
                 base_reused=reused or bool(shared_checks),
                 reuse="project" if reused else ("shared" if shared_checks else "none"),
                 shared_checks=shared_checks,
+                imports_reused=imports_reused,
                 cache_before=before,
                 cache="verified",
                 prerequisites_checked=True,
@@ -351,6 +369,11 @@ class Extended:
                     module_checked=n,
                     goals=entry["goals"],
                 )
+                if self.shared and (prove or plan is None):
+                    # Fresh search and standalone replay load a separate kernel.
+                    # Retain verified identities but release the resident kernel
+                    # before starting either memory-intensive child process.
+                    self.shared.worker.close()
                 if prove:
                     mod = entry["module"]
                     f = Path("src/top100/certs") / (mod.split(".")[-1] + ".jsonl")
@@ -395,7 +418,7 @@ class Extended:
                         certificates=rows,
                         base_sha256=self.spec["sha256"],
                     )
-                if prove or reused:
+                if prove or (reused and plan is None):
                     with TemporaryDirectory() as tmp:
                         root = Path(tmp)
                         unpack(root, self.archive(), self.spec)
@@ -405,7 +428,8 @@ class Extended:
             # Commit only after the entire request succeeds. Evidence always
             # describes the signed original, never generated replacements.
             if self.shared:
-                self.shared.publish(evidence)
+                self.shared.publish(plan.identities if plan else frozenset())
+                self.repeat_plan = plan.repeat() if plan else None
             self.verified = True
             result["elapsed_ms"] = round((time.monotonic() - start) * 1000, 1)
             return result
