@@ -193,7 +193,7 @@ class Compact:
                 t for t in self.theorems.values() if "top100." + t["module"] in modules
             ],
         )
-        lib = Library(data, self.checker, catalog)
+        lib = Library(data, self.checker, catalog, selected_modules=modules)
         # The response identifies the signed source catalog, never the
         # incidental bytes of a temporary, locally packed projection.
         lib.digest = self.catalog()["sha256"]
