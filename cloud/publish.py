@@ -28,8 +28,9 @@ from cloud.compact import Compact
 from cloud.proof_library import (
     Library,
     MAX_BYTES,
-    MAX_EXPANDED,
+    MAX_FILE_BYTES,
     ProofError,
+    check_expansion,
     client,
 )
 from cloud.dependency_plan import build_plan
@@ -41,15 +42,13 @@ from cloud.submission import TOKEN
 def package(root):
     """Build a deterministic ZIP. Exclude nothing silently from a proof project."""
     out = io.BytesIO()
-    size = 0
     with ZipFile(out, "w") as archive:
         for path in sorted(root.rglob("*")):
             if path.is_symlink():
                 raise ProofError("Symlinks are not allowed.")
             if path.is_dir():
                 continue
-            size += path.stat().st_size
-            if not path.is_file() or size > MAX_EXPANDED:
+            if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
                 raise ProofError("Invalid project file or size.")
             # Use the same fixed timestamp as the original library export.
             entry = ZipInfo(path.relative_to(root).as_posix(), (2026, 12, 31, 0, 0, 0))
@@ -57,6 +56,11 @@ def package(root):
             archive.writestr(
                 entry, path.read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=9
             )
+            if out.tell() > MAX_BYTES:
+                raise ProofError("Invalid archive size.")
+        check_expansion(archive)
+    if out.tell() > MAX_BYTES:
+        raise ProofError("Invalid archive size.")
     return out.getvalue()
 
 
@@ -66,8 +70,7 @@ def describe(data, names):
     targets = []
     checks = implementations = 0
     with ZipFile(io.BytesIO(data)) as archive:
-        if sum(f.file_size for f in archive.infolist()) > MAX_EXPANDED:
-            raise ProofError("Project too large.")
+        check_expansion(archive)
         for path in archive.namelist():
             if path in (
                 "src/submission.ac",

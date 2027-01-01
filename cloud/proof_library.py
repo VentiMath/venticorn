@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory, TemporaryFile
@@ -15,11 +16,22 @@ import zipfile
 
 
 MAX_BYTES = 4 * 1024 * 1024
-MAX_EXPANDED = 16 * 1024 * 1024
+MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_EXPANSION_RATIO = 64
 
 
 class ProofError(Exception):
     """The stored project or a VentiCorn result failed validation."""
+
+
+def check_expansion(archive):
+    """Bound inflation by the bytes stored for each file, independent of its peers."""
+    for entry in archive.infolist():
+        if (
+            entry.file_size > MAX_FILE_BYTES
+            or entry.file_size > MAX_EXPANSION_RATIO * entry.compress_size
+        ):
+            raise ProofError("Unsafe archive entry size or compression ratio.")
 
 
 def validate(data, catalog):
@@ -51,16 +63,10 @@ def client(project, credentials=None):
 def _unpack(data, root, catalog):
     with zipfile.ZipFile(io.BytesIO(validate(data, catalog))) as z:
         paths = set()
-        size = 0
+        check_expansion(z)
         for entry in z.infolist():
             name = entry.filename
-            size += entry.file_size
-            if (
-                size > MAX_EXPANDED
-                or name in paths
-                or entry.is_dir()
-                or entry.external_attr >> 28 != 8
-            ):
+            if name in paths or entry.is_dir() or entry.external_attr >> 28 != 8:
                 raise ProofError("Invalid archive entry.")
             paths.add(name)
             if name not in ("LICENSE", "acorn.toml") and not re.fullmatch(
@@ -72,8 +78,8 @@ def _unpack(data, root, catalog):
                 raise ProofError("Unexpected certificate source.")
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("xb") as output:
-                output.write(z.read(entry))
+            with z.open(entry) as source, path.open("xb") as output:
+                shutil.copyfileobj(source, output)
     config = (root / "acorn.toml").read_text()
     if (
         catalog["format"] != 27

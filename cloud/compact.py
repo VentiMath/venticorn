@@ -9,7 +9,7 @@ from zipfile import BadZipFile, ZipFile, ZipInfo, ZIP_DEFLATED
 
 from cloud.catalog import assemble
 from cloud.dependency_plan import closure, files_for, root_imports
-from cloud.proof_library import Library, MAX_BYTES, MAX_EXPANDED, ProofError
+from cloud.proof_library import Library, MAX_BYTES, ProofError, check_expansion
 from cloud.submission import InvalidSubmission
 
 
@@ -134,11 +134,11 @@ class Compact:
         fill({"layout"})
         with ZipFile(stream) as archive:
             entries = sorted(archive.infolist(), key=lambda e: e.header_offset)
+            check_expansion(archive)
             expected = files_for(self.plan, self.plan)
             if (
                 len(entries) != len(expected)
                 or set(archive.namelist()) != expected
-                or sum(e.file_size for e in entries) > MAX_EXPANDED
                 or any(e.external_attr >> 28 != 8 for e in entries)
             ):
                 raise ProofError("Unexpected compact file inventory.")

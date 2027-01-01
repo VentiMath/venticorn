@@ -200,7 +200,12 @@ Deploy the new reader before publishing with this layout. It also reads the prev
 
 Keep the private signing key backed up securely. Use distinct keys for production and testing. The signature authenticates content. Restrict writes to trusted publishers to prevent restoration of an older signed index. The runtime service account uses only `datastore.entities.get` on the default database. This role permits individual document reads throughout that database. The publisher needs get, create and update permissions, plus delete permission to retire obsolete shared parts when the ZIP shrinks. Only the public verification key goes to Cloud Run. See [Firestore IAM permissions](https://cloud.google.com/firestore/docs/security/iam) and [Cloud Run developer authentication](https://cloud.google.com/run/docs/authenticating/developers).
 
-The compact project uses format 27. The byte limits are 16 MiB expanded, 4 MiB compressed and 900 KiB per stored part or signed index. There is no separate file count limit. User submissions remain temporary.
+The compact project uses format 27. The publisher and reader check each file
+before extraction. Each file may expand to at most 16 MiB and at most 64 times
+its compressed size. There is no fixed limit on the sum of unpacked file sizes.
+The ZIP remains limited to 4 MiB, and each stored part or signed index to
+900 KiB. A theorem request still extracts only its dependencies. User
+submissions remain temporary and subject to their own limits.
 
 ## Local checks
 

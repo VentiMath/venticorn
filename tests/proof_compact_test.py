@@ -111,6 +111,31 @@ class CompactTests(TestCase):
         self.assertEqual(self.api.get("/v1/library.zip").data, self.data)
         self.assertCountEqual(self.reads, self.parts)
 
+    def test_large_catalog_keeps_small_selections_small(self):
+        # Cross the old 16 MiB ceiling with individually compressible modules.
+        # Only the first target depends on these files.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with ZipFile(io.BytesIO(self.data)) as archive:
+                archive.extractall(root)
+            block = b"".join(f"// source line {i:06d}\n".encode() for i in range(5000))
+            for name in ("shared", "only_in_certificate"):
+                (root / "src" / (name + ".ac")).write_bytes(block * 81)
+            data = package(root)
+            catalog = describe(data, {1: "First", 2: "Second"})
+        plan = {**self.plan, "top100.theorem_002_second": []}
+        self.serve(data, catalog, plan, {})
+        self.assertEqual(self.api.get("/v1/theorems/2").status_code, 200)
+        small = self.reader.current(number=2)
+        self.assertNotIn("t001", self.reads)
+        self.assertLess(len(small.archive()), 4096)
+        for lib in (self.reader.current(number=1), self.reader.current()):
+            with TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                lib.unpack(root)
+                size = sum(f.stat().st_size for f in root.rglob("*.ac"))
+                self.assertGreater(size, 16 * 1024 * 1024)
+
     def test_imports_restrict_even_a_shared_document_to_selected_files(self):
         lib = self.reader.current(imports={"shared"})
         with ZipFile(io.BytesIO(lib.archive())) as z:
