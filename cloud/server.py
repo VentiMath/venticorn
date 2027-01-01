@@ -7,7 +7,7 @@ from werkzeug.exceptions import HTTPException
 
 from cloud import submission
 from cloud.catalog import LiveCatalog
-from cloud.proof_library import ProofError
+from cloud.proof_library import ProofError, ProverTimeout
 
 
 def create_app(library=None):
@@ -60,6 +60,10 @@ def create_app(library=None):
         claim = submission.parse(data)
         return submission.run(backend(), claim, shallow=request.endpoint == "review")
 
+    @app.errorhandler(ProverTimeout)
+    def timed_out(error):
+        return {"error": "Proof checking timed out", "status": "unverified"}, 504
+
     @app.errorhandler(ProofError)
     def proof_failure(error):
         return {"error": "Proof verification failed"}, 422
@@ -76,7 +80,31 @@ def create_app(library=None):
 
     @app.get("/v1/library")
     def catalog():
-        return backend().catalog()
+        lib = backend()
+        info = lib.catalog()
+        extra = getattr(lib, "extended", None)
+        if extra is None:
+            return info
+        topics = {
+            t["number"]: dict(t, project="base")
+            for t in info["theorems"]
+            if isinstance(t, dict)
+        }
+        for t in extra.spec["theorems"]:
+            if t["number"] in topics:
+                topics[t["number"]]["extended_module"] = t["module"]
+            else:
+                topics[t["number"]] = dict(t, project="extended")
+        return {
+            "topics": [topics[n] for n in sorted(topics)],
+            **info,
+            "extended": {
+                **extra.spec,
+                "cache": extra.status(),
+                "scope_cache": {str(n): s.status() for n, s in extra.scopes.items()},
+            },
+            "topic_count": len(set(lib.theorems) | set(extra.entries)),
+        }
 
     @app.get("/v1/library.zip")
     def archive():
@@ -91,10 +119,49 @@ def create_app(library=None):
     def check():
         return backend().check()
 
+    @app.get("/v1/extended/library.zip.xz")
+    @app.get("/v1/extended/theorems/<int:number>/library.zip.xz")
+    def extended_archive(number=None):
+        extra = getattr(backend(), "extended", None)
+        if extra is None or (number is not None and number not in extra.entries):
+            return {"error": "Missing project"}, 404
+        return Response(
+            extra.select(number).archive(),
+            mimetype="application/x-xz",
+            headers={
+                "Content-Disposition": "attachment; filename=venticorn-extended.zip.xz"
+            },
+        )
+
+    @app.post("/v1/extended/check")
+    def full_replay():
+        extra = getattr(backend(), "extended", None)
+        if extra is None:
+            return {"error": "Missing project"}, 404
+        return extra.check()
+
+    @app.get("/v1/extended/theorems/<int:number>")
+    @app.post("/v1/extended/theorems/<int:number>/check", endpoint="extended_check")
+    @app.post("/v1/extended/theorems/<int:number>/prove", endpoint="extended_prove")
+    def extended_theorem(number):
+        extra = getattr(backend(), "extended", None)
+        if extra is None or number not in extra.entries:
+            return {"error": "Unknown extended theorem"}, 404
+        if request.method != "POST":
+            return extra.detail(number)
+        return extra.check(number, prove=request.endpoint == "extended_prove")
+
     @app.get("/v1/theorems/<int:number>")
     @app.post("/v1/theorems/<int:number>/prove")
     def theorem(number):
         lib = backend()
+        extra = getattr(lib, "extended", None)
+        if extra and number in extra.entries and number not in lib.theorems:
+            return (
+                extra.check(number, prove=True)
+                if request.method == "POST"
+                else extra.detail(number)
+            )
         try:
             return (
                 lib.prove(number) if request.method == "POST" else lib.theorem(number)

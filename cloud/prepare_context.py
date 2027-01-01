@@ -22,6 +22,7 @@ def prepare(binary, out):
         "submission.py",
         "proof_library.py",
         "catalog.py",
+        "extended.py",
         "__init__.py",
     ):
         shutil.copyfile(here / name, out / name)

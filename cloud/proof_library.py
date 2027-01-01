@@ -176,6 +176,7 @@ class Library:
         # Only a successful full replay of these exact bytes can set this flag.
         self._check_lock = Lock()
         self._verified = False
+        self.extended = None
         self.theorems = {t["number"]: t for t in catalog["theorems"]}
         if len(self.theorems) != len(catalog["theorems"]) or any(
             type(n) is not int
