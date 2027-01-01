@@ -1,6 +1,6 @@
 """Instance-local evidence for overlapping scopes of one signed format-27 catalog."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from graphlib import TopologicalSorter
 from hashlib import sha256
 import json
@@ -20,6 +20,10 @@ from cloud.proof_library import ProofError, ProverTimeout
 class Unit:
     identity: str
     checks: dict[str, int]
+    private: dict[str, str] = field(default_factory=dict)
+    # Read-only lookup for a standalone file that previously passed under
+    # the stricter import visibility of its containing directory.
+    standalone: str | None = None
 
 
 def _unique(pairs):
@@ -39,7 +43,9 @@ def units(root, metadata):
 
     The root manifest describes many independent files. Validate it in full,
     then use the dependency closure of each file, not unrelated neighbors, in
-    its identity. Explicit interface packages are indivisible.
+    its identity. A package is still indivisible to its consumers. Internally
+    a private implementation can also have evidence for the narrower set of
+    inputs visible to it. Never use that evidence for a public import.
     """
     src = root / "src"
     config = (root / "acorn.toml").read_bytes()
@@ -115,8 +121,47 @@ def units(root, metadata):
         identity = sha256(config + payload.encode()).hexdigest()
         counts = {m: stores[m][1] for m in members[key] if m in stores}
         _require(counts)
-        result[key] = Unit(identity, counts)
+        private = {}
+        standalone = None
+        if key not in manifests and paths[key].parent != src:
+            # An extracted tree can drop its interface. Only accept a prior
+            # private proof from this same directory, never the reverse. Each
+            # local edge must retain its full source and certificate closure.
+            # External edges must still have identical whole-unit identities.
+            parent = ".".join(paths[key].parent.relative_to(src).parts)
+            context = []
+            for d in sorted(links[key] - {key}):
+                dep = result[group[d]]
+                if paths[d].parent == paths[key].parent:
+                    context.append((d, dep.standalone))
+                else:
+                    context.append((d, dep.identity))
+            if all(digest is not None for _, digest in context):
+                standalone = _member_key(config, parent, files[0], context)
+        if key in manifests and len(counts) > 1:
+            # A private proof can refer to its siblings, the public interface
+            # (including its own), or another package. Use the full identity
+            # across every public edge. A cycle disables reuse for this scope.
+            internal = {m: (links[m] & counts.keys()) - {m} for m in counts}
+            for m in TopologicalSorter(internal).static_order():
+                context = []
+                for d in sorted(links[m] - {m}):
+                    if d in internal:
+                        dep = private[d]
+                    elif group[d] == key:
+                        dep = identity
+                    else:
+                        dep = result[group[d]].identity
+                    context.append((d, dep))
+                file = (str(paths[m].relative_to(src)), sources[m], stores[m])
+                private[m] = _member_key(config, key, file, context)
+        result[key] = Unit(identity, counts, private, standalone)
     return result
+
+
+def _member_key(config, package, file, context):
+    payload = json.dumps(["private", package, *file, context], separators=(",", ":"))
+    return sha256(config + payload.encode()).hexdigest()
 
 
 def _stamp(path):
@@ -130,6 +175,7 @@ class ReplayPlan:
     targets: dict[str, int]
     contexts: dict[str, str]
     requested: dict[str, int]
+    verified_siblings: frozenset[str] = frozenset()
 
     def repeat(self):
         # Keep the entire requested package even when all its proofs are known.
@@ -218,6 +264,7 @@ class ReplayWorker:
                         root=str(root.resolve()),
                         contexts=plan.contexts,
                         targets=plan.targets,
+                        verified_siblings=sorted(plan.verified_siblings),
                     )
                 ).encode()
                 + b"\n"
@@ -307,19 +354,28 @@ class SharedProofs:
             return None
         with self.lock:
             known = self.verified.copy()
-        targets = {
-            m: n
-            for u in index.values()
-            if entry["module"] in u.checks or u.identity not in known
-            for m, n in u.checks.items()
-        }
-        contexts = {
-            name: u.identity for key, u in index.items() for name in (key, *u.checks)
-        }
-        requested = next(
-            u.checks for u in index.values() if entry["module"] in u.checks
+        targets, contexts = {}, {}
+        siblings, identities = set(), set()
+        for key, u in index.items():
+            # Export identities always bind the whole public contract.
+            contexts[key] = u.identity
+            contexts.update(dict.fromkeys(u.checks, u.identity))
+            identities.add(u.identity)
+            identities.update(u.private.values())
+            if entry["module"] in u.checks:
+                requested = u.checks
+                targets.update(requested)
+            elif u.identity not in known and u.standalone not in known:
+                reused = {m for m, digest in u.private.items() if digest in known}
+                if len(reused) == len(u.checks):
+                    # A new package still needs full signature validation. By
+                    # selecting one implementation we also select its interface.
+                    reused.remove(min(reused, key=lambda m: (u.checks[m], m)))
+                siblings.update(reused)
+                targets.update({m: n for m, n in u.checks.items() if m not in reused})
+        return ReplayPlan(
+            frozenset(identities), targets, contexts, requested, frozenset(siblings)
         )
-        return ReplayPlan(frozenset(contexts.values()), targets, contexts, requested)
 
     def publish(self, identities):
         self.validate()

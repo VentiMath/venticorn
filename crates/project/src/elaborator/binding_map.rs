@@ -1254,6 +1254,13 @@ impl BindingMap {
         self.module_id == previous.module_id && self.module_info.ptr_eq(&previous.module_info)
     }
 
+    /// Checking membership needs neither a sorted order nor a temporary vector.
+    pub(crate) fn dependencies_covered_by(&self, loaded: &StdHashSet<ModuleId>) -> bool {
+        self.module_info
+            .keys()
+            .all(|id| *id == self.module_id || loaded.contains(id))
+    }
+
     /// All other modules that we directly depend on, besides this one.
     /// Sorted by the module name, so that the order will be consistent.
     pub fn direct_dependencies(&self) -> Vec<ModuleId> {

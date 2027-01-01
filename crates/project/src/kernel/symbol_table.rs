@@ -1,8 +1,10 @@
 // Modified for Venticorn.
 use std::collections::HashMap as StdHashMap;
+use std::sync::Arc;
 
 use im::{HashMap as ImHashMap, HashSet as ImHashSet, Vector as ImVector};
 
+use super::{merge_nested_vecs, merge_vec};
 use crate::elaborator::acorn_type::AcornType;
 use crate::elaborator::acorn_value::{AcornValue, ConstantInstance};
 use crate::elaborator::names::ConstantName;
@@ -124,7 +126,7 @@ pub struct SymbolTable {
 
     /// Maps polymorphic constant names to their generic type info.
     /// Used to properly quote constants.
-    polymorphic_info: ImHashMap<ConstantName, PolymorphicInfo>,
+    polymorphic_info: ImHashMap<ConstantName, Arc<PolymorphicInfo>>,
 
     /// Metadata for datatype match eliminators (`Type.match`) used to reconstruct
     /// `AcornValue::Match` from term applications in bridge mode.
@@ -386,7 +388,7 @@ impl SymbolTable {
 
     /// Get polymorphic info for a constant, if it's polymorphic.
     pub fn get_polymorphic_info(&self, name: &ConstantName) -> Option<&PolymorphicInfo> {
-        self.polymorphic_info.get(name)
+        self.polymorphic_info.get(name).map(Arc::as_ref)
     }
 
     /// Record the source-level generic shape used when denormalizing a polymorphic constant.
@@ -399,11 +401,11 @@ impl SymbolTable {
     ) {
         self.polymorphic_info.insert(
             name,
-            PolymorphicInfo {
+            Arc::new(PolymorphicInfo {
                 generic_type,
                 type_param_names,
                 value_param_types,
-            },
+            }),
         );
     }
 
@@ -701,11 +703,11 @@ impl SymbolTable {
 
                     self.polymorphic_info.insert(
                         c.name.clone(),
-                        PolymorphicInfo {
+                        Arc::new(PolymorphicInfo {
                             generic_type: generic_type_with_variables,
                             type_param_names,
                             value_param_types,
-                        },
+                        }),
                     );
                 }
             }
@@ -838,14 +840,14 @@ impl SymbolTable {
                             );
                             symbol_table.polymorphic_info.insert(
                                 match_name,
-                                PolymorphicInfo {
+                                Arc::new(PolymorphicInfo {
                                     generic_type: generic_match_type,
                                     type_param_names: all_params
                                         .iter()
                                         .map(|param| param.name.clone())
                                         .collect(),
                                     value_param_types: vec![],
-                                },
+                                }),
                             );
                             symbol
                         };
@@ -1274,13 +1276,23 @@ impl SymbolTable {
 
         // Merge hash maps
         for (k, v) in other.name_to_symbol.iter() {
-            self.name_to_symbol.insert(k.clone(), *v);
+            if self.name_to_symbol.get(k) != Some(v) {
+                self.name_to_symbol.insert(k.clone(), *v);
+            }
         }
         for (k, v) in other.instance_to_symbol.iter() {
             self.instance_to_symbol.insert(k.clone(), *v);
         }
         for (k, v) in other.polymorphic_info.iter() {
-            self.polymorphic_info.insert(k.clone(), v.clone());
+            // Shared ancestors often supply the very same metadata. Preserve
+            // overwrite order when an import actually supplies a different value.
+            if !self
+                .polymorphic_info
+                .get(k)
+                .is_some_and(|old| Arc::ptr_eq(old, v))
+            {
+                self.polymorphic_info.insert(k.clone(), Arc::clone(v));
+            }
         }
         for (k, v) in other.match_eliminator_info.iter() {
             self.match_eliminator_info.insert(k.clone(), v.clone());
@@ -1326,27 +1338,5 @@ mod tests {
 
         let global = table.add_global_constant(bool_type.clone());
         assert_eq!(table.get_element_of_type(&bool_type), Some(global));
-    }
-}
-
-/// Merge entries from `source` into `target`, extending as needed.
-fn merge_vec<T: Clone>(target: &mut ImVector<T>, source: &ImVector<T>) {
-    for (idx, item) in source.iter().enumerate() {
-        if idx < target.len() {
-            target.set(idx, item.clone());
-        } else {
-            debug_assert_eq!(idx, target.len());
-            target.push_back(item.clone());
-        }
-    }
-}
-
-/// Merge nested vectors: outer is indexed by module_id, inner by local_id.
-fn merge_nested_vecs<T: Clone>(target: &mut ImVector<ImVector<T>>, source: &ImVector<ImVector<T>>) {
-    while target.len() < source.len() {
-        target.push_back(ImVector::new());
-    }
-    for (mod_idx, source_inner) in source.iter().enumerate() {
-        merge_vec(&mut target[mod_idx], source_inner);
     }
 }
